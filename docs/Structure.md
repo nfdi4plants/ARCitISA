@@ -15,7 +15,7 @@ This project contains Storybook/Vitest-based component tests and usage documenta
 
 ## `src/Client`
 
-The main browser application (React + Elmish). Used for [swate.nfdi4plants.org](https://swate.nfdi4plants.org/), ARCitect v1 integration, and the Excel add-in.
+The main browser application (React + Elmish). Used for [arcitisa.nfdi4plants.org](https://arcitisa.nfdi4plants.org/), ARCitect v1 integration, and the Excel add-in.
 
 Reuses code from `src/Components`.
 
