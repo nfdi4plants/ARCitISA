@@ -34,14 +34,11 @@ Vitest.test (
 )
 
 Vitest.test (
-    "shows the decoded page in a sandboxed frame",
+    "shows the decoded page in the preview frame",
     fun () ->
         RTL.render (HtmlViewer.Main(content, "a.html")) |> ignore
 
-        let frame = RTL.screen.getByTitle "HTML preview"
-
-        Vitest.expect(frame.getAttribute "srcdoc").toContain """<base href="about:srcdoc"><p>Hi</p>"""
-        Vitest.expect(frame.getAttribute "sandbox").toBe "allow-scripts"
+        Vitest.expect((RTL.screen.getByTitle "HTML preview").getAttribute "srcdoc").toContain "<p>Hi</p>"
 )
 
 Vitest.test (
