@@ -5,6 +5,7 @@ open Fable.Core.JsInterop
 open Fable.Core
 open Arcitisa.Components.Primitive
 open Arcitisa.Components.Primitive.LoadingSpinner
+open Arcitisa.Components.Composite.EditorToolbar
 
 module private PDFData =
 
@@ -22,8 +23,10 @@ module private PDFData =
 
 [<Erase; Mangle(false)>]
 type PDFViewer =
+    /// Shows a PDF file from its base64 content.
+    /// <param name="onClose">Adds the toolbar's Close file button. The host decides what closing means.</param>
     [<ReactComponent(true)>]
-    static member Main(filehtml, _path: string) =
+    static member Main(filehtml, _path: string, ?onClose: unit -> unit) =
         let pdfUrl, setPdfUrl = React.useState<string option> (None)
 
         React.useEffect (
@@ -39,10 +42,18 @@ type PDFViewer =
         )
 
         Html.div [
-            prop.className "swt:w-full"
+            prop.className "swt:w-full swt:h-full swt:min-h-0 swt:flex swt:flex-col"
             prop.children [
+                match onClose with
+                | Some close -> EditorToolbar.EditorToolbar(ariaLabel = "PDF", onClose = close)
+                | None -> Html.none
+
                 match pdfUrl with
-                | Some url -> Html.iframe [ prop.src url; prop.className "swt:w-full swt:h-full" ]
+                | Some url ->
+                    Html.iframe [
+                        prop.src url
+                        prop.className "swt:w-full swt:min-h-0 swt:flex-1"
+                    ]
 
                 | None -> LoadingSpinner.LoadingSpinner("Loading PDF", size = DaisyuiSize.XL)
             ]
