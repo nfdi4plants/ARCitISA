@@ -23,8 +23,8 @@ module private PDFData =
 
 [<Erase; Mangle(false)>]
 type PDFViewer =
-    /// Shows a PDF file from its base64 content.
-    /// <param name="onClose">Adds the toolbar's Close file button. The host decides what closing means.</param>
+    /// <summary>Shows a PDF file from its base64 content.</summary>
+    /// <param name="onClose">Shows a toolbar with a Close file button above the PDF. The host decides what closing means.</param>
     [<ReactComponent(true)>]
     static member Main(filehtml, _path: string, ?onClose: unit -> unit) =
         let pdfUrl, setPdfUrl = React.useState<string option> (None)
@@ -45,7 +45,7 @@ type PDFViewer =
             prop.className "swt:w-full swt:h-full swt:min-h-0 swt:flex swt:flex-col"
             prop.children [
                 match onClose with
-                | Some close -> EditorToolbar.EditorToolbar(ariaLabel = "PDF", onClose = close)
+                | Some close -> EditorToolbar.EditorToolbar(ariaLabel = "PDF file", onClose = close)
                 | None -> Html.none
 
                 match pdfUrl with

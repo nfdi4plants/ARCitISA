@@ -496,11 +496,11 @@
     <Compile Include="Page\FileViewer\HtmlViewer.fs" />
     <Compile Include="Page\FileViewer\ImageViewer.fs" />
     <Compile Include="Page\FileViewer\PDFViewer.fs" />
+    <Compile Include="Page\FileViewer\PDFViewer.test.rtl.fs" />
     <Compile Include="Page\FileViewer\RenderedText.fs" />
     <Compile Include="Page\FileViewer\TextDocument.fs" />
     <Compile Include="Page\FileViewer\TextDocument.sample.fs" />
     <Compile Include="Page\FileViewer\TextDocument.test.rtl.fs" />
-    <Compile Include="Page\FileViewer\PDFViewer.test.rtl.fs" />
     <Compile Include="Page\DataHubBrowser\Types.fs" />
     <Compile Include="Page\DataHubBrowser\MockData.fs" />
     <Compile Include="Page\DataHubBrowser\Model.fs" />
