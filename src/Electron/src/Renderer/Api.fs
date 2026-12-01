@@ -3,8 +3,6 @@ module Api
 open Arcitisa.Components.Shared
 open Arcitisa.Electron.Shared.IPCTypes
 
-open Fable.Core
-open Fable.Core.JsInterop
 open Fable.Remoting.Client
 open Fable.Electron.Remoting.Renderer
 
