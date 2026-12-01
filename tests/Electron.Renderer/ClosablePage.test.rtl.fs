@@ -1,7 +1,6 @@
 module ElectronRenderer.ClosablePageRtlTests
 
 open Browser.Types
-open Fable.Core
 open Feliz
 open Renderer.Components.MainContent.ClosablePage
 open Renderer.Context.FileStateContext
@@ -27,7 +26,7 @@ let private button (name: string) =
 
 /// Provides a page state and a selection setter that record what the page under test does.
 [<ReactComponent>]
-let private Harness (pages: ResizeArray<PageState option>, selections: ResizeArray<string>, child: ReactElement) =
+let private Harness (pages: ResizeArray<PageState option>, selections: ResizeArray<ArcSelection>, child: ReactElement) =
     let fileState = useFileStateCtx ()
 
     let pageState: StateContext<PageState option> = {
@@ -37,7 +36,7 @@ let private Harness (pages: ResizeArray<PageState option>, selections: ResizeArr
 
     let fileController: FileStateController = {
         fileState with
-            setSelection = fun _ -> selections.Add "cleared"
+            setSelection = fun selection -> selections.Add selection
     }
 
     FileStateCtx.Provider(fileController, PageStateCtx.Provider(pageState, child))
@@ -61,7 +60,7 @@ Vitest.test (
     "ClosableFilePage has a Close file button that clears the selection and empties the page",
     fun () -> promise {
         let pages = ResizeArray<PageState option>()
-        let selections = ResizeArray<string>()
+        let selections = ResizeArray<ArcSelection>()
 
         RTL.render (Harness(pages, selections, ClosableFilePage("File", Html.p "Body")))
         |> ignore
@@ -70,6 +69,7 @@ Vitest.test (
         do! waitUntil ((fun () -> pages.Count > 0), 200)
 
         Vitest.expect(selections.Count).toBe 1
+        Vitest.expect(selections.[0] = ArcSelection.empty).toBe true
         Vitest.expect(pages.[0].IsNone).toBe true
     }
 )
