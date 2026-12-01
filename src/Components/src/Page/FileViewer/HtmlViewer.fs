@@ -1,8 +1,8 @@
-namespace Swate.Components.Page.FileViewer
+namespace Arcitisa.Components.Page.FileViewer
 
 open Feliz
 open Fable.Core
-open Swate.Components.Composite.EditorToolbar
+open Arcitisa.Components.Composite.EditorToolbar
 
 module private HtmlViewerHelpers =
 

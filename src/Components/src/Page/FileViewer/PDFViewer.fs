@@ -1,11 +1,11 @@
-namespace Swate.Components.Page.FileViewer
+namespace Arcitisa.Components.Page.FileViewer
 
 open Feliz
 open Fable.Core.JsInterop
 open Fable.Core
-open Swate.Components.Primitive
-open Swate.Components.Primitive.LoadingSpinner
-open Swate.Components.Composite.EditorToolbar
+open Arcitisa.Components.Primitive
+open Arcitisa.Components.Primitive.LoadingSpinner
+open Arcitisa.Components.Composite.EditorToolbar
 
 module private PDFData =
 

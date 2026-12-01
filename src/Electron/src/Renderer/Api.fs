@@ -1,7 +1,7 @@
 module Api
 
-open Swate.Components.Shared
-open Swate.Electron.Shared.IPCTypes
+open Arcitisa.Components.Shared
+open Arcitisa.Electron.Shared.IPCTypes
 
 open Fable.Remoting.Client
 open Fable.Electron.Remoting.Renderer

@@ -47,7 +47,7 @@ let ClosableFilePage (content: ReactElement) =
     Html.div [
         prop.className "swt:flex swt:size-full swt:min-h-0 swt:min-w-0 swt:flex-col"
         prop.children [
-            Swate.Components.Composite.EditorToolbar.EditorToolbar.EditorToolbar(
+            Arcitisa.Components.Composite.EditorToolbar.EditorToolbar.EditorToolbar(
                 ariaLabel = "File",
                 onClose = (fun () -> navigation.CloseFile() |> Promise.start)
             )

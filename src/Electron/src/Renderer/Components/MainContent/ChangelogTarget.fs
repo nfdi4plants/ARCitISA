@@ -4,8 +4,8 @@ open Feliz
 open Renderer.Components.MainContent.ClosablePage
 
 let private fetchReleases () =
-    Swate.Components.Api.GitHubReleases.loadAll Swate.Electron.Shared.IPCTypes.swateReleaseRepository
+    Arcitisa.Components.Api.GitHubReleases.loadAll Arcitisa.Electron.Shared.IPCTypes.arcitisaReleaseRepository
 
 [<ReactComponent(true)>]
 let ChangelogTarget (version: string) =
-    ClosablePage("Close changelog", Swate.Components.Page.Changelog.Changelog.Changelog(fetchReleases, version))
+    ClosablePage("Close changelog", Arcitisa.Components.Page.Changelog.Changelog.Changelog(fetchReleases, version))

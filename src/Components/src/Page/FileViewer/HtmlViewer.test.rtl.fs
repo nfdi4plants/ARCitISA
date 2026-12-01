@@ -1,4 +1,4 @@
-module internal Swate.Components.Page.FileViewer.HtmlViewerRtlTests
+module internal Arcitisa.Components.Page.FileViewer.HtmlViewerRtlTests
 
 open Browser.Dom
 open Vitest

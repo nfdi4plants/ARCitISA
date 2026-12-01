@@ -6,7 +6,7 @@ open Renderer.Components.MainContent.FileViewerTarget
 open Renderer.Context.FileStateContext
 open Renderer.Context.PageStateContext
 open Renderer.Types
-open Swate.Components
+open Arcitisa.Components
 open Vitest
 
 Vitest.afterEach (fun () -> RTL.cleanup ())

@@ -1,4 +1,4 @@
-module internal Swate.Components.Page.FileViewer.ImageViewerRtlTests
+module internal Arcitisa.Components.Page.FileViewer.ImageViewerRtlTests
 
 open Browser.Types
 open Browser.Dom

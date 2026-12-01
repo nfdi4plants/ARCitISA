@@ -1,4 +1,4 @@
-module internal Swate.Components.Page.FileViewer.PDFViewerRtlTests
+module internal Arcitisa.Components.Page.FileViewer.PDFViewerRtlTests
 
 open Browser.Types
 open Fable.Core
