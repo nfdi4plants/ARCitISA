@@ -1,6 +1,7 @@
 module Renderer.Components.MainContent.NotesSearchTarget
 
 open Feliz
+open Renderer.Components.MainContent.ClosablePage
 open Swate.Components.Composite
 open Swate.Components.Composite.Notes.Types
 open Swate.Components.Shared
@@ -69,4 +70,4 @@ let NotesSearchTarget () =
         }
         |> Promise.start
 
-    SearchComponent.Main(notes, isLoading, error, openNote)
+    ClosablePage("Close notes search", SearchComponent.Main(notes, isLoading, error, openNote))

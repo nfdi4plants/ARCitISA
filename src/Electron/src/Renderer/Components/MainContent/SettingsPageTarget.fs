@@ -2,6 +2,7 @@ module Renderer.Components.MainContent.SettingsPageTarget
 
 open System
 open Feliz
+open Renderer.Components.MainContent.ClosablePage
 open Renderer.Components.Helper.ArcVaultHelper
 open Renderer.Context.VersionControlDependencyContext
 open Swate.Components.Page.GitSidebarTypes
@@ -156,32 +157,35 @@ let SettingsPage (category: SettingsCategory option) =
         }
         |> Promise.start
 
-    Html.div [
-        prop.className "swt:size-full swt:min-w-0 swt:min-h-0 swt:overflow-y-auto"
-        prop.testId "main-content-settings-page"
-        prop.children [
-            Swate.Components.PageComponents.SettingsPage.SettingsPage.SettingsPage(
-                onAutoCreateNotesFolderEnabled = onAutoCreateNotesFolderEnabled,
-                uiScaling = uiScaling.state,
-                onUIScaling = submitUIScaling,
-                gitDefaults = {
-                    Current = toGitDefaults effectiveDefaults
-                    BuiltIn = toGitDefaults userDefaults.state.BuiltIn
-                    OnChange = submitGitDefaults
-                },
-                autoCreateNotesFolder = effectiveDefaults.AutoCreateNotesFolder,
-                onAutoCreateNotesFolderChange = submitAutoCreateNotesFolder,
-                gitExecutable = {
-                    Setting = toGitExecutableSetting effectiveDefaults.GitExecutablePath dependencies.state
-                    OnChoose = chooseGitExecutable
-                    OnUseAutomatic = (fun () -> submitGitExecutablePath None)
-                    OnCheckAgain = dependencies.recheck
-                },
-                dataHubs = {
-                    Urls = effectiveDefaults.DataHubUrls
-                    OnChange = submitDataHubUrls
-                },
-                ?category = category
-            )
+    ClosablePage(
+        "Close settings",
+        Html.div [
+            prop.className "swt:size-full swt:min-w-0 swt:min-h-0 swt:overflow-y-auto"
+            prop.testId "main-content-settings-page"
+            prop.children [
+                Swate.Components.PageComponents.SettingsPage.SettingsPage.SettingsPage(
+                    onAutoCreateNotesFolderEnabled = onAutoCreateNotesFolderEnabled,
+                    uiScaling = uiScaling.state,
+                    onUIScaling = submitUIScaling,
+                    gitDefaults = {
+                        Current = toGitDefaults effectiveDefaults
+                        BuiltIn = toGitDefaults userDefaults.state.BuiltIn
+                        OnChange = submitGitDefaults
+                    },
+                    autoCreateNotesFolder = effectiveDefaults.AutoCreateNotesFolder,
+                    onAutoCreateNotesFolderChange = submitAutoCreateNotesFolder,
+                    gitExecutable = {
+                        Setting = toGitExecutableSetting effectiveDefaults.GitExecutablePath dependencies.state
+                        OnChoose = chooseGitExecutable
+                        OnUseAutomatic = (fun () -> submitGitExecutablePath None)
+                        OnCheckAgain = dependencies.recheck
+                    },
+                    dataHubs = {
+                        Urls = effectiveDefaults.DataHubUrls
+                        OnChange = submitDataHubUrls
+                    },
+                    ?category = category
+                )
+            ]
         ]
-    ]
+    )

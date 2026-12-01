@@ -2,6 +2,7 @@ module Renderer.Components.MainContent.LargeFilePreviewTarget
 
 open Fable.Core
 open Feliz
+open Renderer.Components.MainContent.ClosablePage
 open Swate.Components.Page.FileExplorer.Types
 open Swate.Electron.Shared.FileIOTypes
 open Renderer
@@ -32,22 +33,25 @@ let LargeFilePreviewTarget (path: string, sizeBytes: float, reason: NoPreviewRea
         |> Promise.catch (fun error -> setOpenFailure (Some error.Message))
         |> Promise.start
 
-    Html.div [
-        prop.className "swt:size-full swt:flex swt:flex-col swt:gap-2 swt:justify-center swt:items-center"
-        prop.children [
-            Html.h1 [
-                prop.className "swt:text-lg swt:font-semibold"
-                prop.text fileName
+    ClosableFilePage(
+        "File",
+        Html.div [
+            prop.className "swt:size-full swt:flex swt:flex-col swt:gap-2 swt:justify-center swt:items-center"
+            prop.children [
+                Html.h1 [
+                    prop.className "swt:text-lg swt:font-semibold"
+                    prop.text fileName
+                ]
+                Html.p [ prop.text (FileTree.formatSize (int64 sizeBytes)) ]
+                Html.p [ prop.text message ]
+                Html.button [
+                    prop.className "swt:btn swt:btn-primary"
+                    prop.text "Open with default application"
+                    prop.onClick (fun _ -> openExternally ())
+                ]
+                match openFailure with
+                | Some failure -> Html.p [ prop.className "swt:text-error"; prop.text failure ]
+                | None -> ()
             ]
-            Html.p [ prop.text (FileTree.formatSize (int64 sizeBytes)) ]
-            Html.p [ prop.text message ]
-            Html.button [
-                prop.className "swt:btn swt:btn-primary"
-                prop.text "Open with default application"
-                prop.onClick (fun _ -> openExternally ())
-            ]
-            match openFailure with
-            | Some failure -> Html.p [ prop.className "swt:text-error"; prop.text failure ]
-            | None -> ()
         ]
-    ]
+    )

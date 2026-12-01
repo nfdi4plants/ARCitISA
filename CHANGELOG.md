@@ -19,7 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### ✨ Added
 
 - The File Picker can select files and folders and insert their ARC-relative paths into a table. Use the **Add paths** menu to add more files or folders to the same list. #1518 (by @Gitarackur)
-- File previews have a **Close file** button at the top, like text and ARC files. (by @Etschbeijer)
+- File previews have a **Close file** button at the top, like text and ARC files. This includes files without a preview and files that could not be opened. (by @Etschbeijer)
+- Settings, notes search and the validation package browser have a **Close** button at the top, like the changelog. (by @Etschbeijer)
 
 ## 3.4.0-rc.2 - 2026-11-24
 
