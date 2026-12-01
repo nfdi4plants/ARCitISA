@@ -2,6 +2,7 @@ namespace Swate.Components.Page.FileViewer
 
 open Feliz
 open Fable.Core
+open Swate.Components.Composite.EditorToolbar
 
 module private HtmlViewerHelpers =
 
@@ -30,9 +31,10 @@ type HtmlViewer =
             prop.className (defaultArg className "swt:block swt:w-full swt:h-full swt:border-none swt:bg-white")
         ]
 
-    /// An HTML file that is too large to open as text, read as base64. It is decoded as UTF-8.
+    /// <summary>An HTML file that is too large to open as text, read as base64. It is decoded as UTF-8.</summary>
+    /// <param name="onClose">Shows a toolbar with a Close file button above the page. The host decides what closing means.</param>
     [<ReactComponent(true)>]
-    static member Main(base64Content: string, path: string) =
+    static member Main(base64Content: string, path: string, ?onClose: unit -> unit) =
         let decoded =
             React.useMemo (
                 (fun () ->
@@ -44,36 +46,46 @@ type HtmlViewer =
                 [| box base64Content |]
             )
 
-        let fileSize = HtmlViewerHelpers.byteLength base64Content / 1024
+        let fileSize =
+            React.useMemo ((fun () -> HtmlViewerHelpers.byteLength base64Content / 1024), [| box base64Content |])
 
         Html.div [
-            prop.className "swt:w-full swt:h-full swt:overflow-auto swt:p-4"
+            prop.className "swt:w-full swt:h-full swt:min-h-0 swt:flex swt:flex-col"
             prop.children [
-                match decoded with
-                | Ok html -> HtmlViewer.SandboxedFrame html
-                | Error _ ->
-                    Html.div [
-                        prop.role.alert
-                        prop.className "swt:badge swt:badge-error swt:text-error-content"
-                        prop.text "This file is broken or corrupted."
-                    ]
+                match onClose with
+                | Some close -> EditorToolbar.EditorToolbar(ariaLabel = "HTML file", onClose = close)
+                | None -> Html.none
 
                 Html.div [
-                    prop.className "swt:w-full swt:max-w-2xl swt:rounded swt:bg-base-200 swt:p-3"
+                    prop.className "swt:w-full swt:min-h-0 swt:flex-1 swt:overflow-auto swt:p-4"
                     prop.children [
-                        Html.p [
-                            prop.className "swt:font-bold swt:text-lg"
-                            prop.text "Metadata"
-                        ]
-                        Html.pre [
-                            prop.className "swt:max-h-64 swt:overflow-auto swt:whitespace-pre-wrap"
-                            prop.text (
-                                String.concat "\n" [
-                                    $"File: {path}"
-                                    "MIME type: text/html"
-                                    $"File size: {fileSize} kB"
+                        match decoded with
+                        | Ok html -> HtmlViewer.SandboxedFrame html
+                        | Error _ ->
+                            Html.div [
+                                prop.role.alert
+                                prop.className "swt:badge swt:badge-error swt:text-error-content"
+                                prop.text "This file is broken or corrupted."
+                            ]
+
+                        Html.div [
+                            prop.className "swt:w-full swt:max-w-2xl swt:rounded swt:bg-base-200 swt:p-3"
+                            prop.children [
+                                Html.p [
+                                    prop.className "swt:font-bold swt:text-lg"
+                                    prop.text "Metadata"
                                 ]
-                            )
+                                Html.pre [
+                                    prop.className "swt:max-h-64 swt:overflow-auto swt:whitespace-pre-wrap"
+                                    prop.text (
+                                        String.concat "\n" [
+                                            $"File: {path}"
+                                            "MIME type: text/html"
+                                            $"File size: {fileSize} kB"
+                                        ]
+                                    )
+                                ]
+                            ]
                         ]
                     ]
                 ]

@@ -5,21 +5,14 @@ open Renderer.Types
 open Swate.Electron.Shared.FileIOTypes
 open Renderer.Components.Helper
 
-// The hook lives here so only the PDF page reads the navigation contexts.
-[<ReactComponent>]
-let private PdfTarget (content: string, path: string) =
-    let navigation = FileNavigation.useFileNavigation ()
-
-    Swate.Components.Page.FileViewer.PDFViewer.Main(
-        content,
-        path,
-        onClose = (fun () -> navigation.CloseFile() |> Promise.start)
-    )
-
 [<ReactComponent>]
 let FileViewerTarget (pageState: PageState) =
+    let navigation = FileNavigation.useFileNavigation ()
+    let close () = navigation.CloseFile() |> Promise.start
+
     match pageState with
-    | PageState.PDFPage(content, path) -> PdfTarget(content, path)
+    | PageState.PDFPage(content, path) ->
+        Swate.Components.Page.FileViewer.PDFViewer.Main(content, path, onClose = close)
     | PageState.ImagePage(fileType, content, path) ->
         let mimeType =
             match fileType with
@@ -29,6 +22,7 @@ let FileViewerTarget (pageState: PageState) =
             | FileContentType.GIF -> "image/gif"
             | _ -> "application/octet-stream"
 
-        Swate.Components.Page.FileViewer.ImageViewer.Main(mimeType, content, path)
-    | PageState.HtmlPage(content, path) -> Swate.Components.Page.FileViewer.HtmlViewer.Main(content, path)
+        Swate.Components.Page.FileViewer.ImageViewer.Main(mimeType, content, path, onClose = close)
+    | PageState.HtmlPage(content, path) ->
+        Swate.Components.Page.FileViewer.HtmlViewer.Main(content, path, onClose = close)
     | _ -> Html.div [ prop.text "Unsupported file type." ]
