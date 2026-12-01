@@ -6,6 +6,8 @@ open Vitest
 
 let private content = "PHA+SGk8L3A+"
 
+let private largeContent = window.btoa (String.replicate 3072 "a")
+
 let private metadata (rendered: RenderResult) =
     rendered.container.querySelector("pre").textContent
 
@@ -48,10 +50,10 @@ Vitest.test (
 Vitest.test (
     "lists the file in the metadata",
     fun () ->
-        let rendered = RTL.render (HtmlViewer.Main(content, "a.html"))
+        let rendered = RTL.render (HtmlViewer.Main(largeContent, "a.html"))
         let text = metadata rendered
 
         Vitest.expect(text).toContain "File: a.html"
         Vitest.expect(text).toContain "MIME type: text/html"
-        Vitest.expect(text).toContain $"File size: {window.atob(content).Length / 1024} kB"
+        Vitest.expect(text).toContain "File size: 3 kB"
 )

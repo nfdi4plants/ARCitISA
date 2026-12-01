@@ -4,11 +4,11 @@ open Browser.Types
 open Fable.Core
 open Vitest
 
-[<Emit("$0.spyOn(URL, 'revokeObjectURL')")>]
-let private spyOnRevoke (vi: obj) : obj = jsNative
+[<Global("URL")>]
+let private urlStatics: obj = jsNative
 
-[<Emit("$0.mock.calls.map(call => call[0])")>]
-let private revokedUrls (spy: obj) : string[] = jsNative
+let private spyOnRevoke () =
+    Vitest.vi.spyOn (urlStatics, "revokeObjectURL")
 
 let private frameOf (rendered: RenderResult) =
     rendered.container.querySelector "iframe" :?> HTMLIFrameElement
@@ -54,24 +54,28 @@ Vitest.test (
 Vitest.test (
     "revokes the object URL when it unmounts",
     fun () ->
-        let spy = spyOnRevoke Vitest.vi
+        let spy = spyOnRevoke ()
         let rendered = RTL.render (PDFViewer.Main(content, "a.pdf"))
         let url = (frameOf rendered).src
 
+        Vitest.expect(spy).not.toHaveBeenCalled ()
+
         rendered.unmount ()
 
-        Vitest.expect(Array.contains url (revokedUrls spy)).toBe true
+        Vitest.expect(spy).toHaveBeenCalledWith [| box url |]
 )
 
 Vitest.test (
     "new content gets a new object URL and revokes the old one",
     fun () ->
-        let spy = spyOnRevoke Vitest.vi
+        let spy = spyOnRevoke ()
         let rendered = RTL.render (PDFViewer.Main(content, "a.pdf"))
         let oldUrl = (frameOf rendered).src
 
         rendered.rerender (PDFViewer.Main("JVBERi0xLjUK", "a.pdf"))
 
-        Vitest.expect((frameOf rendered).src).not.toBe oldUrl
-        Vitest.expect(Array.contains oldUrl (revokedUrls spy)).toBe true
+        let newUrl = (frameOf rendered).src
+        Vitest.expect(newUrl).not.toBe oldUrl
+        Vitest.expect(spy).toHaveBeenCalledWith [| box oldUrl |]
+        Vitest.expect(spy).not.toHaveBeenCalledWith [| box newUrl |]
 )
