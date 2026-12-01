@@ -82,7 +82,7 @@ You can find indepth documentation on how to use ARCitISA on our [knowledgebase]
 
 ### 🧭 Other ways to use ARCitISA
 
-Besides the desktop app, ARCitISA is available as a **Web Tool** as well: [swate-alpha.nfdi4plants.org](https://swate-alpha.nfdi4plants.org)
+Besides the desktop app, ARCitISA is available as a **Web Tool** as well: [arcitisa-alpha.nfdi4plants.org](https://arcitisa-alpha.nfdi4plants.org)
 
 ### 🌱 Contributing + Development Setup
 
