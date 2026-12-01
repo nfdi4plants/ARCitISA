@@ -8,9 +8,6 @@ let private content = "PHA+SGk8L3A+"
 
 let private largeContent = window.btoa (String.replicate 3072 "a")
 
-let private metadata (rendered: RenderResult) =
-    rendered.container.querySelector("pre").textContent
-
 Vitest.afterEach (fun () -> RTL.cleanup ())
 
 Vitest.test (
@@ -51,7 +48,7 @@ Vitest.test (
     "lists the file in the metadata",
     fun () ->
         let rendered = RTL.render (HtmlViewer.Main(largeContent, "a.html"))
-        let text = metadata rendered
+        let text = rendered.container.querySelector("pre").textContent
 
         Vitest.expect(text).toContain "File: a.html"
         Vitest.expect(text).toContain "MIME type: text/html"

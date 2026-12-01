@@ -1,6 +1,5 @@
 module ElectronRenderer.ClosablePageRtlTests
 
-open Browser.Types
 open Feliz
 open Renderer.Components.MainContent.ClosablePage
 open Renderer.Context.FileStateContext
@@ -20,9 +19,6 @@ let rec private waitUntil (predicate: unit -> bool, attempts: int) = promise {
         do! Promise.sleep 5
         return! waitUntil (predicate, attempts - 1)
 }
-
-let private button (name: string) =
-    RTL.screen.getByRole ("button", ByRoleOptions(name = Text name)) :?> HTMLButtonElement
 
 /// Provides a page state and a selection setter that record what the page under test does.
 [<ReactComponent>]
@@ -50,7 +46,7 @@ Vitest.test (
         |> ignore
 
         Vitest.expect(RTL.screen.getByText("Body").textContent).toBe "Body"
-        RTL.fireEvent.click (button "Close settings")
+        RTL.fireEvent.click (RTL.screen.getByRole ("button", ByRoleOptions(name = Text "Close settings")))
 
         Vitest.expect(pages.Count).toBe 1
         Vitest.expect(pages.[0].IsNone).toBe true
@@ -65,7 +61,7 @@ Vitest.test (
         RTL.render (Harness(pages, selections, ClosableFilePage("File", Html.p "Body")))
         |> ignore
 
-        RTL.fireEvent.click (button "Close file")
+        RTL.fireEvent.click (RTL.screen.getByRole ("button", ByRoleOptions(name = Text "Close file")))
         do! waitUntil ((fun () -> pages.Count > 0), 200)
 
         Vitest.expect(selections.Count).toBe 1
