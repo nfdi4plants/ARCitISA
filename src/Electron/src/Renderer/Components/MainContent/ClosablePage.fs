@@ -5,11 +5,12 @@ open Renderer.Components.Helper
 
 let private contentArea (content: ReactElement) =
     Html.div [
-        prop.className "swt:flex swt:flex-1 swt:min-h-0 swt:min-w-0"
+        prop.className "swt:flex swt:flex-1 swt:min-h-0 swt:min-w-0 swt:justify-center"
         prop.children [ content ]
     ]
 
-/// A page without a file, with a Close button above it. Close empties the main area, like closing the changelog.
+/// A page without a file, with a Close button above it. Close empties the main area and leaves the explorer selection
+/// as it is.
 [<ReactComponent>]
 let ClosablePage (closeLabel: string, content: ReactElement) =
     let pageStateCtx = Renderer.Context.PageStateContext.usePageStateCtx ()
