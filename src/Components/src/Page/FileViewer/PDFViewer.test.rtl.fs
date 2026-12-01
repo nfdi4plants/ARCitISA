@@ -25,10 +25,7 @@ Vitest.test (
         RTL.render (PDFViewer.Main(content, "a.pdf", onClose = (fun () -> closed <- closed + 1)))
         |> ignore
 
-        let button =
-            RTL.screen.getByRole ("button", ByRoleOptions(name = Text "Close file")) :?> HTMLButtonElement
-
-        RTL.fireEvent.click button
+        RTL.fireEvent.click (RTL.screen.getByRole ("button", ByRoleOptions(name = Text "Close file")))
         Vitest.expect(closed).toBe 1
 )
 
