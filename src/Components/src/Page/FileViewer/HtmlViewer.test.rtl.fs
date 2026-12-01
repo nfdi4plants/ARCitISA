@@ -1,9 +1,13 @@
 module internal Swate.Components.Page.FileViewer.HtmlViewerRtlTests
 
 open Browser.Types
+open Browser.Dom
 open Vitest
 
 let private content = "PHA+SGk8L3A+"
+
+let private metadata (rendered: RenderResult) =
+    rendered.container.querySelector("pre").textContent
 
 Vitest.afterEach (fun () -> RTL.cleanup ())
 
@@ -28,4 +32,26 @@ Vitest.test (
         RTL.render (HtmlViewer.Main(content, "a.html")) |> ignore
 
         Vitest.expect(RTL.screen.queryByRole("button", ByRoleOptions(name = Text "Close file")).IsNone).toBe true
+)
+
+Vitest.test (
+    "shows the decoded page in a sandboxed frame",
+    fun () ->
+        RTL.render (HtmlViewer.Main(content, "a.html")) |> ignore
+
+        let frame = RTL.screen.getByTitle "HTML preview"
+
+        Vitest.expect(frame.getAttribute "srcdoc").toContain """<base href="about:srcdoc"><p>Hi</p>"""
+        Vitest.expect(frame.getAttribute "sandbox").toBe "allow-scripts"
+)
+
+Vitest.test (
+    "lists the file in the metadata",
+    fun () ->
+        let rendered = RTL.render (HtmlViewer.Main(content, "a.html"))
+        let text = metadata rendered
+
+        Vitest.expect(text).toContain "File: a.html"
+        Vitest.expect(text).toContain "MIME type: text/html"
+        Vitest.expect(text).toContain $"File size: {window.atob(content).Length / 1024} kB"
 )
