@@ -31,7 +31,12 @@ type ImageViewer =
     /// <param name="onClose">Shows a toolbar with a Close file button above the image. The host decides what closing means.</param>
     [<ReactComponent(true)>]
     static member Main(filetype: string, base64Content: string, path: string, ?onClose: unit -> unit) =
-        let imageUrl = "data:" + filetype + ";base64," + base64Content
+        let imageUrl =
+            React.useMemo (
+                (fun () -> "data:" + filetype + ";base64," + base64Content),
+                [| box filetype; box base64Content |]
+            )
+
         let failedImageUrl, setFailedImageUrl = React.useState<string option> (None)
         let exifMetadata, setExifMetadata = React.useState<string option> (None)
         let dimensions, setDimensions = React.useState<(int * int) option> (None)
