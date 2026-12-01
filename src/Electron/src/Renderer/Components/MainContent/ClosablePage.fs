@@ -3,12 +3,6 @@ module Renderer.Components.MainContent.ClosablePage
 open Feliz
 open Renderer.Components.Helper
 
-let private contentArea (content: ReactElement) =
-    Html.div [
-        prop.className "swt:flex swt:flex-1 swt:min-h-0 swt:min-w-0 swt:justify-center"
-        prop.children [ content ]
-    ]
-
 /// A page without a file, with a Close button above it. Close empties the main area and leaves the explorer selection
 /// as it is.
 [<ReactComponent>]
@@ -37,7 +31,10 @@ let ClosablePage (closeLabel: string, content: ReactElement) =
                     ]
                 ]
             ]
-            contentArea content
+            Html.div [
+                prop.className "swt:flex swt:flex-1 swt:min-h-0 swt:min-w-0 swt:justify-center"
+                prop.children [ content ]
+            ]
         ]
     ]
 
@@ -54,6 +51,9 @@ let ClosableFilePage (toolbarLabel: string, content: ReactElement) =
                 ariaLabel = toolbarLabel,
                 onClose = (fun () -> navigation.CloseFile() |> Promise.start)
             )
-            contentArea content
+            Html.div [
+                prop.className "swt:flex swt:flex-1 swt:min-h-0 swt:min-w-0 swt:justify-center"
+                prop.children [ content ]
+            ]
         ]
     ]

@@ -7,9 +7,6 @@ open Vitest
 [<Global("URL")>]
 let private urlStatics: obj = jsNative
 
-let private spyOnRevoke () =
-    Vitest.vi.spyOn (urlStatics, "revokeObjectURL")
-
 let private frameOf (rendered: RenderResult) =
     rendered.container.querySelector "iframe" :?> HTMLIFrameElement
 
@@ -54,7 +51,7 @@ Vitest.test (
 Vitest.test (
     "revokes the object URL when it unmounts",
     fun () ->
-        let spy = spyOnRevoke ()
+        let spy = Vitest.vi.spyOn (urlStatics, "revokeObjectURL")
         let rendered = RTL.render (PDFViewer.Main(content, "a.pdf"))
         let url = (frameOf rendered).src
 
@@ -68,7 +65,7 @@ Vitest.test (
 Vitest.test (
     "new content gets a new object URL and revokes the old one",
     fun () ->
-        let spy = spyOnRevoke ()
+        let spy = Vitest.vi.spyOn (urlStatics, "revokeObjectURL")
         let rendered = RTL.render (PDFViewer.Main(content, "a.pdf"))
         let oldUrl = (frameOf rendered).src
 

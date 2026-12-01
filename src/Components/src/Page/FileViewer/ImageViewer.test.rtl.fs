@@ -14,9 +14,6 @@ let private largeContent = window.btoa (String.replicate 3072 "a")
 let private image () =
     RTL.screen.getByAltText "Image preview" :?> HTMLImageElement
 
-let private metadata (rendered: RenderResult) =
-    rendered.container.querySelector("pre").textContent
-
 Vitest.afterEach (fun () -> RTL.cleanup ())
 
 Vitest.test (
@@ -54,7 +51,7 @@ Vitest.test (
     "lists the file in the metadata",
     fun () ->
         let rendered = RTL.render (ImageViewer.Main("image/png", largeContent, "a.png"))
-        let text = metadata rendered
+        let text = rendered.container.querySelector("pre").textContent
 
         Vitest.expect(text).toContain "File: a.png"
         Vitest.expect(text).toContain "MIME type: image/png"
