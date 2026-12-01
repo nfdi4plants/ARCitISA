@@ -22,8 +22,8 @@ type HtmlViewer =
     /// Against about:srcdoc, #section scrolls inside the page and other relative URLs no longer resolve at all, so
     /// they cannot reach the app's files. The base also wins over one the page sets, because the first base counts.
     /// A srcdoc page never renders in quirks mode, so markup before its doctype changes nothing.
-    /// The page string is memoized, because the frame re-renders with its host and a large file would be copied and
-    /// compared on every render.
+    /// SandboxedFrame memoizes the page string. The frame re-renders with its host, and a fresh string would make React
+    /// copy and compare a large file on every render.
     [<ReactComponent>]
     static member SandboxedFrame(html: string, ?className: string) =
         let srcDoc =
