@@ -494,7 +494,9 @@
     <Compile Include="Page\FileViewer\Helper\LineEndings.fs" />
     <Compile Include="Page\FileViewer\Helper\LineEndings.test.fs" />
     <Compile Include="Page\FileViewer\HtmlViewer.fs" />
+    <Compile Include="Page\FileViewer\HtmlViewer.test.rtl.fs" />
     <Compile Include="Page\FileViewer\ImageViewer.fs" />
+    <Compile Include="Page\FileViewer\ImageViewer.test.rtl.fs" />
     <Compile Include="Page\FileViewer\PDFViewer.fs" />
     <Compile Include="Page\FileViewer\PDFViewer.test.rtl.fs" />
     <Compile Include="Page\FileViewer\RenderedText.fs" />
