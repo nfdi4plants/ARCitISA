@@ -2,6 +2,7 @@ module ElectronRenderer.ClosablePageRtlTests
 
 open Feliz
 open Renderer.Components.MainContent.ClosablePage
+open Renderer.Components.MainContent.FileViewerTarget
 open Renderer.Context.FileStateContext
 open Renderer.Context.PageStateContext
 open Renderer.Types
@@ -41,8 +42,9 @@ Vitest.test (
     "ClosablePage shows its content and its close button empties the page",
     fun () ->
         let pages = ResizeArray<PageState option>()
+        let selections = ResizeArray<ArcSelection>()
 
-        RTL.render (Harness(pages, ResizeArray(), ClosablePage("Close settings", Html.p "Body")))
+        RTL.render (Harness(pages, selections, ClosablePage("Close settings", Html.p "Body")))
         |> ignore
 
         Vitest.expect(RTL.screen.getByText("Body").textContent).toBe "Body"
@@ -50,6 +52,7 @@ Vitest.test (
 
         Vitest.expect(pages.Count).toBe 1
         Vitest.expect(pages.[0].IsNone).toBe true
+        Vitest.expect(selections.Count).toBe 0
 )
 
 Vitest.test (
@@ -58,7 +61,25 @@ Vitest.test (
         let pages = ResizeArray<PageState option>()
         let selections = ResizeArray<ArcSelection>()
 
-        RTL.render (Harness(pages, selections, ClosableFilePage("File", Html.p "Body")))
+        RTL.render (Harness(pages, selections, ClosableFilePage(Html.p "Body")))
+        |> ignore
+
+        RTL.fireEvent.click (RTL.screen.getByRole ("button", ByRoleOptions(name = Text "Close file")))
+        do! waitUntil ((fun () -> pages.Count > 0), 200)
+
+        Vitest.expect(selections.Count).toBe 1
+        Vitest.expect(selections.[0] = ArcSelection.empty).toBe true
+        Vitest.expect(pages.[0].IsNone).toBe true
+    }
+)
+
+Vitest.test (
+    "the file viewer page closes the file through the Close file button",
+    fun () -> promise {
+        let pages = ResizeArray<PageState option>()
+        let selections = ResizeArray<ArcSelection>()
+
+        RTL.render (Harness(pages, selections, FileViewerTarget(PageState.HtmlPage("PHA+SGk8L3A+", "a.html"))))
         |> ignore
 
         RTL.fireEvent.click (RTL.screen.getByRole ("button", ByRoleOptions(name = Text "Close file")))

@@ -38,17 +38,17 @@ let ClosablePage (closeLabel: string, content: ReactElement) =
         ]
     ]
 
-/// A file page without a viewer, with the Close file button of the file viewers. Closing asks about unsaved edits and
-/// clears the selection, like closing a text file.
+/// A file page without a viewer, with the Close file button of the file viewers. Close file clears the explorer
+/// selection and empties the main area, like closing a text file.
 [<ReactComponent>]
-let ClosableFilePage (toolbarLabel: string, content: ReactElement) =
+let ClosableFilePage (content: ReactElement) =
     let navigation = FileNavigation.useFileNavigation ()
 
     Html.div [
         prop.className "swt:flex swt:size-full swt:min-h-0 swt:min-w-0 swt:flex-col"
         prop.children [
             Swate.Components.Composite.EditorToolbar.EditorToolbar.EditorToolbar(
-                ariaLabel = toolbarLabel,
+                ariaLabel = "File",
                 onClose = (fun () -> navigation.CloseFile() |> Promise.start)
             )
             Html.div [

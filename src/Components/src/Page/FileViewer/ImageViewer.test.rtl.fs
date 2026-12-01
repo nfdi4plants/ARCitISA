@@ -24,10 +24,7 @@ Vitest.test (
         RTL.render (ImageViewer.Main("image/png", content, "a.png", onClose = (fun () -> closed <- closed + 1)))
         |> ignore
 
-        let button =
-            RTL.screen.getByRole ("button", ByRoleOptions(name = Text "Close file")) :?> HTMLButtonElement
-
-        RTL.fireEvent.click button
+        RTL.fireEvent.click (RTL.screen.getByRole ("button", ByRoleOptions(name = Text "Close file")))
         Vitest.expect(closed).toBe 1
 )
 
