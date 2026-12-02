@@ -36,7 +36,7 @@ Planned as 4.0.0. Upgrading from 3.x: see [Upgrading from ARCitISA 3.x to 4.0](d
 - The settings folder is now called `ARCitISA`. The first start moves the `Swate` folder of 3.x there. (by @Freymaurer)
 - The rename has affected some user preferences, the clipboard format, temporary files and the Excel add-in manifest. Some preferences reset once, see the upgrade guide. (by @Freymaurer)
 - The changelog and Git diffs use the same close button as files. The DataHub browser does too. (by @Etschbeijer)
-- Closing a page clears its selection in the file explorer, the same as closing a file. (by @Etschbeijer)
+- Closing a page also clears the selection in the file explorer, the same as closing a file. (by @Etschbeijer)
 
 ## 3.4.0-rc.2 - 2026-11-24
 

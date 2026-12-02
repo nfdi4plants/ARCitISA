@@ -234,7 +234,8 @@ let Main (page: GitDiffPageData) =
                 prop.testId "renderer-git-diff-status"
                 prop.custom ("data-state", state)
                 prop.custom ("data-limit-mb", indexingLimitMb)
-                prop.className "swt:flex swt:min-w-0 swt:items-center swt:gap-2 swt:text-xs swt:text-base-content/70"
+                prop.className
+                    "swt:flex swt:min-w-0 swt:flex-1 swt:items-center swt:gap-2 swt:text-xs swt:text-base-content/70"
                 prop.children [
                     Html.span [ prop.className [ "swt:shrink-0"; icon ] ]
                     Html.span [
