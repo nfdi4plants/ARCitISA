@@ -11,7 +11,7 @@ open Main.ARCtrlExtensions
 open Main.ArcMerge
 open Main.ArcVaultHelper
 open Main.IPC.Delete
-open Main.IPC.FileSystemIO
+open Main.Services.FileSystem.FileSystemIO
 open Main.Helper.ArcPathContainment
 open Arcitisa.Components.Shared
 open Arcitisa.Electron.Shared.FileIOTypes

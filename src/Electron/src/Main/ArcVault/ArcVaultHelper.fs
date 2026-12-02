@@ -12,14 +12,12 @@ open Fable.Core.JsInterop
 open Main
 open Main.ARCtrlExtensions
 open Main.Bindings
+open Main.Services.FileSystem
 open Node.Api
 open Arcitisa.Electron.Shared.RenamePathRules
 
 let arcNotOpenError () =
     exn "No ARC is open. Open an ARC and try again."
-
-let private fsPromisesDynamic: obj = importAll "fs/promises"
-let private pathDynamic: obj = importAll "path"
 
 /// This function mutably sets the datamap on the correct parent based on the datamap parent info included in the file content DTO.
 /// It also ensures that the static hash is preserved to avoid unnecessary changes to the ARC when saving a datamap.
@@ -145,63 +143,16 @@ type OpenArcRootRenamePlan = {
 }
 
 let private resolveAbsolutePath (pathValue: string) =
-    pathDynamic?resolve (pathValue) |> unbox<string> |> PathHelpers.normalizePath
+    Path.resolve [| pathValue |] |> PathHelpers.normalizePath
 
 let private tryGetNodeErrorCode = Filesystem.tryGetNodeErrorCode
 
-let private pathExistsAsync (absolutePath: string) : JS.Promise<bool> = promise {
-    let! fileExists = ARCtrl.FileSystemHelper.fileExistsAsync absolutePath
-
-    if fileExists then
-        return true
-    else
-        return! ARCtrl.FileSystemHelper.directoryExistsAsync absolutePath
-}
-
-let private currentNodePlatform () : string =
-    emitJsExpr () "process.platform" |> unbox<string>
-
-/// Delays before each rename attempt. Windows holds folders longer (for example while an antivirus scan reads them), so it waits up to 4 s.
+/// Delays before each rename attempt of the ARC root folder. Windows holds folders longer (for example while an antivirus scan reads them), so it waits up to 4 s.
 let renameRetryDelaysMs (platform: string) : int[] =
     if String.Equals(platform, "win32", StringComparison.OrdinalIgnoreCase) then
         [| 0; 100; 300; 1000; 2000; 4000 |]
     else
-        [| 0; 75; 200; 500 |]
-
-let private renameWithRetriesAsync
-    (platform: string)
-    (sourceAbsolutePath: string)
-    (targetAbsolutePath: string)
-    : JS.Promise<Result<unit, exn>> =
-    let retryDelaysMs = renameRetryDelaysMs platform
-
-    let isTransientRenameError =
-        function
-        | Some "EPERM"
-        | Some "EACCES"
-        | Some "EBUSY" -> true
-        | _ -> false
-
-    let rec attempt (attemptIndex: int) = promise {
-        if attemptIndex > 0 then
-            do! Promise.sleep retryDelaysMs.[attemptIndex]
-
-        try
-            let! _ =
-                fsPromisesDynamic?rename (sourceAbsolutePath, targetAbsolutePath)
-                |> unbox<JS.Promise<obj>>
-
-            return Ok()
-        with renameError ->
-            let errorCode = tryGetNodeErrorCode renameError
-
-            if attemptIndex < retryDelaysMs.Length - 1 && isTransientRenameError errorCode then
-                return! attempt (attemptIndex + 1)
-            else
-                return Error renameError
-    }
-
-    attempt 0
+        FileSystemIO.defaultRetryDelaysMs
 
 /// Maps a failed rename to an exception with a readable message that includes the error code.
 /// The message of a raw Node error does not survive the IPC bridge, so the result is always a plain exn.
@@ -224,18 +175,16 @@ let tryBuildOpenArcRootRenamePlan arcPath newName : Result<OpenArcRootRenamePlan
     | Error validationError -> Error(exn validationError)
     | Ok normalizedName ->
         if
-            (pathDynamic?isAbsolute (normalizedName) |> unbox<bool>)
+            Path.isAbsolute normalizedName
             || PathHelpers.containsPathTraversalSegments normalizedName
         then
             Error(exn "ARC folder name must be a single folder name without path separators or traversal segments.")
         else
             let sourcePath = resolveAbsolutePath arcPath
-            let parentPath = pathDynamic?dirname (sourcePath) |> unbox<string>
+            let parentPath = Path.dirname sourcePath
 
             let targetPath =
-                pathDynamic?resolve (parentPath, normalizedName)
-                |> unbox<string>
-                |> PathHelpers.normalizePath
+                Path.resolve [| parentPath; normalizedName |] |> PathHelpers.normalizePath
 
             if
                 String.Equals(
@@ -261,7 +210,7 @@ let renameOpenArcRootDirectoryOnDisk arcPath newName : JS.Promise<Result<string,
         if not sourceExists then
             return Error(exn $"Cannot rename '{plan.SourcePath}' because the source path no longer exists on disk.")
         else
-            let! targetExists = pathExistsAsync plan.TargetPath
+            let! targetExists = FileSystemIO.pathExistsAsync plan.TargetPath
 
             if targetExists then
                 return
@@ -270,7 +219,11 @@ let renameOpenArcRootDirectoryOnDisk arcPath newName : JS.Promise<Result<string,
                             $"Cannot rename '{plan.SourcePath}' to '{plan.TargetPath}' because the destination already exists."
                     )
             else
-                let! renameResult = renameWithRetriesAsync (currentNodePlatform ()) plan.SourcePath plan.TargetPath
+                let! renameResult =
+                    FileSystemIO.renameWithRetriesAsync
+                        (renameRetryDelaysMs (Main.Bindings.Node.processPlatform ()))
+                        plan.SourcePath
+                        plan.TargetPath
 
                 match renameResult with
                 | Ok() -> return Ok plan.TargetPath
@@ -435,7 +388,7 @@ let createFileWatcherWith (tuning: FileWatcherTuning) (path: string) (usePolling
     // Native Windows file events can keep handles that block app-initiated folder renames.
     let usePolling =
         resolveFileWatcherPolling
-            (currentNodePlatform ())
+            (Main.Bindings.Node.processPlatform ())
             (Main.Bindings.Node.environmentVariable watchPollingEnvironmentVariable)
             usePolling
 
