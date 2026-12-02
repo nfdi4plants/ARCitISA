@@ -3,7 +3,8 @@ module Renderer.Components.LeftSidebar.Git.GitSidebarPanel
 open Browser.Dom
 open Feliz
 open Renderer.Components.Helper.ArcVaultHelper
-open Swate.Components.Primitive.ErrorModal.Context
+open Arcitisa.Electron.Shared.VersionControlTypes
+open Arcitisa.Components.Primitive.ErrorModal.Context
 
 /// The version control provider answers once per opened ARC whether deduplication can work. On a no, the sidebar disables the button and its tooltip says why.
 let private lfsDedupUnavailableReason (canDeduplicate: bool option) =
@@ -28,10 +29,10 @@ let private isCancellableBusyOperation (busyOperation: Renderer.Context.GitWorkf
 let backgroundActivityItems
     (actions: Renderer.Context.LfsActivityContext.LfsRunningAction[])
     (logs: Renderer.Context.LfsActivityContext.LfsRunningLogs)
-    : Swate.Components.Page.GitSidebarTypes.GitSidebarBackgroundActivity[] =
+    : Arcitisa.Components.Page.GitSidebarTypes.GitSidebarBackgroundActivity[] =
     actions
     |> Array.map (fun action ->
-        let item: Swate.Components.Page.GitSidebarTypes.GitSidebarBackgroundActivity = {
+        let item: Arcitisa.Components.Page.GitSidebarTypes.GitSidebarBackgroundActivity = {
             Label = Renderer.Context.LfsActivityContext.LfsRunningAction.label action
             Detail = Renderer.Context.LfsActivityContext.LfsRunningAction.progressText action
             ProgressPercent = Renderer.Context.LfsActivityContext.LfsRunningAction.progressPercent action
@@ -92,7 +93,7 @@ let Main () =
     let gitStateCtx = Renderer.Context.GitStateContext.useGitStateCtx ()
 
     let leftSidebarCtx =
-        Swate.Components.Composite.Layout.LeftSidebarContext.useLeftSidebarCtx ()
+        Arcitisa.Components.Composite.Layout.LeftSidebarContext.useLeftSidebarCtx ()
 
     let authState = Renderer.Context.AuthStateContext.useAuthStateCtx ()
     let pageStateCtx = Renderer.Context.PageStateContext.usePageStateCtx ()
@@ -128,7 +129,7 @@ let Main () =
             (fun () ->
                 gitStateCtx.state.PendingPublishRename
                 |> Option.map (fun prompt ->
-                    let mapped: Swate.Components.Page.GitSidebarTypes.GitSidebarPublishRenamePrompt = {
+                    let mapped: Arcitisa.Components.Page.GitSidebarTypes.GitSidebarPublishRenamePrompt = {
                         CurrentName = prompt.CurrentName
                         Message = prompt.Message
                         Owners =
@@ -145,6 +146,30 @@ let Main () =
                 )
             ),
             [| box gitStateCtx.state.PendingPublishRename |]
+        )
+
+    // The callbacks only dispatch or call the main process, so the section keeps its object until the history state changes.
+    let history =
+        React.useMemo (
+            (fun () ->
+                gitStateCtx.state.History
+                |> Option.map (fun history ->
+                    let mapped: Arcitisa.Components.Page.GitSidebarTypes.GitSidebarHistory = {
+                        Commits = history.Commits
+                        HasMore = history.NextCursor.IsSome
+                        IsLoadingMore = history.IsLoadingMore
+                        LoadError = history.LoadError
+                        OnLoadMore = gitStateCtx.loadMoreHistory
+                        OnLoadCommitChanges = gitStateCtx.loadRevisionChanges
+                        OnSelectCommitChange =
+                            fun request ->
+                                gitStateCtx.selectChange request.Change (DiffComparisonDto.Revision request.CommitId)
+                    }
+
+                    mapped
+                )
+            ),
+            [| box gitStateCtx.state.History |]
         )
 
     React.useEffect ((fun () -> fun () -> gitStateCtx.sidebarVisibilityChanged false), [||])
@@ -214,7 +239,7 @@ let Main () =
         let canCancelOperation =
             gitStateCtx.state.BusyOperation |> Option.exists isCancellableBusyOperation
 
-        Swate.Components.Page.GitSidebar.Main(
+        Arcitisa.Components.Page.GitSidebar.Main(
             status = gitStateCtx.state.Status,
             changedFiles = gitStateCtx.state.ChangedFiles,
             branchOptions = gitStateCtx.state.BranchOptions,
@@ -249,7 +274,9 @@ let Main () =
                     fun paths ->
                         let conflictedPaths =
                             gitStateCtx.state.ChangedFiles
-                            |> Array.filter _.IsConflicted
+                            |> Array.filter (fun change ->
+                                change.Kind = Arcitisa.Components.Page.GitSidebarTypes.GitSidebarChangeKind.Conflicted
+                            )
                             |> Array.map _.Path
                             |> Set.ofArray
 
@@ -265,7 +292,7 @@ let Main () =
                 OnSaveDiffIndexingLimit = gitStateCtx.saveDiffIndexingLimit
                 OnCreateBranch = gitStateCtx.createBranch
                 OnSwitchBranch = gitStateCtx.switchBranch
-                OnSelectChange = gitStateCtx.selectChange
+                OnSelectChange = fun change -> gitStateCtx.selectChange change DiffComparisonDto.WorkingFile
                 OnPruneLfsCache = gitStateCtx.pruneLfsCache
                 OnDedupLfsStorage = gitStateCtx.dedupLfsStorage
                 OnCancelOperation = gitStateCtx.cancelOperation
@@ -281,5 +308,6 @@ let Main () =
             onSubmitPublishRename = gitStateCtx.submitPublishRename,
             onCancelPublishRename = gitStateCtx.cancelPublishRename,
             onOpenRemoteRepository = (fun repositoryWebUrl -> window.``open`` (repositoryWebUrl, "_blank") |> ignore),
-            ?remoteActionsWarning = remoteActionsWarning
+            ?remoteActionsWarning = remoteActionsWarning,
+            ?history = history
         )

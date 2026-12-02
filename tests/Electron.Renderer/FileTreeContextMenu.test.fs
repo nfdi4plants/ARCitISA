@@ -4,9 +4,9 @@ open Fable.Core
 open Renderer.Context.LfsActivityContext
 open Renderer.Components.LeftSidebar.FileExplorer.Helper
 open Renderer.Components.LeftSidebar.FileExplorer.FileTreeContextMenu
-open Swate.Components.Page.FileExplorer.Types
-open Swate.Components.Shared
-open Swate.Electron.Shared.FileIOTypes
+open Arcitisa.Components.Page.FileExplorer.Types
+open Arcitisa.Components.Shared
+open Arcitisa.Electron.Shared.FileIOTypes
 open Vitest
 open Renderer.Components.LeftSidebar.FileExplorer.Types
 
@@ -665,7 +665,7 @@ Vitest.describe (
         Vitest.test (
             "an import staging folder and the items inside it offer new items and rename",
             fun () ->
-                let stagingFolder = $"data/.swate-import-{String.replicate 32 (string 'b')}"
+                let stagingFolder = $"data/.arcitisa-import-{String.replicate 32 (string 'b')}"
 
                 let labelsFor (item: FileItem) =
                     createComposedContextMenuItems (createContextMenuConfig ()) item

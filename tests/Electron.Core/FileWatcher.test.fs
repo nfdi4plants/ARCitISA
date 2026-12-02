@@ -12,10 +12,10 @@ open Main.ArcVaultHelper
 open Main.Bindings
 open Main.Bindings.Filesystem
 open Main.Bindings.Path
-open Swate.Components.Shared
-open Swate.Electron.Shared.FileIOTypes
-open Swate.Electron.Shared.IPCTypes
-open Swate.Electron.Shared.IPCTypes.MainToRendererIpc
+open Arcitisa.Components.Shared
+open Arcitisa.Electron.Shared.FileIOTypes
+open Arcitisa.Electron.Shared.IPCTypes
+open Arcitisa.Electron.Shared.IPCTypes.MainToRendererIpc
 open Vitest
 
 module WatcherHelpers = Main.WatcherHelpers
@@ -50,7 +50,7 @@ let private noopSink = fun (_: bool) -> ()
 let private watcherApi: IArcFileWatcherApi = { IsLoadingChanges = noopSink }
 
 let private withTempArc =
-    TestHelpers.withTempArcWith "swate-structural-watcher-" "StructuralWatcherArc"
+    TestHelpers.withTempArcWith "arcitisa-structural-watcher-" "StructuralWatcherArc"
 
 let private seedEntities (arc: ARC) =
     arc.AddStudy(ArcStudy("S1", title = "Old title"))
@@ -856,7 +856,7 @@ Vitest.describe (
                     .expect(
                         isStructuralFileWatcherPath
                             "/arc"
-                            "/arc/assays/A1/.swate-import-0123456789abcdef0123456789abcdef"
+                            "/arc/assays/A1/.arcitisa-import-0123456789abcdef0123456789abcdef"
                             None
                     )
                     .toBe
@@ -877,7 +877,7 @@ Vitest.describe (
         Vitest.test (
             "a staging folder directly inside a zone folder does not look like an entity",
             fun () ->
-                let staging = ".swate-import-0123456789abcdef0123456789abcdef"
+                let staging = ".arcitisa-import-0123456789abcdef0123456789abcdef"
 
                 Vitest.expect(isStructuralFileWatcherPath "/arc" "/arc/assays/A1/isa.assay.xlsx" None).toBe true
 
@@ -888,7 +888,7 @@ Vitest.describe (
         Vitest.test (
             "an ARC folder named like a staging folder, or inside a staging folder or .git, is not hidden",
             fun () ->
-                let staging = ".swate-import-0123456789abcdef0123456789abcdef"
+                let staging = ".arcitisa-import-0123456789abcdef0123456789abcdef"
 
                 for arcFolder in
                     [
@@ -903,7 +903,7 @@ Vitest.describe (
         )
 
         Vitest.test (
-            "SWATE_WATCH_POLLING forces polling on any platform",
+            "ARCITISA_WATCH_POLLING forces polling on any platform",
             fun () ->
                 Vitest.expect(resolveFileWatcherPolling "linux" None None).toBe false
                 Vitest.expect(resolveFileWatcherPolling "darwin" None None).toBe false
