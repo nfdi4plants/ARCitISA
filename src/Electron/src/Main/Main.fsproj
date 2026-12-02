@@ -26,6 +26,7 @@
     <Compile Include="Services\FileWatcher\FileWatcherTypes.fs" />
     <Compile Include="Services\FileWatcher\FileWatcherConfig.fs" />
     <Compile Include="Services\FileWatcher\WatcherHelpers.fs" />
+    <Compile Include="Services\FileWatcher\FileWatcherContracts.fs" />
     <Compile Include="Services\ArcReaders\ArcPersonsReader.fs" />
     <Compile Include="Services\ArcReaders\ArcNodesReader.fs" />
     <Compile Include="Services\FileImport\FileImportAuthorization.fs" />
@@ -74,6 +75,7 @@
     <Compile Include="FileTreeCreator.fs" />
     <Compile Include="ArcVault\ArcVaultHelper.fs" />
     <Compile Include="ArcVault\ArcDiskState.fs" />
+    <Compile Include="Services\FileWatcher\FileWatcherService.fs" />
     <Compile Include="ArcVault\ArcVaultState.fs" />
     <Compile Include="ArcVault\ArcVaultLargeObjects.fs" />
     <Compile Include="ArcVault\ArcVaultFileTree.fs" />

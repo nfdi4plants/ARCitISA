@@ -55,6 +55,29 @@ type ArcVault with
             )
         | None -> promise { return () }
 
+    /// Like EnqueueFileTreeDirectoriesReconcile, but the job runs only while the root token is still the given one.
+    /// The check and the path read happen inside the writer job, so a root change that queued after this call drops it.
+    member internal this.EnqueueFileTreeDirectoriesReconcileIfCurrent
+        (rootToken: int, directoryPaths: string[])
+        : Fable.Core.JS.Promise<unit> =
+        this.FileTreeWriter.Enqueue(fun tree -> promise {
+            match this.path with
+            | Some arcPath when rootToken = this.RootToken ->
+                return!
+                    reconcileDirtyDirectoriesAsync
+                        arcPath
+                        tree
+                        (fun directory error ->
+                            arcitisalogfn
+                                this.window.id
+                                "Unable to update file tree directory '%s': %s"
+                                directory
+                                error.Message
+                        )
+                        directoryPaths
+            | _ -> return [||]
+        })
+
     /// Queues a reconcile of one directory, or of its nearest loaded ancestor.
     member this.EnqueueFileTreeDirectoryReconcile(directoryPath: string) : Fable.Core.JS.Promise<unit> =
         this.EnqueueFileTreeDirectoriesReconcile [| directoryPath |]

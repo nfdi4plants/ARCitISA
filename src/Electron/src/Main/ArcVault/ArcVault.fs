@@ -16,6 +16,7 @@ open Main.ArcMerge
 open Main.ArcVaultHelper
 open Main.Services.FileSystem.ArcRootRename
 open Main.Services.Window.WindowFactory
+open Main.Services.FileWatcher
 open Main.Services.FileImport.FileImportCoordinator
 open Arcitisa.Components.Shared
 open Arcitisa.Electron.Shared.IPCTypes
@@ -290,7 +291,7 @@ module ArcVaultExtensions =
             | false, Some normalizedPath ->
                 // Events keep buffering until the tree is installed and the buffer is flushed, so none of them
                 // is applied to the old tree or overtakes an earlier one.
-                this.IsFlushingBufferedFileWatcherEvents <- true
+                this.FileWatcher.BeginBufferedEventFlush()
                 this.isInitializingArc <- false
 
                 // The renderer learns the path only once the tree is installed, so a pull on pathChange sees it.
@@ -310,10 +311,7 @@ module ArcVaultExtensions =
                                 )
                     )
 
-                let bufferedEvents = this.BufferedFileWatcherEvents.ToArray()
-                this.BufferedFileWatcherEvents.Clear()
-                this.IsFlushingBufferedFileWatcherEvents <- false
-                bufferedEvents |> Array.iter (fun applyEvent -> applyEvent ())
+                this.FileWatcher.FlushBufferedEvents()
 
                 this.StartLargeObjectIndex()
 
