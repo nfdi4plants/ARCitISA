@@ -16,6 +16,8 @@ open Main.ArcMerge
 open Main.ArcVaultHelper
 open Main.Services.FileWatcher
 open Main.Services.FileWatcher.FileWatcherContracts
+open Main.Services.LargeObjects
+open Main.Services.LargeObjects.LargeObjectsContracts
 open Main.ArcDiskState
 open Main.Services.FileImport.FileImportCoordinator
 open Main.Services.MarkdownResolverService
@@ -26,7 +28,6 @@ open Arcitisa.Electron.Shared.IPCTypes.MainToRendererIpc
 open Arcitisa.Electron.Shared.FileIOTypes
 open Arcitisa.Electron.Shared.FileIOHelper
 open ARCtrl
-open Main.GitStateStamp
 
 type ArcLoadCancelledException(targetWindowId: int) =
     inherit exn($"Loading the ARC was cancelled because window {targetWindowId} was closed.")
@@ -38,15 +39,6 @@ let (|ArcLoadCancelledException|_|) (error: exn) =
     | _ -> None
 
 exception ArcCreatedButClosedException of targetWindowId: int
-
-/// The size of a file, or None when it is gone or not a file.
-let private statFileSize (path: string) : Fable.Core.JS.Promise<float option> = promise {
-    try
-        let! stats = statAsync path
-        return (if stats.isFile () then Some stats.size else None)
-    with _ ->
-        return None
-}
 
 /// Who owns the files of the vault. Own writes and syncs exclude everything else. External operations can overlap each other.
 type ArcSyncMode =
@@ -145,6 +137,19 @@ type ArcVault(window: BrowserWindow) as self =
             }
         )
 
+    /// The service reads the vault through these closures. They run after construction, so `self` is set by then.
+    let largeObjects =
+        LargeObjectsService {
+            GetPath = fun () -> arcPath
+            GetCaseInsensitive = fun () -> self.isCaseInsensitive
+            IsWindowDestroyed = fun () -> window.isDestroyed ()
+            CanRevalidateFileTree = fun () -> self.CanRevalidateFileTree
+            PublishIndexSnapshot =
+                fun snapshot ->
+                    WindowSend.send<IFileTreeRendererApi> window (fun api -> api.largeObjectIndexUpdate snapshot)
+            Log = fun message -> arcitisalogfn window.id "%s" message
+        }
+
     member val window: BrowserWindow = window with get
 
     /// One per window. Serves images and checks link targets for Markdown.
@@ -168,36 +173,10 @@ type ArcVault(window: BrowserWindow) as self =
     member val hasUnsavedArcChanges: bool = false with get, private set
     member this.FileTreeWriter = fileTreeWriter
     member this.FileWatcher: FileWatcherService = fileWatcher
+    member this.LargeObjects: LargeObjectsService = largeObjects
 
     /// True while RenameOpenArcRoot runs. The focus handler leaves the watcher alone then.
     member val isRenamingArcRoot: bool = false with get, set
-
-    /// Memoized LFS state of the open ARC. None while no ARC is open.
-    member val LargeObjectIndex: Main.LargeObjectIndex.LargeObjectIndex option = None with get, set
-
-    /// Lists the LFS objects of a repository. Tests replace it to avoid a real session.
-    member val internal LargeObjectListing: string
-        -> VersionControlService.Abstractions.OperationContext
-        -> Fable.Core.JS.Promise<Result<Arcitisa.Electron.Shared.VersionControlTypes.ObjectStateDto[], string>> =
-        Main.LargeObjectIndex.listObjectsFromSession with get, set
-
-    /// Invalidations within this window cause one listing.
-    member val internal LargeObjectInvalidationDebounceMs: int = 500 with get, set
-
-    /// True while a content check of the large objects runs, so checks do not overlap.
-    member val internal LfsContentCheckRunning: bool = false with get, set
-
-    /// Reads the size of a file for the content check of the large object index. Tests replace it to count calls.
-    member val internal LargeObjectContentStat: string -> Fable.Core.JS.Promise<float option> =
-        statFileSize with get, set
-
-    member val internal LargeObjectInvalidationTimeout: int option = None with get, set
-    /// The Git state at the start of the last listing or at the previous focus check. None when it could not be read.
-    member val internal GitStateStamp: GitStateStamp option = None with get, set
-    member val internal ResolvedGitDir: (string * string) option = None with get, set
-    /// The next index starts here, so versions never fall below what the renderer has applied.
-    member val internal LargeObjectVersionFloor: int = 0 with get, set
-    member val internal GitStateCheckErrorLogged: bool = false with get, set
 
     member val activeFileImport: ActiveFileImport option = None with get, set
     member val isWaitingForImportCleanup = false with get, set
@@ -231,6 +210,17 @@ type ArcVault(window: BrowserWindow) as self =
         | ArcSyncMode.Syncing -> true
         | ArcSyncMode.Idle
         | ArcSyncMode.Checking -> false
+
+    /// True when the renderer may ask for a revalidation. During a write, a root rename, an initialization or a
+    /// pending close the tree is about to change anyway, so the request is skipped.
+    member this.CanRevalidateFileTree =
+        this.path.IsSome
+        && not this.isInitializingArc
+        && not this.isBusyWriting
+        && not this.isRenamingArcRoot
+        && not this.isCloseRequestPending
+        && not this.isCloseApproved
+        && not (this.window.isDestroyed ())
 
     /// The file versions memory was last in sync with. None until a load or a first scan set it, which only a vault opened without Startup sees.
     member val internal KnownDisk: ArcDiskSnapshot option = None with get, set

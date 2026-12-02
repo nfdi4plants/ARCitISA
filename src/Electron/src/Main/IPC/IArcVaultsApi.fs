@@ -879,7 +879,7 @@ let api (event: IpcMainInvokeEvent) : IPCTypes.IArcVaultsApi = {
 
                 match ARC_VAULTS.TryGetVault(windowId) with
                 | None -> return Error(exn $"The ARC for window id {windowId} should exist")
-                | Some vault -> return Ok(vault.GetLargeObjectIndexSnapshot())
+                | Some vault -> return Ok(vault.LargeObjects.GetLargeObjectIndexSnapshot())
             with e ->
                 return Error e
         }

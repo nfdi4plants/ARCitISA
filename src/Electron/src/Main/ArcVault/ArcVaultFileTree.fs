@@ -140,7 +140,7 @@ type ArcVault with
                             absolute
                     )
 
-                this.CheckLfsContentOf relativeDirectories
+                this.LargeObjects.CheckLfsContentOf relativeDirectories
                 |> Promise.catch (fun error ->
                     arcitisalogfn this.window.id "The lfs content check failed: %s" error.Message
                 )
