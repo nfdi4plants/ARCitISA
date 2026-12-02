@@ -11,7 +11,6 @@ open Arcitisa.Electron.Shared.FileIOTypes
 open Main.Bindings
 open Main.Bindings.Filesystem
 open Main.Bindings.Path
-open Main.IPC.FileSystemIO
 open Main.Helper.ArcPathContainment
 
 let private isWin32 = Node.processPlatform () = "win32"

@@ -4,7 +4,8 @@ open System
 open Fable.Core
 open Fable.Core.JsInterop
 open Main.Bindings.Path
-open Main.IPC.FileSystemIO
+open Main.Services.FileSystem
+open Main.Services.FileSystem.FileSystemIO
 open Main.Helper.ArcPathContainment
 open Arcitisa.Components.Shared
 open Arcitisa.Electron.Shared.FileIOTypes

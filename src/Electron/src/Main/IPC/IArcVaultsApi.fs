@@ -23,7 +23,8 @@ open Main.FileImportAuthorization
 open Main.IPC.Delete
 open Main.IPC.Rename
 open Arcitisa.Electron.Shared.DTOs.ProvenanceGroupingDto
-open Main.IPC.FileSystemIO
+open Main.Services.FileSystem
+open Main.Services.FileSystem.FileSystemIO
 open Main.Helper
 open Main.Helper.ArcPathContainment
 open Main.VersionControl

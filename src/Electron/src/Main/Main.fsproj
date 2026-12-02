@@ -19,6 +19,8 @@
     <Compile Include="Helper\Assets.fs" />
     <Compile Include="Helper\WindowSend.fs" />
     <Compile Include="Helper\ArcPathContainment.fs" />
+    <Compile Include="Services\FileSystem\FileSystemIO.fs" />
+    <Compile Include="Services\FileSystem\ArcFileSystemHelper.fs" />
     <Compile Include="Notes\NoteConstants.fs" />
     <Compile Include="Notes\NoteScaffolding.fs" />
     <Compile Include="Notes\NoteSearchReader.fs" />
@@ -76,7 +78,6 @@
     <Compile Include="ArcVault\ArcVault.fs" />
     <Compile Include="Provenance\ProvenanceGroupingReader.fs" />
     <Compile Include="IPC\IPCHelper.fs" />
-    <Compile Include="IPC\FileSystemIO.fs" />
     <Compile Include="IPC\Delete.fs" />
     <Compile Include="IPC\Rename.fs" />
     <Compile Include="IPC\IVersionControlApi.fs" />
