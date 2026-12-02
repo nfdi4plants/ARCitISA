@@ -2591,4 +2591,40 @@ Vitest.describe (
                     return ()
             }
         )
+
+        Vitest.test (
+            "retryWhileTransientAsync tries a lasting transient error once per delay entry",
+            fun () -> promise {
+                let mutable attempts = 0
+
+                let operation () = promise {
+                    attempts <- attempts + 1
+                    return raise (nodeError "path is busy" "EBUSY")
+                }
+
+                match! retryWhileTransientAsync [| 0; 0; 0 |] (fun code -> code = Some "EBUSY") operation with
+                | Ok() -> return failwith "Expected a lasting transient error to end in Error."
+                | Error _ ->
+                    Vitest.expect(attempts).toBe (3)
+                    return ()
+            }
+        )
+
+        Vitest.test (
+            "retryWhileTransientAsync stops at the first error that is not transient",
+            fun () -> promise {
+                let mutable attempts = 0
+
+                let operation () = promise {
+                    attempts <- attempts + 1
+                    return raise (nodeError "missing" "ENOENT")
+                }
+
+                match! retryWhileTransientAsync [| 0; 0; 0 |] (fun code -> code = Some "EBUSY") operation with
+                | Ok() -> return failwith "Expected a non-transient error to end in Error."
+                | Error _ ->
+                    Vitest.expect(attempts).toBe (1)
+                    return ()
+            }
+        )
 )

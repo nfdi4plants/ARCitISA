@@ -145,9 +145,8 @@ type OpenArcRootRenamePlan = {
 let private resolveAbsolutePath (pathValue: string) =
     Path.resolve [| pathValue |] |> PathHelpers.normalizePath
 
-let private tryGetNodeErrorCode = Filesystem.tryGetNodeErrorCode
-
-/// Delays before each rename attempt of the ARC root folder. Windows holds folders longer (for example while an antivirus scan reads them), so it waits up to 4 s.
+/// Delays of the ARC root folder rename, passed to FileSystemIO.renameWithRetriesAsync. Windows holds folders longer
+/// (for example while an antivirus scan reads them), so it waits up to 4 s between attempts and 7.4 s in total.
 let renameRetryDelaysMs (platform: string) : int[] =
     if String.Equals(platform, "win32", StringComparison.OrdinalIgnoreCase) then
         [| 0; 100; 300; 1000; 2000; 4000 |]
@@ -157,7 +156,7 @@ let renameRetryDelaysMs (platform: string) : int[] =
 /// Maps a failed rename to an exception with a readable message that includes the error code.
 /// The message of a raw Node error does not survive the IPC bridge, so the result is always a plain exn.
 let mapArcRootRenameDiskError (sourcePath: string) (targetPath: string) (renameError: exn) =
-    match tryGetNodeErrorCode renameError with
+    match Filesystem.tryGetNodeErrorCode renameError with
     | Some code when code = "EPERM" || code = "EACCES" || code = "EBUSY" ->
         exn
             $"Cannot rename '{sourcePath}' to '{targetPath}'. The folder is in use or access is denied ({code}). Close apps that may be using these paths, such as a file explorer window or a terminal inside the ARC, and try again."
@@ -337,10 +336,10 @@ let defaultFileWatcherTuning = {
 /// decides first and the stats only separate files from folders where the shape allows both.
 let isStructuralWatcherPathOfKind (arcPath: string) (candidatePath: string) (isDirectory: bool option) =
     let absolutePath =
-        if Main.Bindings.Path.isAbsolute candidatePath then
+        if Path.isAbsolute candidatePath then
             candidatePath
         else
-            Main.Bindings.Path.resolve [| arcPath; candidatePath |]
+            Path.resolve [| arcPath; candidatePath |]
 
     match tryGetRepoRelativePathOrRoot arcPath absolutePath with
     | None -> false

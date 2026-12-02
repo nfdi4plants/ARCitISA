@@ -31,7 +31,7 @@ The reason is that Windows drops trailing spaces and ARCitISA trims names when i
 
 Import rejects any file or folder named ".git", ignoring case, as a picked item and inside picked folders. The user sees a message and the import writes nothing.
 
-The reason is that git records a folder with its own ".git" inside the ARC as an embedded repository (a gitlink) without its files. None of those files reach the DataHUB, and the file tree hides ".git" folders, so the user cannot see why. A ".git" file, as git submodules and worktrees write, has the same effect when it points to an existing repository. A picked ".git" folder imported into the root of an ARC that has no ".git" folder yet would turn the ARC into that repository, with its history and remotes. The check is `ArcEntityPathRules.isDisallowedGenericPathSegment` in `src/Shared/PathHelpers.fs`, called from `validateImportedName` in `src/Electron/src/Main/IPC/FileSystemIO.fs`.
+The reason is that git records a folder with its own ".git" inside the ARC as an embedded repository (a gitlink) without its files. None of those files reach the DataHUB, and the file tree hides ".git" folders, so the user cannot see why. A ".git" file, as git submodules and worktrees write, has the same effect when it points to an existing repository. A picked ".git" folder imported into the root of an ARC that has no ".git" folder yet would turn the ARC into that repository, with its history and remotes. The check is `ArcEntityPathRules.isDisallowedGenericPathSegment` in `src/Shared/PathHelpers.fs`, called from `validateImportedName` in `src/Electron/src/Main/Services/FileSystem/ArcFileSystemHelper.fs`.
 
 ### Names that differ only in case or Unicode form
 
@@ -41,7 +41,7 @@ Import treats names that differ only in upper and lower case as the same name. T
 - two items in the same folder inside a picked folder
 - a picked item whose name matches an item that already exists in the target folder
 
-The reason is that Windows and macOS treat names that differ only in case as one, and macOS also treats the two Unicode forms as one. An ARC has to work on all systems. The checks live in `inspectPickedItemAsync`, `createExternalFileImportPlan` and `collectExternalFolderEntries` in `src/Electron/src/Main/IPC/FileSystemIO.fs`.
+The reason is that Windows and macOS treat names that differ only in case as one, and macOS also treats the two Unicode forms as one. An ARC has to work on all systems. The checks live in `inspectPickedItemAsync`, `createExternalFileImportPlan` and `collectExternalFolderEntries` in `src/Electron/src/Main/Services/FileSystem/ArcFileSystemHelper.fs`.
 
 ### No overwrite and no merge
 
