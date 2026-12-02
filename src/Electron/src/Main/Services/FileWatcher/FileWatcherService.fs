@@ -63,9 +63,7 @@ type FileWatcherService(context: FileWatcherContext) =
 
     /// Marks the directories of a watcher batch dirty and reconciles them in one writer job.
     /// A pending-state reset after the call drops the job, so an update queued before it cannot publish the old root.
-    member internal this.ApplyWatcherFileTreeEvents
-        (operations: FileWatcherOperations, events: ArcVaultFileSystemEvent list)
-        =
+    member internal this.ApplyWatcherFileTreeEvents(events: ArcVaultFileSystemEvent list) =
         let capturedRootToken = context.GetRootToken()
 
         let dirtyDirectories =
@@ -81,17 +79,17 @@ type FileWatcherService(context: FileWatcherContext) =
                 PathKey.ofPath (context.GetCaseInsensitive()) event.RelativePath = gitAttributesKey
             )
         then
-            operations.InvalidateLargeObjectIndex()
+            context.InvalidateLargeObjectIndex()
 
         promise {
-            do! operations.ReconcileDirectoriesIfCurrent capturedRootToken dirtyDirectories
+            do! context.ReconcileDirectoriesIfCurrent capturedRootToken dirtyDirectories
 
             if capturedRootToken = context.GetRootToken() then
-                do! operations.PublishFileContentChanges events
+                do! context.PublishFileContentChanges events
         }
 
     /// An event only starts a quiet timer. The sync decides what changed by comparing the files with the known versions.
-    member internal this.FileEventController(operations: FileWatcherOperations, reportLoading: bool -> unit) =
+    member internal this.FileEventController(reportLoading: bool -> unit) =
         let isLoading = ref false
         let runningFlushes = ref 0
 
@@ -117,14 +115,14 @@ type FileWatcherService(context: FileWatcherContext) =
                 try
                     context.Log "Scheduled ARC sync triggered by file watcher."
                     // Resolves at once while a write runs, so the tree is published immediately then.
-                    do! operations.RequestSync true
+                    do! context.RequestSync true
 
                     // A tree update is renderer-visible and can trigger an immediate openFile call.
                     // After a sync that call reads the state the tree shows. During a write it reads the
                     // disk fallback of openFile, which is better than a tree that hides external changes
                     // for the whole write. A batch from before a root change carries paths of the old root.
                     if capturedRootToken = context.GetRootToken() then
-                        do! this.ApplyWatcherFileTreeEvents(operations, events)
+                        do! this.ApplyWatcherFileTreeEvents(events)
                 with ex ->
                     context.Log $"Scheduled ARC sync failed: {ex.Message}"
 
@@ -151,9 +149,7 @@ type FileWatcherService(context: FileWatcherContext) =
 
     /// Starts the watcher and resolves when chokidar reports ready, or after FileWatcherReadinessTimeoutMs.
     /// It never raises. A failed start closes the watcher and leaves the vault degraded, so a readable ARC still opens.
-    member internal this.StartFileWatcherAsync
-        (operations: FileWatcherOperations, ?usePolling: bool)
-        : Fable.Core.JS.Promise<FileWatcherStartOutcome> =
+    member internal this.StartFileWatcherAsync(?usePolling: bool) : Fable.Core.JS.Promise<FileWatcherStartOutcome> =
         match this.watcher, context.GetPath() with
         | Some _, _ -> Fable.Core.JS.Constructors.Promise.resolve FileWatcherStartOutcome.Ready
         | None, None -> Fable.Core.JS.Constructors.Promise.resolve (FileWatcherStartOutcome.Failed(arcNotOpenError ()))
@@ -178,7 +174,7 @@ type FileWatcherService(context: FileWatcherContext) =
                     startedWatcher.Value <- Some watcher
                     this.watcher <- Some watcher
                     let reportLoading = context.CreateLoadingReporter()
-                    let handler = this.FileEventController(operations, reportLoading)
+                    let handler = this.FileEventController(reportLoading)
 
                     watcher.on (
                         Chokidar.Events.All,
@@ -230,7 +226,7 @@ type FileWatcherService(context: FileWatcherContext) =
                                         match tryGetNodeErrorCode error with
                                         | Some code when code = "EPERM" || code = "EACCES" ->
                                             this.ReportFileWatcherPermissionError(code, error)
-                                        | _ -> this.OnFileWatcherError(operations, token, error)
+                                        | _ -> this.OnFileWatcherError(token, error)
                                     else
                                         finish (FileWatcherStartOutcome.Failed error)
                         )
@@ -314,7 +310,7 @@ type FileWatcherService(context: FileWatcherContext) =
 
     /// Retires the failing watcher and restarts it after the next backoff step. A watcher error that follows an
     /// earlier ready signal arrives here.
-    member private this.OnFileWatcherError(operations: FileWatcherOperations, token: int, error: exn) =
+    member private this.OnFileWatcherError(token: int, error: exn) =
         if this.FileWatcherToken = token then
             context.Log $"Structural file watcher error: {error.Message}"
             this.FileWatcherToken <- token + 1
@@ -331,11 +327,11 @@ type FileWatcherService(context: FileWatcherContext) =
                     ()
             )
 
-            this.ScheduleFileWatcherRestart(operations, Some error)
+            this.ScheduleFileWatcherRestart(Some error)
 
     /// Waits 1 s, 5 s and 30 s between restarts, then repeats the last wait. A watch or descriptor limit
     /// (ENOSPC, EMFILE) ends the restarts after the last step.
-    member internal this.ScheduleFileWatcherRestart(operations: FileWatcherOperations, error: exn option) =
+    member internal this.ScheduleFileWatcherRestart(error: exn option) =
         let steps = this.FileWatcherRestartBackoffMs
         let attempt = this.FileWatcherRestartAttempt
 
@@ -380,27 +376,26 @@ type FileWatcherService(context: FileWatcherContext) =
                             elif context.IsInitializingArc() then
                                 // The initial snapshot is not installed yet. Wait the same step again.
                                 this.FileWatcherRestartAttempt <- attempt
-                                this.ScheduleFileWatcherRestart(operations, error)
+                                this.ScheduleFileWatcherRestart(error)
                             else
-                                this.RunFileWatcherRestart operations
+                                this.RunFileWatcherRestart()
                         )
                         steps.[min attempt (steps.Length - 1)]
                 )
 
     /// One restart attempt: starts the watcher, resyncs on Ready and schedules the next attempt on a timeout or failure.
     /// The backoff timer and a root rename that took over a pending restart both run it.
-    member internal this.RunFileWatcherRestart(operations: FileWatcherOperations) : unit =
+    member internal this.RunFileWatcherRestart() : unit =
         promise {
             if
                 this.watcher.IsNone
                 && (context.GetPath()).IsSome
                 && not (context.IsWindowDestroyed())
             then
-                match! this.StartFileWatcherAsync(operations) with
-                | FileWatcherStartOutcome.Ready -> do! this.EnqueueWatcherResync operations
-                | FileWatcherStartOutcome.TimedOut -> this.ScheduleFileWatcherRestart(operations, None)
-                | FileWatcherStartOutcome.Failed startError ->
-                    this.ScheduleFileWatcherRestart(operations, Some startError)
+                match! this.StartFileWatcherAsync() with
+                | FileWatcherStartOutcome.Ready -> do! this.EnqueueWatcherResync()
+                | FileWatcherStartOutcome.TimedOut -> this.ScheduleFileWatcherRestart(None)
+                | FileWatcherStartOutcome.Failed startError -> this.ScheduleFileWatcherRestart(Some startError)
                 | FileWatcherStartOutcome.Stopped -> ()
         }
         |> Promise.catch (fun restartError ->
@@ -410,11 +405,11 @@ type FileWatcherService(context: FileWatcherContext) =
 
     /// Catches up on changes that the watcher missed while it was down. The files are compared with the known
     /// versions and the loaded directories of the file tree are revalidated.
-    member private this.EnqueueWatcherResync(operations: FileWatcherOperations) : Fable.Core.JS.Promise<unit> = promise {
+    member private this.EnqueueWatcherResync() : Fable.Core.JS.Promise<unit> = promise {
         match context.GetPath() with
         | Some _ ->
-            do! operations.RequestSync true
-            do! operations.RevalidateLoadedDirectories()
+            do! context.RequestSync true
+            do! context.RevalidateLoadedDirectories()
         | None -> ()
     }
 
@@ -428,12 +423,12 @@ type FileWatcherService(context: FileWatcherContext) =
         && not (context.IsCloseApproved())
         && not (context.IsWindowDestroyed())
 
-    member this.RestartFileWatcherOnFocus(operations: FileWatcherOperations) = promise {
+    member this.RestartFileWatcherOnFocus() = promise {
         if this.CanRestartFileWatcherOnFocus then
             this.FileWatcherRestartAttempt <- 0
 
-            match! this.StartFileWatcherAsync(operations) with
-            | FileWatcherStartOutcome.Ready -> do! this.EnqueueWatcherResync operations
+            match! this.StartFileWatcherAsync() with
+            | FileWatcherStartOutcome.Ready -> do! this.EnqueueWatcherResync()
             | _ -> ()
     }
 

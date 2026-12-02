@@ -11,7 +11,6 @@ open Main.ARCtrlExtensions
 open Main.ArcMerge
 open Main.ArcVault
 open Main.ArcVaultState
-open Main.ArcVaultFileWatcher
 open Main.Services.Sync
 open Main.Services.FileWatcher
 open Main.IPC.Delete
@@ -64,10 +63,6 @@ let private mkdirWatcherDirectoryAsync (directoryPath: string) = promise {
 
 let private writeWatcherTextFileAsync (filePath: string) (content: string) =
     writeFileAsync filePath content TextEncoding.Utf8
-
-let private recordingWatcherApi (loadingChanges: ResizeArray<bool>) : IArcFileWatcherApi = {
-    IsLoadingChanges = fun isLoading -> loadingChanges.Add isLoading
-}
 
 let private nowMs () : float = emitJsExpr () "Date.now()"
 
@@ -767,7 +762,7 @@ Vitest.describe (
                         let loadingChanges = ResizeArray<bool>()
 
                         let handleFileEvent =
-                            vault._FileEventController (recordingWatcherApi loadingChanges)
+                            vault.FileWatcher.FileEventController(fun isLoading -> loadingChanges.Add isLoading)
 
                         handleFileEvent "change" (join [| arcPath; "assays/SavedAssay/isa.assay.xlsx" |])
                         do! waitForWatcherIdle loadingChanges
@@ -849,7 +844,7 @@ Vitest.describe (
                         let loadingChanges = ResizeArray<bool>()
 
                         let handleFileEvent =
-                            vault._FileEventController (recordingWatcherApi loadingChanges)
+                            vault.FileWatcher.FileEventController(fun isLoading -> loadingChanges.Add isLoading)
 
                         handleFileEvent "add" (join [| arcPath; "assays/AddedAssay/isa.assay.xlsx" |])
                         do! waitForWatcherIdle loadingChanges
@@ -932,7 +927,7 @@ Vitest.describe (
                         let loadingChanges = ResizeArray<bool>()
 
                         let handleFileEvent =
-                            vault._FileEventController (recordingWatcherApi loadingChanges)
+                            vault.FileWatcher.FileEventController(fun isLoading -> loadingChanges.Add isLoading)
 
                         handleFileEvent "change" (join [| arcPath; "assays/DiskAssay/isa.assay.xlsx" |])
 
@@ -2117,10 +2112,14 @@ Vitest.describe (
                         do! writeWatcherTextFileAsync secondPath "second"
 
                         let firstUpdate =
-                            vault.ApplyWatcherFileTreeEvents [ watcherEvent arcPath "add" "tree-first.txt" ]
+                            vault.FileWatcher.ApplyWatcherFileTreeEvents [
+                                watcherEvent arcPath "add" "tree-first.txt"
+                            ]
 
                         let secondUpdate =
-                            vault.ApplyWatcherFileTreeEvents [ watcherEvent arcPath "add" "tree-second.txt" ]
+                            vault.FileWatcher.ApplyWatcherFileTreeEvents [
+                                watcherEvent arcPath "add" "tree-second.txt"
+                            ]
 
                         do! firstUpdate
                         do! secondUpdate
@@ -2149,7 +2148,7 @@ Vitest.describe (
                         let loadingChanges = ResizeArray<bool>()
 
                         let handleFileEvent =
-                            vault._FileEventController (recordingWatcherApi loadingChanges)
+                            vault.FileWatcher.FileEventController(fun isLoading -> loadingChanges.Add isLoading)
 
                         handleFileEvent "change" (join [| arcPath; "assays/DiskAssay/isa.assay.xlsx" |])
 
@@ -2189,7 +2188,7 @@ Vitest.describe (
                         let loadingChanges = ResizeArray<bool>()
 
                         let handleFileEvent =
-                            vault._FileEventController (recordingWatcherApi loadingChanges)
+                            vault.FileWatcher.FileEventController(fun isLoading -> loadingChanges.Add isLoading)
 
                         handleFileEvent "change" (join [| arcPath; "assays/DiskAssay/isa.assay.xlsx" |])
                         handleFileEvent "add" treeEntryPath
@@ -2233,14 +2232,23 @@ Vitest.describe (
                         let filePath = join [| arcPath; "tree-kept.txt" |]
                         do! writeWatcherTextFileAsync filePath "kept"
 
-                        do! vault.ApplyWatcherFileTreeEvents [ watcherEvent arcPath "add" "tree-kept.txt" ]
+                        do! vault.FileWatcher.ApplyWatcherFileTreeEvents [ watcherEvent arcPath "add" "tree-kept.txt" ]
                         Vitest.expect((vault.FileTree.Writer.Tree.TryFind(filePath)).IsSome).toBe (true)
 
-                        do! vault.ApplyWatcherFileTreeEvents [ watcherEvent arcPath "unlink" "tree-kept.txt" ]
+                        do!
+                            vault.FileWatcher.ApplyWatcherFileTreeEvents [
+                                watcherEvent arcPath "unlink" "tree-kept.txt"
+                            ]
+
                         Vitest.expect((vault.FileTree.Writer.Tree.TryFind(filePath)).IsSome).toBe (true)
 
                         do! rmAsync filePath (RmOptions(force = true))
-                        do! vault.ApplyWatcherFileTreeEvents [ watcherEvent arcPath "unlink" "tree-kept.txt" ]
+
+                        do!
+                            vault.FileWatcher.ApplyWatcherFileTreeEvents [
+                                watcherEvent arcPath "unlink" "tree-kept.txt"
+                            ]
+
                         Vitest.expect((vault.FileTree.Writer.Tree.TryFind(filePath)).IsSome).toBe (false)
                     })
         )
@@ -2257,7 +2265,7 @@ Vitest.describe (
                         do! vault.FileTree.EnqueueFileTreeScan()
 
                         do!
-                            vault.ApplyWatcherFileTreeEvents [
+                            vault.FileWatcher.ApplyWatcherFileTreeEvents [
                                 watcherEvent arcPath "change" "isa.investigation.xlsx"
                                 watcherEvent arcPath "add" "isa.investigation.xlsx"
                             ]
@@ -2326,7 +2334,7 @@ Vitest.describe (
                         let vault = ArcVault(windowState.Window)
                         vault.path <- Some arcPath
 
-                        let! outcome = vault.StartFileWatcherAsync()
+                        let! outcome = vault.FileWatcher.StartFileWatcherAsync()
 
                         Vitest.expect(outcome).toEqual FileWatcherStartOutcome.Stopped
                         Vitest.expect(vault.FileWatcher.watcher.IsNone).toBe true
@@ -2386,7 +2394,9 @@ Vitest.describe (
                         |> ignore
 
                         let update =
-                            vault.ApplyWatcherFileTreeEvents [ watcherEvent arcPath "add" "tree-reset.txt" ]
+                            vault.FileWatcher.ApplyWatcherFileTreeEvents [
+                                watcherEvent arcPath "add" "tree-reset.txt"
+                            ]
 
                         vault.FileWatcher.ClearPendingFileWatcherState()
                         releaseTail ()
@@ -6240,7 +6250,7 @@ Vitest.describe (
                         let loadingChanges = ResizeArray<bool>()
 
                         let handleFileEvent =
-                            vault._FileEventController (recordingWatcherApi loadingChanges)
+                            vault.FileWatcher.FileEventController(fun isLoading -> loadingChanges.Add isLoading)
 
                         handleFileEvent "addDir" (join [| arcPath; "assays"; "Run1" |])
                         handleFileEvent "add" (join [| arcPath; "assays"; "Run1"; "isa.assay.xlsx" |])
@@ -6565,7 +6575,7 @@ Vitest.describe (
                         let loadingChanges = ResizeArray<bool>()
 
                         let handleFileEvent =
-                            vault._FileEventController (recordingWatcherApi loadingChanges)
+                            vault.FileWatcher.FileEventController(fun isLoading -> loadingChanges.Add isLoading)
 
                         handleFileEvent "change" (join [| arcPath; "assays/SavedAssay/isa.assay.xlsx" |])
                         do! waitForWatcherIdle loadingChanges
@@ -7134,7 +7144,7 @@ Vitest.describe (
                         let loadingChanges = ResizeArray<bool>()
 
                         let handleFileEvent =
-                            vault._FileEventController (recordingWatcherApi loadingChanges)
+                            vault.FileWatcher.FileEventController(fun isLoading -> loadingChanges.Add isLoading)
 
                         handleFileEvent "change" (join [| arcPath; "assays/MapAssay/isa.datamap.xlsx" |])
                         handleFileEvent "change" (join [| arcPath; "assays/MapAssay/isa.assay.xlsx" |])

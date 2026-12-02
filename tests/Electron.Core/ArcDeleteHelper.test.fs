@@ -8,7 +8,6 @@ open Main.ARCtrlExtensions
 open Main.ArcVault
 open Main.ArcVaultState
 open Main.Services.Sync
-open Main.ArcVaultFileWatcher
 open Main.Bindings.Filesystem
 open Main.Bindings.Path
 open Main.IPC.Delete

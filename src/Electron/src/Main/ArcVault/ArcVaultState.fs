@@ -107,6 +107,13 @@ type ArcVault(window: BrowserWindow) as self =
                         let sendWatcherMessage = WindowSend.sender<IArcFileWatcherApi> window
                         fun isLoading -> sendWatcherMessage (fun api -> api.IsLoadingChanges isLoading)
                 Log = fun message -> arcitisalogfn window.id "%s" message
+                RequestSync = fun announce -> self.Sync.RequestSync announce
+                ReconcileDirectoriesIfCurrent =
+                    fun rootToken directoryPaths ->
+                        self.FileTree.EnqueueFileTreeDirectoriesReconcileIfCurrent(rootToken, directoryPaths)
+                PublishFileContentChanges = fun events -> self.FileTree.PublishFileContentChanges events
+                RevalidateLoadedDirectories = fun () -> self.FileTree.EnqueueFileTreeRevalidateLoaded()
+                InvalidateLargeObjectIndex = fun () -> self.LargeObjects.InvalidateLargeObjectIndex()
             }
         )
 

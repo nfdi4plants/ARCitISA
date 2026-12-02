@@ -87,7 +87,6 @@
     <Compile Include="Services\FileTree\FileTreeContracts.fs" />
     <Compile Include="Services\FileTree\FileTreeService.fs" />
     <Compile Include="ArcVault\ArcVaultState.fs" />
-    <Compile Include="ArcVault\ArcVaultFileWatcher.fs" />
     <Compile Include="ArcVault\ArcVault.fs" />
     <Compile Include="Provenance\ProvenanceGroupingReader.fs" />
     <Compile Include="IPC\IPCHelper.fs" />
