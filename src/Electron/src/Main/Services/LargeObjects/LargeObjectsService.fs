@@ -26,7 +26,7 @@ type LargeObjectsService(context: LargeObjectsContext) =
     static let lfsContentStatConcurrency = 8
 
     /// Memoized LFS state of the open ARC. None while no ARC is open.
-    member val LargeObjectIndex: Main.LargeObjectIndex.LargeObjectIndex option = None with get, set
+    member val LargeObjectIndex: Main.LargeObjectIndex.LargeObjectIndex option = None with get, private set
 
     /// Lists the LFS objects of a repository. Tests replace it to avoid a real session.
     member val internal LargeObjectListing: string
@@ -38,18 +38,18 @@ type LargeObjectsService(context: LargeObjectsContext) =
     member val internal LargeObjectInvalidationDebounceMs: int = 500 with get, set
 
     /// True while a content check of the large objects runs, so checks do not overlap.
-    member val internal LfsContentCheckRunning: bool = false with get, set
+    member val private LfsContentCheckRunning: bool = false with get, set
 
     /// Reads the size of a file for the content check of the large object index. Tests replace it to count calls.
     member val internal LargeObjectContentStat: string -> JS.Promise<float option> = statFileSize with get, set
 
-    member val internal LargeObjectInvalidationTimeout: int option = None with get, set
+    member val private LargeObjectInvalidationTimeout: int option = None with get, set
     /// The Git state at the start of the last listing or at the previous focus check. None when it could not be read.
-    member val internal GitStateStamp: GitStateStamp option = None with get, set
-    member val internal ResolvedGitDir: (string * string) option = None with get, set
+    member val private GitStateStamp: GitStateStamp option = None with get, set
+    member val private ResolvedGitDir: (string * string) option = None with get, set
     /// The next index starts here, so versions never fall below what the renderer has applied.
-    member val internal LargeObjectVersionFloor: int = 0 with get, set
-    member val internal GitStateCheckErrorLogged: bool = false with get, set
+    member val private LargeObjectVersionFloor: int = 0 with get, set
+    member val private GitStateCheckErrorLogged: bool = false with get, set
 
     member private this.PushLargeObjectIndex(index: Main.LargeObjectIndex.LargeObjectIndex) =
         match this.LargeObjectIndex with
@@ -84,6 +84,25 @@ type LargeObjectsService(context: LargeObjectsContext) =
         this.GitStateStamp <- None
         this.ResolvedGitDir <- None
         this.GitStateCheckErrorLogged <- false
+
+    /// Disposes the index for a root rename and waits up to 3 s until a running listing has returned, because a
+    /// running git ls-files can hold the ARC folder on Windows. Returns the ready state to seed the next index with.
+    member this.SuspendForRootRename() : JS.Promise<Main.LargeObjectIndex.ReadyIndex option> =
+        let previousIndex = this.LargeObjectIndex
+
+        let previousReady =
+            previousIndex
+            |> Option.bind (fun index ->
+                match index.State with
+                | Main.LargeObjectIndex.Ready ready -> Some ready
+                | _ -> None
+            )
+
+        this.DisposeLargeObjectIndex()
+
+        match previousIndex with
+        | Some index -> index.CancelAndWaitAsync 3000 |> Promise.map (fun () -> previousReady)
+        | None -> Promise.lift previousReady
 
     /// Replaces the index with a new one for the current root and builds it in the background. A seed keeps
     /// the previous ready state and version visible while the new listing runs.

@@ -410,21 +410,7 @@ module ArcVaultExtensions =
 
                 // A running git ls-files can have the ARC folder as its working directory, which blocks the rename on
                 // Windows. The index is canceled and the rename waits (up to 3 s) until that call has returned.
-                let previousIndex = this.LargeObjects.LargeObjectIndex
-
-                let previousReady =
-                    previousIndex
-                    |> Option.bind (fun index ->
-                        match index.State with
-                        | Main.LargeObjectIndex.Ready ready -> Some ready
-                        | _ -> None
-                    )
-
-                this.LargeObjects.DisposeLargeObjectIndex()
-
-                match previousIndex with
-                | Some index -> do! index.CancelAndWaitAsync 3000
-                | None -> ()
+                let! previousReady = this.LargeObjects.SuspendForRootRename()
 
                 // A write can start while the watcher stops.
                 let! renameResult =
