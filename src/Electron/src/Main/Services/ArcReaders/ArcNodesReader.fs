@@ -1,4 +1,5 @@
-module Main.ArcNodesReader
+/// Reads the input and output nodes of the study, assay and run tables of an ARC.
+module Main.Services.ArcReaders.ArcNodesReader
 
 open ARCtrl
 open Arcitisa.Electron.Shared.DTOs.ProvenanceGroupingDto

@@ -16,7 +16,7 @@ open Main.Bindings.Path
 open Main.ArcMerge
 open Main.ArcVaultHelper
 open Main.Services.FileWatcher
-open Main.FileImportCoordinator
+open Main.Services.FileImport.FileImportCoordinator
 open Arcitisa.Components.Shared
 open Arcitisa.Electron.Shared.IPCTypes
 open Arcitisa.Electron.Shared.IPCTypes.IPCTypesHelper

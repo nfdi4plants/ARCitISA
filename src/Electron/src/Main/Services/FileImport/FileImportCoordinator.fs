@@ -1,4 +1,5 @@
-module Main.FileImportCoordinator
+/// Runs the file import of a window and sends its state and throttled progress to the renderer.
+module Main.Services.FileImport.FileImportCoordinator
 
 open Fable.Core
 open Fable.Electron.Main
