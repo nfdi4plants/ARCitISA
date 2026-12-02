@@ -42,16 +42,13 @@ Want to build on top of ARCitISA's components? Install them directly:
 
 ### 📖 Documentation
 
-You can find indepth documentation on how to use ARCitISA on our [knowledgebase](https://nfdi4plants.github.io/nfdi4plants.knowledgebase/).
+You can find in-depth documentation on how to use ARCitISA on our [knowledge base](https://nfdi4plants.github.io/nfdi4plants.knowledgebase/arcitisa).
+
+There, you can also follow along our tutorial [Viola's Journey](https://nfdi4plants.github.io/nfdi4plants.knowledgebase/start-here/) 🪻
 
 ### 🧭 Other ways to use ARCitISA
 
 Besides the desktop app, ARCitISA is available as a **Web Tool** as well: [swate-alpha.nfdi4plants.org](https://swate-alpha.nfdi4plants.org)
-
-You can also follow along our tutorial [Violas Journey](https://nfdi4plants.github.io/nfdi4plants.knowledgebase/start-here/) 🪻
-
-> [!NOTE]
-> The tutorial is based on ARCitect and still needs to be updated for the new ARCitISA desktop app.
 
 ### 🌱 Contributing + Development Setup
 
