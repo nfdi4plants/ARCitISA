@@ -15,7 +15,6 @@ open Vitest
 let private fsPromisesDynamic: obj = importAll "fs/promises"
 let private newGuidN () = Guid.NewGuid().ToString("N")
 
-let private nodeError = TestHelpers.nodeError
 
 [<Import("symlink", "fs/promises")>]
 let private symlinkAsync (target: string, path: string) : JS.Promise<unit> = jsNative
@@ -669,7 +668,10 @@ Vitest.describe (
                         ArcFileSystemHelper.importExternalFilesOnDiskWithTemporaryCleanup
                             (fun _ ->
                                 lifecycleOrder.Add "cleanup"
-                                JS.Constructors.Promise.reject (nodeError "staging directory busy" "EBUSY")
+
+                                JS.Constructors.Promise.reject (
+                                    TestHelpers.nodeError "staging directory busy" "EBUSY"
+                                )
                             )
                             (fun _ -> cleanupErrorWasLogged <- true)
                             arcPath
