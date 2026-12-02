@@ -16,6 +16,7 @@ open Main.ArcMerge
 open Main.ArcVaultHelper
 open Main.Services.FileWatcher
 open Main.Services.FileWatcher.FileWatcherConfig
+open Main.Services.FileWatcher.FileWatcherContracts
 open Main.ArcDiskState
 open Main.Services.FileImport.FileImportCoordinator
 open Main.Services.MarkdownResolverService
@@ -39,33 +40,10 @@ let (|ArcLoadCancelledException|_|) (error: exn) =
 
 exception ArcCreatedButClosedException of targetWindowId: int
 
-/// State of the permanent structural file watcher of a vault.
-type FileWatcherState =
-    | Stopped
-    | Starting
-    | Running
-    /// The watcher is absent after a failed start, a readiness timeout or an error. Focus and the restart backoff bring it back.
-    | Degraded of reason: string
-    /// Restarts stopped after the last backoff step because the system ran out of watches or file descriptors.
-    | Unavailable of reason: string
+/// The watcher types live in Main.Services.FileWatcher. These aliases keep the names that callers open from this module.
+type FileWatcherState = Main.Services.FileWatcher.FileWatcherTypes.FileWatcherState
 
-/// The watcher state as the renderer sees it. Only unavailable asks the user for anything.
-let fileWatcherStateToDto (state: FileWatcherState) : FileWatcherStateDto =
-    match state with
-    | FileWatcherState.Degraded reason -> {|
-        state = FileWatcherStatus.Degraded
-        reason = reason
-      |}
-    | FileWatcherState.Unavailable reason -> {|
-        state = FileWatcherStatus.Unavailable
-        reason = reason
-      |}
-    | FileWatcherState.Stopped
-    | FileWatcherState.Starting
-    | FileWatcherState.Running -> {|
-        state = FileWatcherStatus.Running
-        reason = ""
-      |}
+type FileWatcherStartOutcome = Main.Services.FileWatcher.FileWatcherTypes.FileWatcherStartOutcome
 
 /// The size of a file, or None when it is gone or not a file.
 let private statFileSize (path: string) : Fable.Core.JS.Promise<float option> = promise {
@@ -75,13 +53,6 @@ let private statFileSize (path: string) : Fable.Core.JS.Promise<float option> = 
     with _ ->
         return None
 }
-
-type FileWatcherStartOutcome =
-    | Ready
-    | TimedOut
-    | Failed of exn
-    /// The watcher was stopped, replaced or retired while the start was running, so the caller owns nothing.
-    | Stopped
 
 /// Who owns the files of the vault. Own writes and syncs exclude everything else. External operations can overlap each other.
 type ArcSyncMode =
@@ -98,13 +69,12 @@ type ArcSyncMode =
 /// Represents a vault window in the application, optionally associated with a file path.
 /// </summary>
 /// <param name="path">Can be None if not opened ARC.</param>
-type ArcVault(window: BrowserWindow) =
+type ArcVault(window: BrowserWindow) as self =
 
     let mutable syncMode = ArcSyncMode.Idle
     let ownerWaiters = ResizeArray<unit -> unit>()
 
     let mutable arcPath: string option = None
-    let mutable fileWatcherStateValue = FileWatcherState.Stopped
 
     let defaultCaseInsensitive =
         match Main.VersionControl.ProviderComposition.currentPathCaseSensitivity () with
@@ -149,6 +119,38 @@ type ArcVault(window: BrowserWindow) =
             )
         )
 
+    /// The service reads the vault through these closures. They run after construction, so `self` is set by then.
+    let fileWatcher =
+        FileWatcherService(
+            {
+                GetPath = fun () -> arcPath
+                GetCaseInsensitive = fun () -> self.isCaseInsensitive
+                GetRootToken = fun () -> self.RootToken
+                AdvanceRootToken = fun () -> self.RootToken <- self.RootToken + 1
+                IsInitializingArc = fun () -> self.isInitializingArc
+                IsWindowDestroyed = fun () -> window.isDestroyed ()
+                IsCloseApproved = fun () -> self.isCloseApproved
+                LifecycleAllowsFocusRestart =
+                    fun () ->
+                        not self.isBusyWriting
+                        && not self.isRenamingArcRoot
+                        && not self.isCloseRequestPending
+                        && not self.isCloseApproved
+                        && not self.isWaitingForImportCleanup
+                        && not self.isWaitingForOperationsOnClose
+                        && not (window.isDestroyed ())
+                PublishStateChanged =
+                    fun state ->
+                        if not (window.isDestroyed ()) then
+                            WindowSend.send<IFileTreeRendererApi> window (fun api -> api.fileWatcherStateChanged state)
+                CreateLoadingReporter =
+                    fun () ->
+                        let sendWatcherMessage = WindowSend.sender<IArcFileWatcherApi> window
+                        fun isLoading -> sendWatcherMessage (fun api -> api.IsLoadingChanges isLoading)
+                Log = fun message -> arcitisalogfn window.id "%s" message
+            }
+        )
+
     member val window: BrowserWindow = window with get
 
     /// One per window. Serves images and checks link targets for Markdown.
@@ -171,37 +173,67 @@ type ArcVault(window: BrowserWindow) =
     /// Dirty marker for unsaved in-memory ARC mutations.
     member val hasUnsavedArcChanges: bool = false with get, private set
     member this.FileTreeWriter = fileTreeWriter
-    member val watcher: Chokidar.IWatcher option = None with get, set
+    member this.FileWatcher: FileWatcherService = fileWatcher
 
-    /// What the watcher is doing. Unavailable is the "file watching unavailable" state.
+    member this.watcher
+        with get () = fileWatcher.watcher
+        and set (value: Chokidar.IWatcher option) = fileWatcher.watcher <- value
+
     member this.fileWatcherState
-        with get () = fileWatcherStateValue
-        and set (value: FileWatcherState) =
-            if value <> fileWatcherStateValue then
-                fileWatcherStateValue <- value
+        with get () = fileWatcher.fileWatcherState
+        and set (value: FileWatcherState) = fileWatcher.fileWatcherState <- value
 
-                if not (window.isDestroyed ()) then
-                    WindowSend.send<IFileTreeRendererApi>
-                        window
-                        (fun api -> api.fileWatcherStateChanged (fileWatcherStateToDto value))
+    member internal this.FileWatcherToken
+        with get () = fileWatcher.FileWatcherToken
+        and set (value: int) = fileWatcher.FileWatcherToken <- value
 
-    /// Identifies the current watcher instance. Listeners capture it and drop events once it has changed.
-    member val internal FileWatcherToken: int = 0 with get, set
-    /// Events that arrive while the ARC is initializing. They run after the initial tree snapshot is installed.
-    member val internal BufferedFileWatcherEvents: ResizeArray<unit -> unit> = ResizeArray() with get
-    /// True from the end of initialization until the buffered events are flushed. Events keep buffering meanwhile.
-    member val internal IsFlushingBufferedFileWatcherEvents: bool = false with get, set
-    /// Settles the start that still waits for the watcher to become ready. StopFileWatcher calls it.
-    member val internal PendingFileWatcherStart: (FileWatcherStartOutcome -> unit) option = None with get, set
-    /// Permission errors already logged, as code and path. A repeated error stays quiet.
-    member val internal ReportedFileWatcherPermissionErrors: HashSet<string> = HashSet() with get
-    member val internal FileWatcherReadinessTimeoutMs: int = 10000 with get, set
-    member val internal FileWatcherRestartBackoffMs: int[] = [| 1000; 5000; 30000 |] with get, set
-    /// A restarted watcher that stays error-free this long starts its backoff over.
-    member val internal FileWatcherStableAfterMs: int = 60000 with get, set
-    member val internal FileWatcherRestartAttempt: int = 0 with get, set
-    member val internal FileWatcherRestartTimeout: int option = None with get, set
-    member val internal FileWatcherStableTimeout: int option = None with get, set
+    member internal this.BufferedFileWatcherEvents = fileWatcher.BufferedFileWatcherEvents
+
+    member internal this.IsFlushingBufferedFileWatcherEvents
+        with get () = fileWatcher.IsFlushingBufferedFileWatcherEvents
+        and set (value: bool) = fileWatcher.IsFlushingBufferedFileWatcherEvents <- value
+
+    member internal this.PendingFileWatcherStart
+        with get () = fileWatcher.PendingFileWatcherStart
+        and set (value: (FileWatcherStartOutcome -> unit) option) = fileWatcher.PendingFileWatcherStart <- value
+
+    member internal this.ReportedFileWatcherPermissionErrors =
+        fileWatcher.ReportedFileWatcherPermissionErrors
+
+    member internal this.FileWatcherReadinessTimeoutMs
+        with get () = fileWatcher.FileWatcherReadinessTimeoutMs
+        and set (value: int) = fileWatcher.FileWatcherReadinessTimeoutMs <- value
+
+    member internal this.FileWatcherRestartBackoffMs
+        with get () = fileWatcher.FileWatcherRestartBackoffMs
+        and set (value: int[]) = fileWatcher.FileWatcherRestartBackoffMs <- value
+
+    member internal this.FileWatcherStableAfterMs
+        with get () = fileWatcher.FileWatcherStableAfterMs
+        and set (value: int) = fileWatcher.FileWatcherStableAfterMs <- value
+
+    member internal this.FileWatcherRestartAttempt
+        with get () = fileWatcher.FileWatcherRestartAttempt
+        and set (value: int) = fileWatcher.FileWatcherRestartAttempt <- value
+
+    member internal this.FileWatcherRestartTimeout
+        with get () = fileWatcher.FileWatcherRestartTimeout
+        and set (value: int option) = fileWatcher.FileWatcherRestartTimeout <- value
+
+    member internal this.FileWatcherStableTimeout
+        with get () = fileWatcher.FileWatcherStableTimeout
+        and set (value: int option) = fileWatcher.FileWatcherStableTimeout <- value
+
+    member internal this.FileWatcherFactory
+        with get () = fileWatcher.FileWatcherFactory
+        and set (value: string -> bool option -> Chokidar.IWatcher) = fileWatcher.FileWatcherFactory <- value
+
+    member this.fileWatcherReloadArcTimeout
+        with get () = fileWatcher.fileWatcherReloadArcTimeout
+        and set (value: int option) = fileWatcher.fileWatcherReloadArcTimeout <- value
+
+    member this.fileWatcherPendingEvents = fileWatcher.fileWatcherPendingEvents
+
     /// True while RenameOpenArcRoot runs. The focus handler leaves the watcher alone then.
     member val isRenamingArcRoot: bool = false with get, set
 
@@ -232,12 +264,6 @@ type ArcVault(window: BrowserWindow) =
     member val internal LargeObjectVersionFloor: int = 0 with get, set
     member val internal GitStateCheckErrorLogged: bool = false with get, set
 
-    /// Creates the file watcher. Tests replace it to observe or fake the watcher.
-    member val internal FileWatcherFactory: (string -> bool option -> Chokidar.IWatcher) =
-        (fun path usePolling -> createFileWatcher path usePolling) with get, set
-
-    member val fileWatcherReloadArcTimeout: int option = None with get, set
-    member val fileWatcherPendingEvents: ResizeArray<ArcVaultFileSystemEvent> = ResizeArray() with get
     member val activeFileImport: ActiveFileImport option = None with get, set
     member val isWaitingForImportCleanup = false with get, set
     /// True only while an ARC is being opened or initially created in this vault.
