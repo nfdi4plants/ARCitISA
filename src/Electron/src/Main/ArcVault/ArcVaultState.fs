@@ -1,35 +1,17 @@
-/// The ArcVault class, its state types and the ARC lifecycle exceptions that the ArcVault modules share.
+/// The ArcVault class and the ARC lifecycle exceptions that the ArcVault modules share.
 module Main.ArcVaultState
 
-open System.Collections.Generic
-open Fable.Core
-open Fable.Core.JsInterop
-open Fable.Electron
 open Fable.Electron.Main
-open Main
-open Main.Bindings.PromiseRace
 open Main.ARCtrlExtensions
-open Main.Bindings
-open Main.Bindings.Filesystem
-open Main.Bindings.Path
-open Main.ArcMerge
 open Main.ArcVaultHelper
 open Main.Services.FileWatcher
-open Main.Services.FileWatcher.FileWatcherContracts
 open Main.Services.LargeObjects
-open Main.Services.LargeObjects.LargeObjectsContracts
 open Main.Services.FileTree
-open Main.Services.FileTree.FileTreeContracts
 open Main.Services.Sync
-open Main.Services.Sync.SyncContracts
 open Main.Services.FileImport.FileImportCoordinator
 open Main.Services.MarkdownResolverService
-open Arcitisa.Components.Shared
 open Arcitisa.Electron.Shared.IPCTypes
-open Arcitisa.Electron.Shared.IPCTypes.IPCTypesHelper
 open Arcitisa.Electron.Shared.IPCTypes.MainToRendererIpc
-open Arcitisa.Electron.Shared.FileIOTypes
-open Arcitisa.Electron.Shared.FileIOHelper
 open ARCtrl
 
 type ArcLoadCancelledException(targetWindowId: int) =
@@ -72,10 +54,11 @@ type ArcVault(window: BrowserWindow) as self =
                     not self.isRenamingArcRoot
                     && not self.isCloseRequestPending
                     && not self.isCloseApproved
-            SendSyncStarted = fun () -> WindowSend.send<IArcSyncRendererApi> window (fun api -> api.arcSyncStarted ())
-            SendSyncFinished =
+            PublishSyncStarted =
+                fun () -> WindowSend.send<IArcSyncRendererApi> window (fun api -> api.arcSyncStarted ())
+            PublishSyncFinished =
                 fun dto -> WindowSend.send<IArcSyncRendererApi> window (fun api -> api.arcSyncFinished dto)
-            SendSyncFailed =
+            PublishSyncFailed =
                 fun message -> WindowSend.send<IArcSyncRendererApi> window (fun api -> api.arcSyncFailed message)
             Log = fun message -> arcitisalogfn window.id "%s" message
         }
@@ -147,7 +130,7 @@ type ArcVault(window: BrowserWindow) as self =
                         && not (window.isDestroyed ())
                 CanRevalidateFileTree = fun () -> self.CanRevalidateFileTree
                 CheckLfsContentOf = fun directories -> self.LargeObjects.CheckLfsContentOf directories
-                GetFileWatcherStateDto = fun () -> fileWatcherStateToDto self.FileWatcher.fileWatcherState
+                GetFileWatcherStateDto = fun () -> fileWatcherStateToDto self.FileWatcher.FileWatcherState
                 PublishDirectoryUpdate =
                     fun update ->
                         WindowSend.send<IFileTreeRendererApi> window (fun api -> api.fileTreeDirectoryUpdate update)

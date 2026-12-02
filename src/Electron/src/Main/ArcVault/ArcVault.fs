@@ -397,7 +397,7 @@ module ArcVaultExtensions =
             | None -> return Error(arcNotOpenError ())
             | Some _ when this.Sync.IsBusyWriting -> return Error(busyWritingError ())
             | Some currentPath ->
-                let hadWatcher = this.FileWatcher.watcher.IsSome
+                let hadWatcher = this.FileWatcher.Watcher.IsSome
                 // A watcher that went down and waits for its backoff restart must come back on the renamed folder.
                 let hadPendingRestart = this.FileWatcher.FileWatcherRestartTimeout.IsSome
 
