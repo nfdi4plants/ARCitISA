@@ -10,9 +10,10 @@ open Main.ArcVaultState
 let internal watcherOperations (vault: ArcVault) : FileWatcherContracts.FileWatcherOperations = {
     RequestSync = fun announce -> vault.RequestSync announce
     ReconcileDirectoriesIfCurrent =
-        fun rootToken directoryPaths -> vault.EnqueueFileTreeDirectoriesReconcileIfCurrent(rootToken, directoryPaths)
-    PublishFileContentChanges = fun events -> vault.PublishFileContentChanges events
-    RevalidateLoadedDirectories = fun () -> vault.EnqueueFileTreeRevalidateLoaded()
+        fun rootToken directoryPaths ->
+            vault.FileTree.EnqueueFileTreeDirectoriesReconcileIfCurrent(rootToken, directoryPaths)
+    PublishFileContentChanges = fun events -> vault.FileTree.PublishFileContentChanges events
+    RevalidateLoadedDirectories = fun () -> vault.FileTree.EnqueueFileTreeRevalidateLoaded()
     InvalidateLargeObjectIndex = fun () -> vault.LargeObjects.InvalidateLargeObjectIndex()
 }
 

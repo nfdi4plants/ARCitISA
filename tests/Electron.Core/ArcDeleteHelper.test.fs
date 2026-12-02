@@ -8,7 +8,6 @@ open Main.ARCtrlExtensions
 open Main.ArcVault
 open Main.ArcVaultState
 open Main.ArcVaultSync
-open Main.ArcVaultFileTree
 open Main.ArcVaultFileWatcher
 open Main.Bindings.Filesystem
 open Main.Bindings.Path

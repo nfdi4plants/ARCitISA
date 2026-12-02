@@ -50,7 +50,7 @@ module ArcVaultExtensions =
                         )
                         |> Array.distinct
 
-                    do! this.EnqueueFileTreeDirectoriesReconcile parents
+                    do! this.FileTree.EnqueueFileTreeDirectoriesReconcile parents
                     return Ok()
         }
 
@@ -190,7 +190,7 @@ module ArcVaultExtensions =
                     match added with
                     | Error error -> return Error error
                     | Ok(Some parentDirectory) ->
-                        do! this.EnqueueFileTreeDirectoryReconcile parentDirectory
+                        do! this.FileTree.EnqueueFileTreeDirectoryReconcile parentDirectory
                         return Ok()
                     | Ok None -> return Ok()
             | _ -> return Error(arcNotOpenError ())
@@ -225,7 +225,7 @@ module ArcVaultExtensions =
             this.LastSyncFailed <- false
             this.ArcRevision <- 0
             this.FileRevisions <- Map.empty
-            this.FileTreeWriter.Reset(this.isCaseInsensitive)
+            this.FileTree.Writer.Reset(this.isCaseInsensitive)
 
             try
                 this.ClearArc()
@@ -247,7 +247,7 @@ module ArcVaultExtensions =
             | Some arcRoot ->
                 let! isCaseInsensitive = detectCaseInsensitiveAsync arcRoot
                 this.isCaseInsensitive <- isCaseInsensitive
-                this.FileTreeWriter.Reset(isCaseInsensitive)
+                this.FileTree.Writer.Reset(isCaseInsensitive)
 
                 arcitisalogfn
                     this.window.id
@@ -297,7 +297,7 @@ module ArcVaultExtensions =
 
                 // The renderer learns the path only once the tree is installed, so a pull on pathChange sees it.
                 do!
-                    this.FileTreeWriter.EnqueueReplace(
+                    this.FileTree.Writer.EnqueueReplace(
                         (fun () -> promise { return fileTree }),
                         fun () ->
                             WindowSend.send<IPathChangeRendererApi>
@@ -419,7 +419,7 @@ module ArcVaultExtensions =
                     else
                         promise {
                             // A queued scan or reconcile would enumerate the folder while it moves.
-                            do! this.FileTreeWriter.Enqueue(fun _ -> promise { return [||] })
+                            do! this.FileTree.Writer.Enqueue(fun _ -> promise { return [||] })
 
                             // A write can start while the queue drains.
                             if this.isBusyWriting then
@@ -437,7 +437,7 @@ module ArcVaultExtensions =
                                         match renamed with
                                         | Ok renamedPath ->
                                             this.path <- Some renamedPath
-                                            this.FileTreeWriter.Reset(this.isCaseInsensitive)
+                                            this.FileTree.Writer.Reset(this.isCaseInsensitive)
                                         | Error _ -> ()
 
                                         return renamed
@@ -484,7 +484,7 @@ module ArcVaultExtensions =
                     if hadWatcher || hadPendingRestart then
                         this.RunFileWatcherRestart()
 
-                    do! this.EnqueueFileTreeScan()
+                    do! this.FileTree.EnqueueFileTreeScan()
 
                     // The index keys are ARC-relative, so the previous index still holds after the rename. It keeps the
                     // badges in place while the replacement lists again.
