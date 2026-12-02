@@ -1,7 +1,6 @@
 /// Reads files of an ARC for the preview and the text editor and decodes their bytes into text.
 module Main.Services.TextDocument.TextDocumentReader
 
-open Arcitisa.Components.Shared
 open Arcitisa.Electron.Shared.FileIOHelper
 open Arcitisa.Electron.Shared.FileIOTypes
 open Fable.Core

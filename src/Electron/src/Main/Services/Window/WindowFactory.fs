@@ -6,7 +6,6 @@ open Fable.Electron
 open Fable.Core
 open Fable.Core.JsInterop
 open Main
-open Main.Bindings
 open Node.Api
 
 /// True for the URLs that go to the system handler. Only http, https and mailto URLs pass. The caller drops every
