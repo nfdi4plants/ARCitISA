@@ -30,7 +30,7 @@ open Arcitisa.Electron.Shared.IPCTypes
 open Arcitisa.Electron.Shared.IPCTypes.IPCTypesHelper
 open Vitest
 
-module FileImportCoordinator = Main.FileImportCoordinator
+module FileImportCoordinator = Main.Services.FileImport.FileImportCoordinator
 module Abort = Main.Bindings.Abort
 
 let private electronMock: obj = import "__electronMock" "electron"

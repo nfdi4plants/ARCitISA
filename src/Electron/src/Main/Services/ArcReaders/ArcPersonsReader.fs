@@ -1,4 +1,5 @@
-module Main.ArcPersonsReader
+/// Serializes the persons of an ARC, including edits that are not saved to disk yet.
+module Main.Services.ArcReaders.ArcPersonsReader
 
 open ARCtrl
 open ARCtrl.Json

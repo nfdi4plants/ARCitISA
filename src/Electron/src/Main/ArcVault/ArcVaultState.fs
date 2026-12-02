@@ -17,7 +17,7 @@ open Main.ArcVaultHelper
 open Main.Services.FileWatcher
 open Main.Services.FileWatcher.FileWatcherConfig
 open Main.ArcDiskState
-open Main.FileImportCoordinator
+open Main.Services.FileImport.FileImportCoordinator
 open Main.Services.MarkdownResolverService
 open Arcitisa.Components.Shared
 open Arcitisa.Electron.Shared.IPCTypes

@@ -20,7 +20,8 @@ open Main.Bindings
 open Main.ARCtrlExtensions
 open Main.ArcVaultHelper
 open Main.Services.TextDocument
-open Main.FileImportAuthorization
+open Main.Services.FileImport.FileImportAuthorization
+open Main.Services.FileImport
 open Main.IPC.Delete
 open Main.IPC.Rename
 open Arcitisa.Electron.Shared.DTOs.ProvenanceGroupingDto
@@ -915,7 +916,9 @@ let api (event: IpcMainInvokeEvent) : IPCTypes.IArcVaultsApi = {
                 return!
                     withLoadedArcVault
                         event
-                        (fun vault -> promise { return Ok(Main.ArcPersonsReader.serialize vault.arc.Value) })
+                        (fun vault -> promise {
+                            return Ok(Main.Services.ArcReaders.ArcPersonsReader.serialize vault.arc.Value)
+                        })
             with error ->
                 return Error error
         }
@@ -925,7 +928,9 @@ let api (event: IpcMainInvokeEvent) : IPCTypes.IArcVaultsApi = {
                 return!
                     withLoadedArcVault
                         event
-                        (fun vault -> promise { return Ok(Main.ArcNodesReader.read vault.arc.Value) })
+                        (fun vault -> promise {
+                            return Ok(Main.Services.ArcReaders.ArcNodesReader.read vault.arc.Value)
+                        })
             with error ->
                 return Error error
         }

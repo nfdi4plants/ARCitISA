@@ -4,6 +4,7 @@ open ARCtrl
 open ARCtrl.Json
 open Fable.Core
 open Main
+open Main.Services.ArcReaders
 open Vitest
 
 [<Emit("structuredClone($0)")>]
