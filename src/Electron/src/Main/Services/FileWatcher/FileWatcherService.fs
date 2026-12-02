@@ -15,10 +15,10 @@ type FileWatcherService(context: FileWatcherContext) =
 
     let mutable fileWatcherStateValue = FileWatcherState.Stopped
 
-    member val watcher: Chokidar.IWatcher option = None with get, set
+    member val Watcher: Chokidar.IWatcher option = None with get, set
 
     /// What the watcher is doing. Unavailable is the "file watching unavailable" state.
-    member this.fileWatcherState
+    member this.FileWatcherState
         with get () = fileWatcherStateValue
         and set (value: FileWatcherState) =
             if value <> fileWatcherStateValue then
@@ -47,8 +47,8 @@ type FileWatcherService(context: FileWatcherContext) =
     member val internal FileWatcherFactory: (string -> bool option -> Chokidar.IWatcher) =
         (fun path usePolling -> createFileWatcher path usePolling) with get, set
 
-    member val fileWatcherReloadArcTimeout: int option = None with get, set
-    member val fileWatcherPendingEvents: ResizeArray<ArcVaultFileSystemEvent> = ResizeArray() with get
+    member val FileWatcherReloadArcTimeout: int option = None with get, set
+    member val FileWatcherPendingEvents: ResizeArray<ArcVaultFileSystemEvent> = ResizeArray() with get
 
     /// From here on, events keep buffering until FlushBufferedEvents runs, also after the initialization ended.
     member internal this.BeginBufferedEventFlush() =
@@ -98,17 +98,17 @@ type FileWatcherService(context: FileWatcherContext) =
 
             if
                 runningFlushes.Value = 0
-                && this.fileWatcherReloadArcTimeout.IsNone
-                && this.fileWatcherPendingEvents.Count = 0
+                && this.FileWatcherReloadArcTimeout.IsNone
+                && this.FileWatcherPendingEvents.Count = 0
             then
                 isLoading.Value <- false
                 reportLoading false
 
         let flush () =
-            this.fileWatcherReloadArcTimeout <- None
+            this.FileWatcherReloadArcTimeout <- None
             let capturedRootToken = context.GetRootToken()
-            let events = this.fileWatcherPendingEvents |> Seq.toList
-            this.fileWatcherPendingEvents.Clear()
+            let events = this.FileWatcherPendingEvents |> Seq.toList
+            this.FileWatcherPendingEvents.Clear()
             runningFlushes.Value <- runningFlushes.Value + 1
 
             promise {
@@ -135,29 +135,29 @@ type FileWatcherService(context: FileWatcherContext) =
 
             context.GetPath()
             |> Option.iter (fun rootPath ->
-                this.fileWatcherPendingEvents.Add(WatcherHelpers.buildWatcherEvent rootPath eventName path)
+                this.FileWatcherPendingEvents.Add(WatcherHelpers.buildWatcherEvent rootPath eventName path)
             )
 
-            this.fileWatcherReloadArcTimeout |> Option.iter Fable.Core.JS.clearTimeout
-            this.fileWatcherReloadArcTimeout <- None
+            this.FileWatcherReloadArcTimeout |> Option.iter Fable.Core.JS.clearTimeout
+            this.FileWatcherReloadArcTimeout <- None
 
             if not isLoading.Value then
                 isLoading.Value <- true
                 reportLoading true
 
-            this.fileWatcherReloadArcTimeout <- Some(Fable.Core.JS.setTimeout flush 500)
+            this.FileWatcherReloadArcTimeout <- Some(Fable.Core.JS.setTimeout flush 500)
 
     /// Starts the watcher and resolves when chokidar reports ready, or after FileWatcherReadinessTimeoutMs.
     /// It never raises. A failed start closes the watcher and leaves the vault degraded, so a readable ARC still opens.
     member internal this.StartFileWatcherAsync(?usePolling: bool) : Fable.Core.JS.Promise<FileWatcherStartOutcome> =
-        match this.watcher, context.GetPath() with
+        match this.Watcher, context.GetPath() with
         | Some _, _ -> Fable.Core.JS.Constructors.Promise.resolve FileWatcherStartOutcome.Ready
         | None, None -> Fable.Core.JS.Constructors.Promise.resolve (FileWatcherStartOutcome.Failed(arcNotOpenError ()))
         // A rename or restart that outlives its window or a close must not leave a watcher behind.
         | None, Some _ when context.IsWindowDestroyed() || context.IsCloseApproved() ->
             Fable.Core.JS.Constructors.Promise.resolve FileWatcherStartOutcome.Stopped
         | None, Some arcPath ->
-            let previousState = this.fileWatcherState
+            let previousState = this.FileWatcherState
             this.FileWatcherToken <- this.FileWatcherToken + 1
             let token = this.FileWatcherToken
             let isRetired = ref false
@@ -166,13 +166,13 @@ type FileWatcherService(context: FileWatcherContext) =
                 this.FileWatcherToken = token && not isRetired.Value
 
             let startedWatcher: Chokidar.IWatcher option ref = ref None
-            this.fileWatcherState <- FileWatcherState.Starting
+            this.FileWatcherState <- FileWatcherState.Starting
 
             let startup =
                 try
                     let watcher = this.FileWatcherFactory arcPath usePolling
                     startedWatcher.Value <- Some watcher
-                    this.watcher <- Some watcher
+                    this.Watcher <- Some watcher
                     let reportLoading = context.CreateLoadingReporter()
                     let handler = this.FileEventController(reportLoading)
 
@@ -243,7 +243,7 @@ type FileWatcherService(context: FileWatcherContext) =
                 match outcome with
                 | FileWatcherStartOutcome.Ready ->
                     if this.FileWatcherToken = token then
-                        this.fileWatcherState <- FileWatcherState.Running
+                        this.FileWatcherState <- FileWatcherState.Running
                         this.ArmFileWatcherStableReset token
                     else
                         result <- FileWatcherStartOutcome.Stopped
@@ -268,14 +268,14 @@ type FileWatcherService(context: FileWatcherContext) =
 
                     if this.FileWatcherToken = token then
                         this.FileWatcherToken <- token + 1
-                        this.watcher <- None
+                        this.Watcher <- None
                         this.BufferedFileWatcherEvents.Clear()
 
                         match previousState with
-                        | FileWatcherState.Unavailable _ -> this.fileWatcherState <- previousState
+                        | FileWatcherState.Unavailable _ -> this.FileWatcherState <- previousState
                         | _ ->
                             context.Log $"Structural file watcher did not start: {reason}"
-                            this.fileWatcherState <- FileWatcherState.Degraded reason
+                            this.FileWatcherState <- FileWatcherState.Degraded reason
 
                 return result
             }
@@ -315,9 +315,9 @@ type FileWatcherService(context: FileWatcherContext) =
             context.Log $"Structural file watcher error: {error.Message}"
             this.FileWatcherToken <- token + 1
             this.CancelFileWatcherRestart()
-            let failedWatcher = this.watcher
-            this.watcher <- None
-            this.fileWatcherState <- FileWatcherState.Degraded error.Message
+            let failedWatcher = this.Watcher
+            this.Watcher <- None
+            this.FileWatcherState <- FileWatcherState.Degraded error.Message
 
             failedWatcher
             |> Option.iter (fun watcher ->
@@ -344,7 +344,7 @@ type FileWatcherService(context: FileWatcherContext) =
             (context.GetPath()).IsNone
             || context.IsWindowDestroyed()
             || (
-                match this.fileWatcherState with
+                match this.FileWatcherState with
                 | FileWatcherState.Stopped -> true
                 | _ -> false
             )
@@ -354,13 +354,13 @@ type FileWatcherService(context: FileWatcherContext) =
         elif isResourceLimit && attempt >= steps.Length then
             let reason = error |> Option.map (fun e -> e.Message) |> Option.defaultValue ""
 
-            match this.fileWatcherState with
+            match this.FileWatcherState with
             | FileWatcherState.Unavailable _ -> ()
             | _ ->
                 context.Log
                     $"File watching is unavailable ({reason}). On Linux, raise fs.inotify.max_user_watches. On macOS, raise the open file limit."
 
-            this.fileWatcherState <- FileWatcherState.Unavailable reason
+            this.FileWatcherState <- FileWatcherState.Unavailable reason
         else
             this.FileWatcherRestartAttempt <- attempt + 1
             let scheduledToken = this.FileWatcherToken
@@ -388,7 +388,7 @@ type FileWatcherService(context: FileWatcherContext) =
     member internal this.RunFileWatcherRestart() : unit =
         promise {
             if
-                this.watcher.IsNone
+                this.Watcher.IsNone
                 && (context.GetPath()).IsSome
                 && not (context.IsWindowDestroyed())
             then
@@ -416,7 +416,7 @@ type FileWatcherService(context: FileWatcherContext) =
     /// True when the window gaining focus should try to bring a missing watcher back.
     member this.CanRestartFileWatcherOnFocus =
         (context.GetPath()).IsSome
-        && this.watcher.IsNone
+        && this.Watcher.IsNone
         && this.FileWatcherRestartTimeout.IsNone
         && not (context.IsInitializingArc())
         && context.LifecycleAllowsFocusRestart()
@@ -434,9 +434,9 @@ type FileWatcherService(context: FileWatcherContext) =
 
     member this.ClearPendingFileWatcherState() =
         context.AdvanceRootToken()
-        this.fileWatcherReloadArcTimeout |> Option.iter Fable.Core.JS.clearTimeout
-        this.fileWatcherReloadArcTimeout <- None
-        this.fileWatcherPendingEvents.Clear()
+        this.FileWatcherReloadArcTimeout |> Option.iter Fable.Core.JS.clearTimeout
+        this.FileWatcherReloadArcTimeout <- None
+        this.FileWatcherPendingEvents.Clear()
 
     member this.StopFileWatcher() = promise {
         // Retire the instance first, so events that arrive while it closes are dropped.
@@ -451,9 +451,9 @@ type FileWatcherService(context: FileWatcherContext) =
         |> Option.iter (fun settle -> settle FileWatcherStartOutcome.Stopped)
 
         this.PendingFileWatcherStart <- None
-        let stoppedWatcher = this.watcher
-        this.watcher <- None
-        this.fileWatcherState <- FileWatcherState.Stopped
+        let stoppedWatcher = this.Watcher
+        this.Watcher <- None
+        this.FileWatcherState <- FileWatcherState.Stopped
 
         match stoppedWatcher with
         | None -> ()

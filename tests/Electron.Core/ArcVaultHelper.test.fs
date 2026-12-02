@@ -1338,7 +1338,7 @@ Vitest.describe (
                         vault.FileWatcher.FileWatcherRestartTimeout <- Some 0
                         ARC_VAULTS.OnCloseWindow(windowState.Window, vault, 96)
 
-                        Vitest.expect(vault.FileWatcher.watcher.IsNone).toBe true
+                        Vitest.expect(vault.FileWatcher.Watcher.IsNone).toBe true
                         do! changeAssayOnDisk arcPath "DiskAssay" "Disk title"
 
                         windowState.TriggerFocus()
@@ -2168,7 +2168,7 @@ Vitest.describe (
                         do! expectWatcherAssayTitle vault "Changed on disk"
 
                         do! waitForWatcherIdle loadingChanges
-                        Vitest.expect(vault.FileWatcher.fileWatcherPendingEvents.Count).toBe (0)
+                        Vitest.expect(vault.FileWatcher.FileWatcherPendingEvents.Count).toBe (0)
                         Vitest.expect(loadingChanges.[loadingChanges.Count - 1]).toBe (false)
                     })
         )
@@ -2337,7 +2337,7 @@ Vitest.describe (
                         let! outcome = vault.FileWatcher.StartFileWatcherAsync()
 
                         Vitest.expect(outcome).toEqual FileWatcherStartOutcome.Stopped
-                        Vitest.expect(vault.FileWatcher.watcher.IsNone).toBe true
+                        Vitest.expect(vault.FileWatcher.Watcher.IsNone).toBe true
                     })
         )
 
@@ -2351,8 +2351,8 @@ Vitest.describe (
                         let vault = ArcVault(windowState.Window)
                         vault.path <- Some arcPath
 
-                        vault.FileWatcher.fileWatcherState <- FileWatcherState.Unavailable "ENOSPC: no watches left"
-                        vault.FileWatcher.fileWatcherState <- FileWatcherState.Running
+                        vault.FileWatcher.FileWatcherState <- FileWatcherState.Unavailable "ENOSPC: no watches left"
+                        vault.FileWatcher.FileWatcherState <- FileWatcherState.Running
 
                         let pushes =
                             windowState.SentMessages
@@ -2621,7 +2621,7 @@ Vitest.describe (
                     Vitest.expect(callingVault.path).toEqual (Some existingArcPath)
                     Vitest.expect(callingVault.arc.IsSome).toBe (true)
                     Vitest.expect(callingVault.arc.Value).toBe (existingArc)
-                    Vitest.expect(callingVault.FileWatcher.watcher).toEqual (None)
+                    Vitest.expect(callingVault.FileWatcher.Watcher).toEqual (None)
                     Vitest.expect(callingVault.FileTree.Writer.Tree.Count).toBe (1)
                     Vitest.expect((callingVault.FileTree.Writer.Tree.TryFind(seededEntry.path)).IsSome).toBe (true)
 
@@ -2910,7 +2910,7 @@ Vitest.describe (
                             Vitest.expect(vault.path).toEqual (None)
                             Vitest.expect(vault.arc).toEqual (None)
                             Vitest.expect(vault.FileTree.Writer.Tree.Count).toBe (0)
-                            Vitest.expect(vault.FileWatcher.watcher).toEqual (None)
+                            Vitest.expect(vault.FileWatcher.Watcher).toEqual (None)
                             Vitest.expect(windowState.SentMessages |> Seq.exists isPathChangeMessage).toBe (false)
                             Vitest.expect(windowState.SentMessages |> Seq.exists isFileTreeMessage).toBe (false)
                         }
@@ -2957,7 +2957,7 @@ Vitest.describe (
                     Vitest.expect(vault.path).toEqual (None)
                     Vitest.expect(vault.arc).toEqual (None)
                     Vitest.expect(vault.FileTree.Writer.Tree.Count).toBe (0)
-                    Vitest.expect(vault.FileWatcher.watcher).toEqual (None)
+                    Vitest.expect(vault.FileWatcher.Watcher).toEqual (None)
                     Vitest.expect(windowState.SentMessages |> Seq.exists isPathChangeMessage).toBe (false)
                     Vitest.expect(windowState.SentMessages |> Seq.exists isFileTreeMessage).toBe (false)
 
@@ -3104,7 +3104,7 @@ Vitest.describe (
                                                         vault.arc.IsSome
                                                         && vault.path.IsSome
                                                         && vault.FileTree.Writer.Tree.Count > 0
-                                                        && vault.FileWatcher.watcher.IsSome
+                                                        && vault.FileWatcher.Watcher.IsSome
                                                         && not vault.isInitializingArc
                                                     )
                             }
@@ -3267,7 +3267,7 @@ Vitest.describe (
                             Vitest.expect(arcWasOpeningWhenClosed).toBe (true)
                             Vitest.expect(windowState.IsDestroyed()).toBe (true)
                             Vitest.expect(loadingVault.IsSome).toBe (true)
-                            Vitest.expect(loadingVault.Value.FileWatcher.watcher.IsNone).toBe (true)
+                            Vitest.expect(loadingVault.Value.FileWatcher.Watcher.IsNone).toBe (true)
                             Vitest.expect(vaults.Vaults.ContainsKey(targetWindowId)).toBe (false)
                             Vitest.expect(windowState.SendsAfterDestroy()).toBe (0)
                             Vitest.expect(windowState.TitleWritesAfterDestroy()).toBe (0)
@@ -3324,7 +3324,7 @@ Vitest.describe (
                             Vitest.expect(windowState.LifecycleWasAttachedWhenLoadStarted()).toBe (true)
                             Vitest.expect(vaultAtLoad.Value.path).toEqual (None)
                             Vitest.expect(vaultAtLoad.Value.arc).toEqual (None)
-                            Vitest.expect(vaultAtLoad.Value.FileWatcher.watcher.IsNone).toBe (true)
+                            Vitest.expect(vaultAtLoad.Value.FileWatcher.Watcher.IsNone).toBe (true)
                             Vitest.expect(windowState.IsDestroyed()).toBe (true)
                             Vitest.expect(vaults.Vaults.ContainsKey(targetWindowId)).toBe (false)
                         with error ->
@@ -3519,7 +3519,7 @@ Vitest.describe (
                                 Vitest.expect(arcWasOpeningWhenClosed).toBe (true)
                                 Vitest.expect(targetWindowState.IsDestroyed()).toBe (true)
                                 Vitest.expect(loadingVault.IsSome).toBe (true)
-                                Vitest.expect(loadingVault.Value.FileWatcher.watcher.IsNone).toBe (true)
+                                Vitest.expect(loadingVault.Value.FileWatcher.Watcher.IsNone).toBe (true)
                                 Vitest.expect(ARC_VAULTS.Vaults.ContainsKey(targetWindowId)).toBe (false)
                                 Vitest.expect(targetWindowState.SendsAfterDestroy()).toBe (0)
                                 Vitest.expect(targetWindowState.TitleWritesAfterDestroy()).toBe (0)
@@ -3568,7 +3568,7 @@ Vitest.describe (
                                 targetWasRegistered <- true
                                 pathWasAssigned <- vault.path = Some expectedPath
                                 arcWasLoaded <- vault.arc.IsSome
-                                watcherWasStarted <- vault.FileWatcher.watcher.IsSome
+                                watcherWasStarted <- vault.FileWatcher.Watcher.IsSome
                                 fileTreeWasEmpty <- vault.FileTree.Writer.Tree.Count = 0
 
                                 pathWasAssigned
@@ -3640,9 +3640,9 @@ Vitest.describe (
                             do!
                                 waitUntil
                                     "closed vault watcher cleanup"
-                                    (fun () -> targetVault.Value.FileWatcher.watcher.IsNone)
+                                    (fun () -> targetVault.Value.FileWatcher.Watcher.IsNone)
 
-                            Vitest.expect(targetVault.Value.FileWatcher.watcher.IsNone).toBe (true)
+                            Vitest.expect(targetVault.Value.FileWatcher.Watcher.IsNone).toBe (true)
 
                             match openResult with
                             | Ok _ -> failwith "Expected closing during the file-tree scan to cancel ARC opening."
@@ -3682,7 +3682,7 @@ Vitest.describe (
                                 pathWasAssignedWhenClosed <- vault.path = Some(PathHelpers.normalizePath arcPath)
 
                                 arcWasNoneWhenClosed <- vault.arc.IsNone
-                                watcherWasStartedWhenClosed <- vault.FileWatcher.watcher.IsSome
+                                watcherWasStartedWhenClosed <- vault.FileWatcher.Watcher.IsSome
                             | None -> ()
 
                             vaultExistedWhenClosed
@@ -3733,7 +3733,7 @@ Vitest.describe (
                                 Vitest.expect(arcWasNoneWhenClosed).toBe (true)
                                 Vitest.expect(watcherWasStartedWhenClosed).toBe (true)
                                 Vitest.expect(windowState.IsDestroyed()).toBe (true)
-                                Vitest.expect(vault.FileWatcher.watcher.IsNone).toBe (true)
+                                Vitest.expect(vault.FileWatcher.Watcher.IsNone).toBe (true)
                                 Vitest.expect(ARC_VAULTS.Vaults.ContainsKey(windowId)).toBe (false)
                                 Vitest.expect(windowState.SendsAfterDestroy()).toBe (0)
                                 Vitest.expect(windowState.TitleWritesAfterDestroy()).toBe (0)
@@ -3768,7 +3768,7 @@ Vitest.describe (
                             | Some vault ->
                                 pathWasAssigned <- vault.path = Some expectedPath
                                 arcWasLoaded <- vault.arc.IsSome
-                                watcherWasStarted <- vault.FileWatcher.watcher.IsSome
+                                watcherWasStarted <- vault.FileWatcher.Watcher.IsSome
                                 fileTreeWasEmpty <- vault.FileTree.Writer.Tree.Count = 0
 
                                 pathWasAssigned
@@ -4151,7 +4151,7 @@ Vitest.describe (
                     Vitest.expect(targetWindowState.IsDestroyed()).toBe (false)
                     Vitest.expect(targetVault.IsSome).toBe (true)
                     Vitest.expect(targetVault.Value.path).toEqual (Some expectedPath)
-                    Vitest.expect(targetVault.Value.FileWatcher.watcher.IsSome).toBe (true)
+                    Vitest.expect(targetVault.Value.FileWatcher.Watcher.IsSome).toBe (true)
 
                     let! arcExists = TestHelpers.pathExistsAsync expectedPath
                     Vitest.expect(arcExists).toBe (true)
@@ -4388,7 +4388,7 @@ Vitest.describe (
                         targetWasRegistered <- true
                         targetPathWasAssigned <- vault.path = Some expectedPath
                         creationReachedPostWriteLoad <- vault.arc.IsSome
-                        watcherWasStarted <- vault.FileWatcher.watcher.IsSome
+                        watcherWasStarted <- vault.FileWatcher.Watcher.IsSome
 
                         targetWasRegistered
                         && targetPathWasAssigned
@@ -4472,7 +4472,7 @@ Vitest.describe (
                     Vitest.expect(arcWasLoadingAfterWriteWhenClosed).toBe (true)
                     Vitest.expect(targetWindowState.IsDestroyed()).toBe (true)
                     Vitest.expect(loadingVault.IsSome).toBe (true)
-                    Vitest.expect(loadingVault.Value.FileWatcher.watcher.IsNone).toBe (true)
+                    Vitest.expect(loadingVault.Value.FileWatcher.Watcher.IsNone).toBe (true)
                     Vitest.expect(ARC_VAULTS.Vaults.ContainsKey(targetWindowId)).toBe (false)
                     Vitest.expect(targetWindowState.SendsAfterDestroy()).toBe (0)
                     Vitest.expect(targetWindowState.TitleWritesAfterDestroy()).toBe (0)
@@ -4529,7 +4529,7 @@ Vitest.describe (
                         targetWasRegistered <- true
                         pathWasAssigned <- vault.path = Some expectedPath
                         arcWasLoaded <- vault.arc.IsSome
-                        watcherWasStarted <- vault.FileWatcher.watcher.IsSome
+                        watcherWasStarted <- vault.FileWatcher.Watcher.IsSome
                         fileTreeWasEmpty <- vault.FileTree.Writer.Tree.Count = 0
 
                         pathWasAssigned
@@ -4799,7 +4799,7 @@ Vitest.describe (
                             (fun () -> vaults.RegisterVaultWithNewArc(arcPath, "New ARC"))
 
                     Vitest.expect(initializedVault.IsSome).toBe (true)
-                    Vitest.expect(initializedVault.Value.FileWatcher.watcher.IsNone).toBe (true)
+                    Vitest.expect(initializedVault.Value.FileWatcher.Watcher.IsNone).toBe (true)
 
                     let! arcDirectoryExists = TestHelpers.pathExistsAsync arcPath
                     Vitest.expect(arcDirectoryExists).toBe (false)
@@ -5281,9 +5281,9 @@ Vitest.describe (
 
                         let timeoutId = Fable.Core.JS.setTimeout (fun () -> ()) 60000
 
-                        vault.FileWatcher.fileWatcherReloadArcTimeout <- Some timeoutId
+                        vault.FileWatcher.FileWatcherReloadArcTimeout <- Some timeoutId
 
-                        vault.FileWatcher.fileWatcherPendingEvents.Add {
+                        vault.FileWatcher.FileWatcherPendingEvents.Add {
                             EventName = "change"
                             RelativePath = "isa.investigation.xlsx"
                             AbsolutePath = join [| arcPath; "isa.investigation.xlsx" |]
@@ -5293,10 +5293,10 @@ Vitest.describe (
                             match! vault.RenameOpenArcRoot "renamed-arc-watcher" with
                             | Error error -> failwith error.Message
                             | Ok _ ->
-                                Vitest.expect(vault.FileWatcher.fileWatcherReloadArcTimeout).toEqual (None)
-                                Vitest.expect(vault.FileWatcher.fileWatcherPendingEvents.Count).toBe (0)
+                                Vitest.expect(vault.FileWatcher.FileWatcherReloadArcTimeout).toEqual (None)
+                                Vitest.expect(vault.FileWatcher.FileWatcherPendingEvents.Count).toBe (0)
                         finally
-                            vault.FileWatcher.fileWatcherReloadArcTimeout
+                            vault.FileWatcher.FileWatcherReloadArcTimeout
                             |> Option.iter Fable.Core.JS.clearTimeout
                     })
         )
@@ -5465,7 +5465,7 @@ Vitest.describe (
                     Vitest.expect(creationError.Value.Message).toContain ("Could not write ARC")
                     Vitest.expect(vault.path).toEqual (None)
                     Vitest.expect(vault.arc).toEqual (None)
-                    Vitest.expect(vault.FileWatcher.watcher).toEqual (None)
+                    Vitest.expect(vault.FileWatcher.Watcher).toEqual (None)
                     Vitest.expect(vault.FileTree.Writer.Tree.Count).toBe (0)
                     Vitest.expect(vault.hasUnsavedArcChanges).toBe (false)
 
@@ -5495,7 +5495,7 @@ Vitest.describe (
                     Vitest.expect(createdWindowCount).toBe (0)
                     Vitest.expect(vault.path).toEqual (Some(PathHelpers.normalizePath reusableArcPath))
                     Vitest.expect(vault.arc.IsSome).toBe (true)
-                    Vitest.expect(vault.FileWatcher.watcher.IsSome).toBe (true)
+                    Vitest.expect(vault.FileWatcher.Watcher.IsSome).toBe (true)
 
                     do! vault.FileWatcher.StopFileWatcher()
                     do! TestHelpers.removeDirectoryAsync rootPath
@@ -5541,7 +5541,7 @@ Vitest.describe (
                     Vitest.expect(creationError.IsSome).toBe (true)
                     Vitest.expect(vault.path).toEqual (None)
                     Vitest.expect(vault.arc).toEqual (None)
-                    Vitest.expect(vault.FileWatcher.watcher).toEqual (None)
+                    Vitest.expect(vault.FileWatcher.Watcher).toEqual (None)
                     Vitest.expect(vault.FileTree.Writer.Tree.Count).toBe (0)
                     Vitest.expect(vault.hasUnsavedArcChanges).toBe (false)
                     Vitest.expect(creationError.Value).not.toBe (rollbackError)
@@ -5593,7 +5593,7 @@ Vitest.describe (
                     Vitest.expect(creationError).toEqual (Some startupError)
                     Vitest.expect(vault.path).toEqual (None)
                     Vitest.expect(vault.arc).toEqual (None)
-                    Vitest.expect(vault.FileWatcher.watcher).toEqual (None)
+                    Vitest.expect(vault.FileWatcher.Watcher).toEqual (None)
                     Vitest.expect(vault.FileTree.Writer.Tree.Count).toBe (0)
                     Vitest.expect(vault.hasUnsavedArcChanges).toBe (false)
 
@@ -5647,7 +5647,7 @@ Vitest.describe (
                     Vitest.expect(failed).toBe (true)
                     Vitest.expect(vault.path).toEqual (None)
                     Vitest.expect(vault.arc).toEqual (None)
-                    Vitest.expect(vault.FileWatcher.watcher).toEqual (None)
+                    Vitest.expect(vault.FileWatcher.Watcher).toEqual (None)
                     Vitest.expect(vault.FileTree.Writer.Tree.Count).toBe (0)
                     do! TestHelpers.removeDirectoryAsync folderPath
                 with error ->
@@ -5674,7 +5674,7 @@ Vitest.describe (
                     Vitest.expect(startupError.IsSome).toBe (true)
                     Vitest.expect(startupError.Value.Message).toContain (ARCtrl.ArcPathHelper.InvestigationFileName)
                     Vitest.expect(vault.arc).toEqual (None)
-                    Vitest.expect(vault.FileWatcher.watcher).toEqual (None)
+                    Vitest.expect(vault.FileWatcher.Watcher).toEqual (None)
                     do! TestHelpers.removeDirectoryAsync folderPath
                 with error ->
                     do! TestHelpers.removeDirectoryAsync folderPath

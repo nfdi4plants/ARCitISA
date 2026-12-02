@@ -79,7 +79,7 @@ type SyncService(context: SyncContext) =
     member private this.ReportSyncStarted() =
         if not (context.IsWindowDestroyed()) then
             context.Log "Loading external changes to the ARC."
-            context.SendSyncStarted()
+            context.PublishSyncStarted()
 
     member private this.ReportSyncFinished(changedPaths: string[], replacedUnsaved: string[]) =
         this.LastSyncFailed <- false
@@ -87,7 +87,7 @@ type SyncService(context: SyncContext) =
         if not (context.IsWindowDestroyed()) then
             context.Log "Loaded external changes to the ARC."
 
-            context.SendSyncFinished {|
+            context.PublishSyncFinished {|
                 changedPaths = changedPaths
                 replacedUnsaved = replacedUnsaved
             |}
@@ -97,7 +97,7 @@ type SyncService(context: SyncContext) =
 
         if not (context.IsWindowDestroyed()) then
             context.Log $"Unable to load external changes to the ARC: {message}"
-            context.SendSyncFailed message
+            context.PublishSyncFailed message
 
     member private this.PublishSyncSnapshot(snapshot: ARC, events: FileEvent list) : Result<unit, exn> =
         match context.GetArc() with
@@ -154,7 +154,7 @@ type SyncService(context: SyncContext) =
         this.RecordFileRevisions(Array.distinct (Array.append [| removedPath |] changedPaths))
 
         if changedPaths.Length > 0 && not (context.IsWindowDestroyed()) then
-            context.SendSyncFinished {|
+            context.PublishSyncFinished {|
                 changedPaths = changedPaths
                 replacedUnsaved = [||]
             |}
