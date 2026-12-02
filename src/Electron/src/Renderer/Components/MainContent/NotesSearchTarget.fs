@@ -70,4 +70,4 @@ let NotesSearchTarget () =
         }
         |> Promise.start
 
-    ClosablePage("Close notes search", SearchComponent.Main(notes, isLoading, error, openNote))
+    ClosablePage(SearchComponent.Main(notes, isLoading, error, openNote))

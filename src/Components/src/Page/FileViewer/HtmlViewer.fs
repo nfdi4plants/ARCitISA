@@ -37,7 +37,7 @@ type HtmlViewer =
         ]
 
     /// <summary>An HTML file that is too large to open as text, read as base64. It is decoded as UTF-8.</summary>
-    /// <param name="onClose">Shows a toolbar with a Close file button above the page. The host decides what closing means.</param>
+    /// <param name="onClose">Shows a toolbar with a close button above the page. The host decides what closing means.</param>
     [<ReactComponent(true)>]
     static member Main(base64Content: string, path: string, ?onClose: unit -> unit) =
         let decoded =

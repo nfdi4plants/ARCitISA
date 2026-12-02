@@ -5,7 +5,7 @@ open Renderer.Components.MainContent.ClosablePage
 
 [<ReactComponent>]
 let ErrorViewTarget (message: string) =
-    ClosableFilePage(
+    ClosablePage(
         Html.div [
             prop.className "swt:size-full swt:flex swt:justify-center swt:items-center swt:p-6"
             prop.children [

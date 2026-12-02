@@ -144,7 +144,7 @@ Vitest.test (
 )
 
 Vitest.test (
-    "Close file comes last, after the trailing elements, and runs onClose",
+    "Close comes last, after the trailing elements, and runs onClose",
     fun () ->
         let mutable closed = 0
 
@@ -162,18 +162,18 @@ Vitest.test (
             |> Seq.map (fun b -> b.getAttribute "aria-label")
             |> Seq.toArray
 
-        Vitest.expect(names).toEqual [| "Undo"; "Redo"; "Share"; "Close file" |]
-        RTL.fireEvent.click (button "Close file")
+        Vitest.expect(names).toEqual [| "Undo"; "Redo"; "Share"; "Close" |]
+        RTL.fireEvent.click (button "Close")
         Vitest.expect(closed).toBe 1
 )
 
 Vitest.test (
-    "without onClose the toolbar has no Close file button",
+    "without onClose the toolbar has no Close button",
     fun () ->
         RTL.render (
             EditorToolbar.EditorToolbar(children = EditorToolbar.HistoryButtons(history true true, ignore, ignore))
         )
         |> ignore
 
-        Vitest.expect(RTL.screen.queryByRole("button", ByRoleOptions(name = Text "Close file")).IsNone).toBe true
+        Vitest.expect(RTL.screen.queryByRole("button", ByRoleOptions(name = Text "Close")).IsNone).toBe true
 )

@@ -33,7 +33,7 @@ let LargeFilePreviewTarget (path: string, sizeBytes: float, reason: NoPreviewRea
         |> Promise.catch (fun error -> setOpenFailure (Some error.Message))
         |> Promise.start
 
-    ClosableFilePage(
+    ClosablePage(
         Html.div [
             prop.className "swt:size-full swt:flex swt:flex-col swt:gap-2 swt:justify-center swt:items-center"
             prop.children [

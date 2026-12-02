@@ -320,7 +320,7 @@ type Main =
     /// Loads tables from the whole ARC so an empty table can reuse their input and output columns.
     /// Without it, only the other tables of the open file are offered.
     /// </param>
-    /// <param name="onClose">Adds the toolbar's Close file button. The host decides what closing means.</param>
+    /// <param name="onClose">Adds the toolbar's close button. The host decides what closing means.</param>
     [<ReactComponent>]
     static member ArcFileEditor
         (
@@ -381,7 +381,7 @@ type Main =
             | Some renderTrailingNavbarElements -> renderTrailingNavbarElements headerProps
             | None -> Html.none
 
-        // The same bar as over text and Markdown files. The host's elements sit at its end, before Close file.
+        // The same bar as over text and Markdown files. The host's elements sit at its end, before Close.
         let toolbar =
             EditorToolbar.EditorToolbar(
                 ariaLabel = "ARC file",

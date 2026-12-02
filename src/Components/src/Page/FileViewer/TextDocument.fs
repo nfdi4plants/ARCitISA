@@ -47,7 +47,7 @@ type TextDocument =
     /// document, which localStorage keeps. Before the first choice Markdown opens for writing, HTML and SVG open as
     /// they look. readOnlyReason makes the editor read-only and says why. notices are the host's warnings, such as a
     /// change on disk. onModeChange hears a switch between the editor and the rendered side. onClose adds the Close
-    /// file button next to Save. For Markdown, linkContext resolves the links and images of the rendered side,
+    /// button next to Save. For Markdown, linkContext resolves the links and images of the rendered side,
     /// checkLinkTargets marks broken links in the editor and listFolder completes paths. Pass the same function
     /// instances across renders, a new instance checks or lists again. handleRef gives the host replaceText, save and
     /// isDirty.
@@ -272,7 +272,7 @@ type TextDocument =
                                 ]
                                 match onClose with
                                 | Some close ->
-                                    EditorToolbar.ToolbarButton("Close file", "swt:fluent--dismiss-24-regular", close)
+                                    EditorToolbar.ToolbarButton("Close", "swt:fluent--dismiss-24-regular", close)
                                 | None -> Html.none
                             ]
                         ]

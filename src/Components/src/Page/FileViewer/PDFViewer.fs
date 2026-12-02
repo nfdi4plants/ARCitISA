@@ -24,7 +24,7 @@ module private PDFData =
 [<Erase; Mangle(false)>]
 type PDFViewer =
     /// <summary>Shows a PDF file from its base64 content.</summary>
-    /// <param name="onClose">Shows a toolbar with a Close file button above the PDF. The host decides what closing means.</param>
+    /// <param name="onClose">Shows a toolbar with a close button above the PDF. The host decides what closing means.</param>
     [<ReactComponent(true)>]
     static member Main(filehtml, _path: string, ?onClose: unit -> unit) =
         let pdfUrl, setPdfUrl = React.useState<string option> (None)

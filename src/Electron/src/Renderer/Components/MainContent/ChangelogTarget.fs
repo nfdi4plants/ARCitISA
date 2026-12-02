@@ -8,4 +8,4 @@ let private fetchReleases () =
 
 [<ReactComponent(true)>]
 let ChangelogTarget (version: string) =
-    ClosablePage("Close changelog", Arcitisa.Components.Page.Changelog.Changelog.Changelog(fetchReleases, version))
+    ClosablePage(Arcitisa.Components.Page.Changelog.Changelog.Changelog(fetchReleases, version))

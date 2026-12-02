@@ -5,7 +5,7 @@ open Renderer.Components.MainContent.ClosablePage
 
 [<ReactComponent>]
 let UnknownPreviewTarget () =
-    ClosableFilePage(
+    ClosablePage(
         Html.div [
             prop.className "swt:size-full swt:flex swt:justify-center swt:items-center"
             prop.children [| Html.h1 "Unknown file type" |]

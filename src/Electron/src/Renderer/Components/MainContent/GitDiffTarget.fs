@@ -3,6 +3,7 @@ module Renderer.Components.MainContent.GitDiffTarget
 open Fable.Core
 open Feliz
 open Renderer.Types
+open Renderer.Components.Helper
 open Renderer.Context.GitWorkflow
 open Arcitisa.Components.Page.GitComparison
 open Arcitisa.Electron.Shared.VersionControlTypes
@@ -108,7 +109,7 @@ let nextPageKeyOf (page: GitDiffPageData) : string option =
 
 [<ReactComponent>]
 let Main (page: GitDiffPageData) =
-    let pageStateCtx = Renderer.Context.PageStateContext.usePageStateCtx ()
+    let navigation = FileNavigation.useFileNavigation ()
     let gitStateCtx = Renderer.Context.GitStateContext.useGitStateCtx ()
     let send = gitStateCtx.sendDiffMsg
     let generation = page.Generation
@@ -246,25 +247,11 @@ let Main (page: GitDiffPageData) =
     Html.div [
         prop.className "swt:flex swt:h-full swt:w-full swt:min-h-0 swt:min-w-0 swt:flex-col"
         prop.children [
-            Html.div [
-                prop.className
-                    "swt:flex swt:items-center swt:justify-between swt:gap-3 swt:border-b swt:border-base-content/10 swt:bg-base-100 swt:px-4 swt:py-2"
-                prop.children [
-                    backgroundNote
-                    Html.button [
-                        prop.testId "renderer-git-diff-close"
-                        prop.className
-                            "swt:btn swt:btn-ghost swt:btn-sm swt:ml-auto swt:shrink-0 swt:gap-2 swt:normal-case"
-                        prop.onClick (fun _ -> pageStateCtx.setState None)
-                        prop.children [
-                            Html.span [
-                                prop.className "swt:iconify swt:fluent--dismiss-24-regular swt:size-4"
-                            ]
-                            Html.span "Close"
-                        ]
-                    ]
-                ]
-            ]
+            Arcitisa.Components.Composite.EditorToolbar.EditorToolbar.EditorToolbar(
+                ariaLabel = "Git diff",
+                children = backgroundNote,
+                onClose = (fun () -> navigation.CloseFile() |> Promise.start)
+            )
             Html.div [
                 prop.className "swt:min-h-0 swt:min-w-0 swt:flex-1 swt:p-4"
                 prop.children [

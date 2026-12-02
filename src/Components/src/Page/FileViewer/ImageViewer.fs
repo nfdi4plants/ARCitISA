@@ -28,7 +28,7 @@ module private ImageMetadata =
 [<Erase; Mangle(false)>]
 type ImageViewer =
     /// <summary>Shows an image file from its base64 content, with its metadata below.</summary>
-    /// <param name="onClose">Shows a toolbar with a Close file button above the image. The host decides what closing means.</param>
+    /// <param name="onClose">Shows a toolbar with a close button above the image. The host decides what closing means.</param>
     [<ReactComponent(true)>]
     static member Main(filetype: string, base64Content: string, path: string, ?onClose: unit -> unit) =
         let imageUrl =

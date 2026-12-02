@@ -158,7 +158,6 @@ let ValidationPackageBrowserTarget () =
     }
 
     ClosablePage(
-        "Close validation packages",
         Html.div [
             prop.className "swt:size-full swt:flex swt:flex-col swt:overflow-hidden"
             prop.testId "main-content-validation-package-browser"
