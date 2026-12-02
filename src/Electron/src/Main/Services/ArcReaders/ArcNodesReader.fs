@@ -1,4 +1,4 @@
-/// Reads the input and output nodes of the study, assay and run tables of an ARC.
+/// Trims each table of an ARC to its input and output columns for the renderer.
 module Main.Services.ArcReaders.ArcNodesReader
 
 open ARCtrl

@@ -47,6 +47,7 @@
     <Compile Include="FileWatcherConfig.test.fs" />
     <Compile Include="FileImportCoordinator.test.fs" />
     <Compile Include="FileImportAuthorization.test.fs" />
+    <Compile Include="TextDocumentReader.test.fs" />
     <Compile Include="FilesystemBindings.test.fs" />
     <Compile Include="MarkdownResolverService.test.fs" />
     <Compile Include="TextDocumentIO.test.fs" />

@@ -2,8 +2,6 @@ module ElectronCore.FilesystemBindingsTests
 
 open Main.Bindings.Filesystem
 open Main.Bindings.Path
-open Arcitisa.Electron.Shared.FileIOHelper
-open Arcitisa.Electron.Shared.FileIOTypes
 open Vitest
 
 Vitest.describe (

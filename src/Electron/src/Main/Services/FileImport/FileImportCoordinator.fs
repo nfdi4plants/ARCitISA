@@ -1,4 +1,5 @@
-/// Runs the file import of a window and sends its state and throttled progress to the renderer.
+/// Runs one file import per window and sends its state to the renderer. The throttled publisher limits how often
+/// a caller's progress callback runs.
 module Main.Services.FileImport.FileImportCoordinator
 
 open Fable.Core
