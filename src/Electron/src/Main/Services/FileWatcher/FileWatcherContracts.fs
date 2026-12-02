@@ -5,7 +5,7 @@ open Fable.Core
 open Arcitisa.Electron.Shared.IPCTypes
 open Main.Services.FileWatcher.FileWatcherTypes
 
-/// What the service reads from the vault and sends through it, such as the state notification and the sync.
+/// What the service reads from the vault and calls through it, such as the state notification and the sync request.
 /// Each getter runs at call time, so the service never holds a stale value.
 type FileWatcherContext = {
     GetPath: unit -> string option
@@ -21,7 +21,8 @@ type FileWatcherContext = {
     /// Creates the sender of the loading notification when a watcher starts. Returns its callback.
     CreateLoadingReporter: unit -> (bool -> unit)
     Log: string -> unit
-    /// Runs a sync of the vault. The flag says whether the renderer is told about it.
+    /// Asks the vault to check its files and load changes. While another operation owns the vault, it records the
+    /// request and resolves at once. The flag announces the load to the renderer.
     RequestSync: bool -> JS.Promise<unit>
     ReconcileDirectoriesIfCurrent: int -> string[] -> JS.Promise<unit>
     PublishFileContentChanges: ArcVaultFileSystemEvent list -> JS.Promise<unit>
