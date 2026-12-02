@@ -151,7 +151,7 @@ let renameRetryDelaysMs (platform: string) : int[] =
     if String.Equals(platform, "win32", StringComparison.OrdinalIgnoreCase) then
         [| 0; 100; 300; 1000; 2000; 4000 |]
     else
-        // A copy, so a caller that changes the returned array cannot change the delays every retry shares.
+        // A copy, so a caller that changes the returned array cannot change FileSystemIO.defaultRetryDelaysMs.
         Array.copy FileSystemIO.defaultRetryDelaysMs
 
 /// Maps a failed rename to an exception with a readable message that includes the error code.
