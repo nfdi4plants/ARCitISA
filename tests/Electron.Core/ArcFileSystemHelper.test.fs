@@ -2569,6 +2569,13 @@ Vitest.describe (
                     do! expectRelativePathExists arcPath targetFolder false
                 })
         )
+)
+
+let private nowMs () : float = emitJsExpr () "Date.now()"
+
+Vitest.describe (
+    "FileSystemIO retries",
+    fun () ->
 
         Vitest.test (
             "retries transient recursive remove errors",
@@ -2624,6 +2631,27 @@ Vitest.describe (
                 | Ok() -> return failwith "Expected a non-transient error to end in Error."
                 | Error _ ->
                     Vitest.expect(attempts).toBe (1)
+                    return ()
+            }
+        )
+
+        Vitest.test (
+            "retryWhileTransientAsync waits each delay before its attempt and returns the last error",
+            fun () -> promise {
+                let attemptTimes = ResizeArray<float>()
+
+                let operation () = promise {
+                    attemptTimes.Add(nowMs ())
+                    return raise (nodeError $"busy {attemptTimes.Count}" "EBUSY")
+                }
+
+                match! retryWhileTransientAsync [| 0; 20; 60 |] (fun code -> code = Some "EBUSY") operation with
+                | Ok() -> return failwith "Expected a lasting transient error to end in Error."
+                | Error error ->
+                    Vitest.expect(attemptTimes.Count).toBe (3)
+                    Vitest.expect(attemptTimes.[1] - attemptTimes.[0] >= 19.0).toBe (true)
+                    Vitest.expect(attemptTimes.[2] - attemptTimes.[1] >= 59.0).toBe (true)
+                    Vitest.expect(error.Message).toBe ("busy 3")
                     return ()
             }
         )

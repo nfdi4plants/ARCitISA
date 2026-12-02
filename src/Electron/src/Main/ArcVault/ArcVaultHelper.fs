@@ -151,7 +151,7 @@ let renameRetryDelaysMs (platform: string) : int[] =
     if String.Equals(platform, "win32", StringComparison.OrdinalIgnoreCase) then
         [| 0; 100; 300; 1000; 2000; 4000 |]
     else
-        FileSystemIO.defaultRetryDelaysMs
+        Array.copy FileSystemIO.defaultRetryDelaysMs
 
 /// Maps a failed rename to an exception with a readable message that includes the error code.
 /// The message of a raw Node error does not survive the IPC bridge, so the result is always a plain exn.
