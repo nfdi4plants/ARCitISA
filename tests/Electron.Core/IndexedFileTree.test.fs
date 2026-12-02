@@ -9,7 +9,7 @@ open Main.ArcVaultLargeObjects
 open Main.ArcVaultFileTree
 open Main.ArcVaultFileWatcher
 open Main.ArcVaultSync
-open Main.ArcVaultTypes
+open Main.Services.FileWatcher
 open Main.Bindings.Filesystem
 open Main.Bindings.Path
 open Arcitisa.Components.Shared

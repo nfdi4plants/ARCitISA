@@ -8,7 +8,7 @@ open Main.ArcVaultLargeObjects
 open Main.ArcVaultFileTree
 open Main.ArcVaultFileWatcher
 open Main.ArcVaultSync
-open Main.ArcVaultTypes
+open Main.Services.FileWatcher
 open Main.FileImportAuthorization
 open Main.Helper.ArcPathContainment
 open Main.IPC.Rename

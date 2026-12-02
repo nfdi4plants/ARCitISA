@@ -2,7 +2,7 @@ module ElectronCore.TextDocumentIOTests
 
 open Fable.Core
 open Fable.Core.JsInterop
-open Main.ArcVaultHelper
+open Main.Services.TextDocument.TextDocumentReader
 open Main.ArcVault
 open Main.ArcVaultState
 open Main.ArcVaultSync

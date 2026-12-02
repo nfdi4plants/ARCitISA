@@ -8,7 +8,7 @@ open Main.ArcVaultState
 open Main.ArcVaultLargeObjects
 open Main.ArcVaultFileTree
 open Main.ArcVaultFileWatcher
-open Main.ArcVaultHelper
+open Main.Services.FileWatcher.FileWatcherConfig
 open Main.Bindings
 open Main.Bindings.Filesystem
 open Main.Bindings.Path
@@ -18,7 +18,7 @@ open Arcitisa.Electron.Shared.IPCTypes
 open Arcitisa.Electron.Shared.IPCTypes.MainToRendererIpc
 open Vitest
 
-module WatcherHelpers = Main.WatcherHelpers
+module WatcherHelpers = Main.Services.FileWatcher.WatcherHelpers
 
 /// A chokidar stand-in that tests drive by hand.
 [<Emit("(() => { const handlers = {}; const w = { closed: false, on(e, cb) { (handlers[e] = handlers[e] || []).push(cb); return w; }, emit(e, ...a) { for (const cb of handlers[e] || []) cb(...a); }, close() { w.closed = true; return Promise.resolve(); }, add() { return w; }, unwatch() { return w; }, getWatched() { return {}; } }; return w; })()")>]

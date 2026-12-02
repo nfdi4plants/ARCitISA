@@ -76,7 +76,7 @@ Vitest.describe (
                     "big.txt"
                     (megabytes 21)
                     (fun path -> promise {
-                        let! dto = Main.ArcVaultHelper.readFileForPreviewAsync path "big.txt"
+                        let! dto = Main.Services.TextDocument.TextDocumentReader.readFileForPreviewAsync path "big.txt"
 
                         Vitest
                             .expect(dto.noPreview)
@@ -96,7 +96,8 @@ Vitest.describe (
                     "data.bin"
                     ("ab" + string (char 0) + "cd")
                     (fun path -> promise {
-                        let! dto = Main.ArcVaultHelper.readFileForPreviewAsync path "data.bin"
+                        let! dto =
+                            Main.Services.TextDocument.TextDocumentReader.readFileForPreviewAsync path "data.bin"
 
                         Vitest
                             .expect(dto.noPreview)
@@ -116,7 +117,7 @@ Vitest.describe (
                     "note.md"
                     "# Title"
                     (fun path -> promise {
-                        let! dto = Main.ArcVaultHelper.readFileForPreviewAsync path "note.md"
+                        let! dto = Main.Services.TextDocument.TextDocumentReader.readFileForPreviewAsync path "note.md"
                         Vitest.expect(dto.fileType).toEqual FileContentType.Markdown
                         Vitest.expect(dto.content).toBe "# Title"
                     })
@@ -129,7 +130,7 @@ Vitest.describe (
                     "doc.pdf"
                     ("%PDF" + string (char 0) + "-1")
                     (fun path -> promise {
-                        let! dto = Main.ArcVaultHelper.readFileForPreviewAsync path "doc.pdf"
+                        let! dto = Main.Services.TextDocument.TextDocumentReader.readFileForPreviewAsync path "doc.pdf"
                         Vitest.expect(dto.fileType).toEqual FileContentType.PDF
                         Vitest.expect(dto.content).toBe "JVBERgAtMQ=="
                     })
@@ -157,7 +158,9 @@ Vitest.describe (
                                 0uy
                             |]
 
-                        let! dto = Main.ArcVaultHelper.readFileForPreviewAsync path "info.xml"
+                        let! dto =
+                            Main.Services.TextDocument.TextDocumentReader.readFileForPreviewAsync path "info.xml"
+
                         Vitest.expect(dto.noPreview).toEqual None
                         Vitest.expect(dto.content).toBe "<a/>"
                     })
@@ -170,7 +173,9 @@ Vitest.describe (
                     "empty.txt"
                     ""
                     (fun path -> promise {
-                        let! dto = Main.ArcVaultHelper.readFileForPreviewAsync path "empty.txt"
+                        let! dto =
+                            Main.Services.TextDocument.TextDocumentReader.readFileForPreviewAsync path "empty.txt"
+
                         Vitest.expect(dto.noPreview).toEqual None
                         Vitest.expect(dto.content).toBe ""
                     })
@@ -183,7 +188,7 @@ Vitest.describe (
                     "big.pdf"
                     (megabytes 51)
                     (fun path -> promise {
-                        let! dto = Main.ArcVaultHelper.readFileForPreviewAsync path "big.pdf"
+                        let! dto = Main.Services.TextDocument.TextDocumentReader.readFileForPreviewAsync path "big.pdf"
 
                         Vitest
                             .expect(dto.noPreview)
@@ -202,7 +207,9 @@ Vitest.describe (
                 let! directoryPath = TestHelpers.createTempDirectoryAsync "arcitisa-preview-dir-"
 
                 try
-                    let! dto = Main.ArcVaultHelper.readFileForPreviewAsync directoryPath "folder"
+                    let! dto =
+                        Main.Services.TextDocument.TextDocumentReader.readFileForPreviewAsync directoryPath "folder"
+
                     Vitest.expect(dto.fileType).toEqual FileContentType.NoPreview
                     Vitest.expect(dto.noPreview.Value.reason).toEqual NoPreviewReason.Binary
                     do! TestHelpers.removeDirectoryAsync directoryPath

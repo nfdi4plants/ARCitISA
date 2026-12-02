@@ -37,7 +37,7 @@ let textSaveTempPattern = """(^|/)\.arcitisa-save-[0-9a-fA-F]{32}\.tmp$"""
 /// gitlink file, anywhere on the path) counts for files and folders. Lock files of Office and LibreOffice count
 /// as files only, and so do LFS backups, the temporary files of a text save and the legacy `isa_datamap` file, so a folder with such a name stays in
 /// the inventory. The tree scan and the note search pass the real entry kind. The file watcher cannot tell files
-/// from folders and always passes false (`ArcVaultHelper.isFileWatcherPathIgnored`). `relativePath` is relative
+/// from folders and always passes false (`FileWatcherConfig.isFileWatcherPathIgnored`). `relativePath` is relative
 /// to the ARC root.
 let isIgnoredInventoryEntry (name: string) (relativePath: string) (isDirectory: bool) =
     let normalizedPath = PathHelpers.normalizeSeparators relativePath

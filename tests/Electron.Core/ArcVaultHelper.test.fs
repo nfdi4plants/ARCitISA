@@ -15,8 +15,10 @@ open Main.ArcVaultLargeObjects
 open Main.ArcVaultFileTree
 open Main.ArcVaultFileWatcher
 open Main.ArcVaultSync
-open Main.ArcVaultHelper
-open Main.ArcVaultTypes
+open Main.Services.FileSystem.ArcRootRename
+open Main.Services.FileWatcher.FileWatcherConfig
+open Main.Services.Window.WindowFactory
+open Main.Services.FileWatcher
 open Main.IPC.Delete
 open Main.Bindings.Filesystem
 open Main.Bindings.Path
@@ -29,7 +31,7 @@ open Arcitisa.Electron.Shared.IPCTypes.IPCTypesHelper
 open Vitest
 
 module FileImportCoordinator = Main.FileImportCoordinator
-module WatcherHelpers = Main.WatcherHelpers
+module WatcherHelpers = Main.Services.FileWatcher.WatcherHelpers
 module Abort = Main.Bindings.Abort
 
 let private electronMock: obj = import "__electronMock" "electron"
