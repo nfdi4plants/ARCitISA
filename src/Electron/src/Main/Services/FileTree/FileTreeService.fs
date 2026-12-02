@@ -14,11 +14,10 @@ open Arcitisa.Electron.Shared.IPCTypes
 
 /// Owns the main-process file tree of one vault: the single writer with its queue, and the scans, reconciles,
 /// directory loads and file stats on top of it. The vault state comes in through the context. The constructor
-/// only stores it and never calls a callback, because the vault finishes its own setup afterwards.
+/// stores the context and builds the writer from the given case flag. It calls no callback, because the vault
+/// finishes its own setup afterwards.
 type FileTreeService(initialCaseInsensitive: bool, context: FileTreeContext) =
 
-    /// Every change of the main-process file tree runs through this writer. After a job with changes it sends
-    /// one fileTreeDirectoryUpdate that lists every changed directory, parents first, with the version of the job.
     let writer =
         FileTreeWriter(
             initialCaseInsensitive,
@@ -55,6 +54,8 @@ type FileTreeService(initialCaseInsensitive: bool, context: FileTreeContext) =
             )
         )
 
+    /// Every change of the main-process file tree runs through this writer. After a job with changes it sends
+    /// one fileTreeDirectoryUpdate that lists every changed directory, parents first, with the version of the job.
     member _.Writer: FileTreeWriter = writer
 
     /// Queues a structural scan of the ARC folder. The scanned tree replaces the current one.
@@ -130,7 +131,7 @@ type FileTreeService(initialCaseInsensitive: bool, context: FileTreeContext) =
             | None -> promise { return () }
 
     /// True when a directory may load. A root rename or a close replaces the tree anyway.
-    member _.CanLoadDirectory =
+    member private _.CanLoadDirectory =
         (context.GetPath()).IsSome && context.LifecycleAllowsDirectoryLoad()
 
     /// Queues one writer job over the given ARC-relative directories. Unloaded directories are skipped. After
