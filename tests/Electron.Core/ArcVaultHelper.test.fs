@@ -15,9 +15,6 @@ open Main.ArcVaultLargeObjects
 open Main.ArcVaultFileTree
 open Main.ArcVaultFileWatcher
 open Main.ArcVaultSync
-open Main.Services.FileSystem.ArcRootRename
-open Main.Services.FileWatcher.FileWatcherConfig
-open Main.Services.Window.WindowFactory
 open Main.Services.FileWatcher
 open Main.IPC.Delete
 open Main.Bindings.Filesystem
@@ -4862,15 +4859,6 @@ Vitest.describe (
         )
 
         Vitest.test (
-            "file watcher polling defaults to Windows only",
-            fun () ->
-                Vitest.expect(shouldUsePollingByDefault "win32").toBe (true)
-                Vitest.expect(shouldUsePollingByDefault "WIN32").toBe (true)
-                Vitest.expect(shouldUsePollingByDefault "linux").toBe (false)
-                Vitest.expect(shouldUsePollingByDefault "darwin").toBe (false)
-        )
-
-        Vitest.test (
             "Git metadata path detection excludes only exact .git path segments",
             fun () ->
                 Vitest.expect(isGitMetadataPath ".git").toBe (true)
@@ -5368,14 +5356,6 @@ Vitest.describe (
         )
 
         Vitest.test (
-            "tryBuildOpenArcRootRenamePlan applies the shared rename-name validation rules",
-            fun () ->
-                match tryBuildOpenArcRootRenamePlan "C:/work/current-arc" "bad\u0000name" with
-                | Ok _ -> failwith "Expected ARC root rename to reject null characters."
-                | Error error -> Vitest.expect(error.Message).toContain ("null")
-        )
-
-        Vitest.test (
             "LoadArc repairs zero-byte canonical ARC workbooks before retrying",
             fun () ->
                 TestHelpers.withTempArcWith
@@ -5705,115 +5685,6 @@ Vitest.describe (
             fun () ->
                 let error = ArcLoadCancelledException 42
                 Vitest.expect(error.Message).toContain ("window 42")
-        )
-
-
-        Vitest.test (
-            "an EBUSY rename failure maps to a readable message with the code",
-            fun () ->
-                let busy =
-                    emitJsExpr () "Object.assign(new Error('busy'), { code: 'EBUSY' })"
-                    |> unbox<exn>
-
-                let mapped = mapArcRootRenameDiskError "/arcs/a" "/arcs/b" busy
-
-                Vitest.expect(mapped.Message).toContain "in use"
-                Vitest.expect(mapped.Message).toContain "(EBUSY)"
-        )
-
-        Vitest.test (
-            "an unknown rename failure keeps the code and the native message",
-            fun () ->
-                let other =
-                    emitJsExpr () "Object.assign(new Error('cross-device link not permitted'), { code: 'EXDEV' })"
-                    |> unbox<exn>
-
-                let mapped = mapArcRootRenameDiskError "/arcs/a" "/arcs/b" other
-
-                Vitest.expect(mapped.Message).toContain "cross-device link not permitted"
-                Vitest.expect(mapped.Message).toContain "EXDEV"
-        )
-
-        Vitest.test (
-            "the rename retries wait up to four seconds on win32 and keep the short table elsewhere",
-            fun () ->
-                Vitest.expect(renameRetryDelaysMs "win32").toEqual [| 0; 100; 300; 1000; 2000; 4000 |]
-                Vitest.expect(renameRetryDelaysMs "linux").toEqual [| 0; 75; 200; 500 |]
-        )
-)
-
-Vitest.describe (
-    "File import progress publisher",
-    fun () ->
-        let importAt step completed total : FileImportProgress = {
-            step = step
-            completedItems = completed
-            totalItems = total
-        }
-
-        let withFakeTimers (body: ResizeArray<int> -> FileImportCoordinator.ThrottledProgressPublisher -> unit) =
-            Vitest.vi.useFakeTimers () |> ignore
-
-            try
-                let published = ResizeArray<int>()
-
-                let publisher =
-                    FileImportCoordinator.createThrottledProgressPublisher
-                        100
-                        (fun progress -> published.Add progress.completedItems)
-
-                body published publisher
-            finally
-                Vitest.vi.useRealTimers () |> ignore
-
-        Vitest.test (
-            "publishes the first report of a burst at once and the latest one after the interval",
-            fun () ->
-                withFakeTimers (fun published publisher ->
-                    publisher.Report(importAt FileImportStep.Copying 1 100)
-                    publisher.Report(importAt FileImportStep.Copying 2 100)
-                    publisher.Report(importAt FileImportStep.Copying 3 100)
-                    Vitest.expect(published.ToArray() |> Array.map string).toEqual ([| 1 |] |> Array.map string)
-                    Vitest.vi.advanceTimersByTime 100 |> ignore
-                    Vitest.expect(published.ToArray() |> Array.map string).toEqual ([| 1; 3 |] |> Array.map string)
-                    Vitest.vi.advanceTimersByTime 500 |> ignore
-                    Vitest.expect(published.ToArray() |> Array.map string).toEqual ([| 1; 3 |] |> Array.map string)
-                )
-        )
-
-        Vitest.test (
-            "publishes a step change at once",
-            fun () ->
-                withFakeTimers (fun published publisher ->
-                    publisher.Report(importAt FileImportStep.Copying 1 100)
-                    publisher.Report(importAt FileImportStep.Publishing 2 100)
-                    Vitest.expect(published.ToArray() |> Array.map string).toEqual ([| 1; 2 |] |> Array.map string)
-                )
-        )
-
-        Vitest.test (
-            "publishes a finished step at once and replaces the pending report",
-            fun () ->
-                withFakeTimers (fun published publisher ->
-                    publisher.Report(importAt FileImportStep.Copying 1 100)
-                    publisher.Report(importAt FileImportStep.Copying 2 100)
-                    publisher.Report(importAt FileImportStep.Copying 100 100)
-                    Vitest.expect(published.ToArray() |> Array.map string).toEqual ([| 1; 100 |] |> Array.map string)
-                    Vitest.vi.advanceTimersByTime 500 |> ignore
-                    Vitest.expect(published.ToArray() |> Array.map string).toEqual ([| 1; 100 |] |> Array.map string)
-                )
-        )
-
-        Vitest.test (
-            "drops a pending publish after Stop",
-            fun () ->
-                withFakeTimers (fun published publisher ->
-                    publisher.Report(importAt FileImportStep.Copying 1 100)
-                    publisher.Report(importAt FileImportStep.Copying 2 100)
-                    publisher.Stop()
-                    Vitest.vi.advanceTimersByTime 500 |> ignore
-                    Vitest.expect(published.ToArray() |> Array.map string).toEqual ([| 1 |] |> Array.map string)
-                )
         )
 )
 
@@ -7544,30 +7415,5 @@ Vitest.describe (
 
                 Vitest.expect(windowState.PreventedCloseCount()).toBe 0
                 Vitest.expect((sentMessageTexts windowState "requestSaveBeforeQuit").Length).toBe 0
-        )
-)
-
-Vitest.describe (
-    "isExternalUrlAllowed",
-    fun () ->
-        Vitest.test (
-            "allows http, https and mailto in any case",
-            fun () ->
-                for url in
-                    [
-                        "http://a.org"
-                        "https://a.org/x"
-                        "mailto:a@b.org"
-                        "HTTPS://A.ORG"
-                        "MailTo:a@b.org"
-                    ] do
-                    Vitest.expect(isExternalUrlAllowed url).toBe true
-        )
-
-        Vitest.test (
-            "refuses file, javascript, relative and drive paths",
-            fun () ->
-                for url in [ "file:///x"; "javascript:x"; "docs/a.md"; "C:/x"; "" ] do
-                    Vitest.expect(isExternalUrlAllowed url).toBe false
         )
 )

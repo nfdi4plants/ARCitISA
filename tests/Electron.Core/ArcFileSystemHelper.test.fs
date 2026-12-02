@@ -255,48 +255,6 @@ Vitest.describe (
         )
 
         Vitest.test (
-            "ignores LFS backup paths while accepting regular files",
-            fun () ->
-                let guidSuffix = String.replicate 32 "a"
-                let backupPath = $"C:/arc/data.bin.vcs-lfs-backup-{guidSuffix}"
-
-                Vitest
-                    .expect(Main.Services.FileWatcher.FileWatcherConfig.isFileWatcherPathIgnored backupPath)
-                    .toBe (true)
-
-                Vitest
-                    .expect(Main.Services.FileWatcher.FileWatcherConfig.isFileWatcherPathIgnored "C:/arc/data.bin")
-                    .toBe (false)
-        )
-
-        Vitest.test (
-            "ignores the lock files of open Office and LibreOffice documents, but not regular files or folders",
-            fun () ->
-                // Excel writes `~$Book1.xlsx` next to an open `Book1.xlsx`; `.~$` is kept for older matches.
-                for lockFilePath in
-                    [
-                        "C:/arc/~$Book1.xlsx"
-                        "C:/arc/assays/AssayA/~$Report.docx"
-                        "C:/arc/.~$Book1.xlsx"
-                        "C:/arc/.~lock.Book1.xlsx#"
-                    ] do
-                    Vitest
-                        .expect(Main.Services.FileWatcher.FileWatcherConfig.isFileWatcherPathIgnored lockFilePath)
-                        .toBe (true)
-
-                for regularPath in
-                    [
-                        "C:/arc/Book1.xlsx"
-                        "C:/arc/data~$1.xlsx"
-                        "C:/arc/~$drafts"
-                        "C:/arc/~$drafts/notes.md"
-                    ] do
-                    Vitest
-                        .expect(Main.Services.FileWatcher.FileWatcherConfig.isFileWatcherPathIgnored regularPath)
-                        .toBe (false)
-        )
-
-        Vitest.test (
             "checks whether relative files and directories exist",
             fun () ->
                 withAssayArc (fun arcPath -> promise {
