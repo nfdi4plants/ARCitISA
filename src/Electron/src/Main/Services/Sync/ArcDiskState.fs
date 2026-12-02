@@ -1,5 +1,5 @@
 /// Compares the structural ARC files on disk with the file versions memory was last in sync with.
-module Main.ArcDiskState
+module Main.Services.Sync.ArcDiskState
 
 open Main.ARCtrlExtensions
 open Main.Bindings.Filesystem

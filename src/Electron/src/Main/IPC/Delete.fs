@@ -5,7 +5,7 @@ open ARCtrl
 open ARCtrl.Contract
 open Main
 open Main.ArcVaultState
-open Main.ArcVaultSync
+open Main.Services.Sync
 open Main.ARCtrlExtensions
 open Main.Helper.ArcErrors
 open Main.ArcMerge
@@ -328,7 +328,7 @@ module ArcDeleteHelper =
         // edits because applyEntityDeletion moves their baselines first. The scope is
         // exclusive, because a second delete would load the same study and write the first
         // registration back.
-        vault.TryWithExclusiveExternalOperationScope(
+        vault.Sync.TryWithExclusiveExternalOperationScope(
             announce = false,
             operation =
                 fun () -> promise {
@@ -350,7 +350,7 @@ module ArcDeleteHelper =
 
                                 vault.SetArc arcLocal
 
-                                vault.PublishMemoryChange(deletion.WorkbookPath, changed)
+                                vault.Sync.PublishMemoryChange(deletion.WorkbookPath, changed)
 
                                 vault.RefreshHasUnsavedArcChangesFlag()
                             | None -> ()
@@ -371,7 +371,7 @@ module ArcDeleteHelper =
         (normalizedDataMapPath: string)
         (parentInfo: DatamapParentInfo)
         : JS.Promise<Result<string option, exn>> =
-        vault.RunOwnWrite(
+        vault.Sync.RunOwnWrite(
             exclusive = false,
             syncFirst = true,
             operation =

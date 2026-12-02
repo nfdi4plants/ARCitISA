@@ -8,7 +8,7 @@ open Main.ArcVault
 open Main.ArcVaultState
 open Main.Services.LargeObjects.LargeObjectsHelpers
 open Main.ArcVaultFileWatcher
-open Main.ArcVaultSync
+open Main.Services.Sync
 open Fable.Electron
 open Main.Bindings.Filesystem
 open Main.Bindings.Path
@@ -830,7 +830,7 @@ bbbb refs/heads/main
                     let finishWrite = ref (fun () -> ())
 
                     let writing =
-                        vault.WithExternalOperationScope(
+                        vault.Sync.WithExternalOperationScope(
                             false,
                             fun () -> Promise.create (fun resolve _ -> finishWrite.Value <- fun () -> resolve ())
                         )

@@ -29,6 +29,7 @@ open Main.IPC.Rename
 open Arcitisa.Electron.Shared.DTOs.ProvenanceGroupingDto
 open Main.Services.FileSystem
 open Main.Services.FileSystem.FileSystemIO
+open Main.Services.Sync
 open Main.Helper
 open Main.Helper.ArcPathContainment
 open Main.VersionControl
@@ -99,7 +100,7 @@ let private withLoadedArcVault<'T>
 let private tryGetImportBusyError (event: IpcMainInvokeEvent) : exn option =
     match ARC_VAULTS.TryGetVault(windowIdFromIpcEvent event) with
     | Some vault when
-        vault.isBusyWriting
+        vault.Sync.IsBusyWriting
         || vault.activeFileImport.IsSome
         || vault.isWaitingForImportCleanup
         ->
@@ -724,7 +725,7 @@ let api (event: IpcMainInvokeEvent) : IPCTypes.IArcVaultsApi = {
                                 publisher.Report progress
 
                             return!
-                                vault.TryWithExclusiveExternalOperationScope(
+                                vault.Sync.TryWithExclusiveExternalOperationScope(
                                     false,
                                     fun () ->
                                         FileImportCoordinator.run
@@ -770,7 +771,7 @@ let api (event: IpcMainInvokeEvent) : IPCTypes.IArcVaultsApi = {
                                                                         (Some finalizingImport)
                                                                 | _ -> ()
                                                             )
-                                                            (fun () -> vault.SyncWithinExternalOperation false)
+                                                            (fun () -> vault.Sync.SyncWithinExternalOperation false)
                                                         |> Promise.catch Error
 
                                                     // Partly copied items and a staging folder that could not be
@@ -1173,7 +1174,7 @@ let api (event: IpcMainInvokeEvent) : IPCTypes.IArcVaultsApi = {
                     // version control operation does not release the vault under it.
                     // A structural file written here, such as a license, reaches memory through the sync.
                     return!
-                        vault.WithExternalOperationScope(
+                        vault.Sync.WithExternalOperationScope(
                             announce = false,
                             operation =
                                 fun () -> promise {
@@ -1224,7 +1225,7 @@ let api (event: IpcMainInvokeEvent) : IPCTypes.IArcVaultsApi = {
                 | None -> return Error(exn $"The ARC for window id {windowId} should exist")
                 | Some vault ->
                     let saveOnce () =
-                        vault.TryWithExclusiveExternalOperationScope(
+                        vault.Sync.TryWithExclusiveExternalOperationScope(
                             announce = false,
                             operation =
                                 fun () -> promise {
@@ -1238,7 +1239,7 @@ let api (event: IpcMainInvokeEvent) : IPCTypes.IArcVaultsApi = {
                     // A busy vault answers with an error that a short wait resolves.
                     let rec saveWithRetry (delaysMs: int list) (waitedMs: int) = promise {
                         match! saveOnce () with
-                        | Error busy when ArcVaultSync.isVaultBusyError busy && waitedMs < 8000 ->
+                        | Error busy when SyncHelpers.isVaultBusyError busy && waitedMs < 8000 ->
                             let delay, rest =
                                 match delaysMs with
                                 | next :: rest -> next, rest
@@ -1267,7 +1268,7 @@ let api (event: IpcMainInvokeEvent) : IPCTypes.IArcVaultsApi = {
                 | None -> return Error(exn $"The ARC for window id {windowId} should exist")
                 | Some vault when vault.arc.IsSome ->
                     // Read in the tick of the memory read (and before the disk read), so the revision is not newer than the content.
-                    let revision = vault.ArcRevision
+                    let revision = vault.Sync.ArcRevision
                     let arcfileDTO = FileContentDTO.fromArcByPath relativePath vault.arc.Value
 
                     match arcfileDTO with

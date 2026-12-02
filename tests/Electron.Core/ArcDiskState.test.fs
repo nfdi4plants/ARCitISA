@@ -1,7 +1,7 @@
 module ElectronCore.ArcDiskStateTests
 
 open ARCtrl
-open Main.ArcDiskState
+open Main.Services.Sync.ArcDiskState
 open Main.Bindings.Filesystem
 open Main.Bindings.Path
 open Arcitisa.Components.Shared

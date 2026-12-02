@@ -5,7 +5,7 @@ open Fable.Core.JsInterop
 open Main.Services.TextDocument.TextDocumentReader
 open Main.ArcVault
 open Main.ArcVaultState
-open Main.ArcVaultSync
+open Main.Services.Sync
 open Main.Bindings.Crypto
 open Main.Bindings.Filesystem
 open Main.Bindings.Path
@@ -551,7 +551,7 @@ Vitest.describe (
                 let gate, release = TestHelpers.deferred ()
 
                 let hold =
-                    vault.TryWithExclusiveExternalOperationScope(
+                    vault.Sync.TryWithExclusiveExternalOperationScope(
                         false,
                         fun () -> promise {
                             do! gate
@@ -561,11 +561,11 @@ Vitest.describe (
 
                 do! Promise.sleep 20
 
-                match! vault.TryWithExclusiveExternalOperationScope(false, fun () -> promise { return Ok() }) with
+                match! vault.Sync.TryWithExclusiveExternalOperationScope(false, fun () -> promise { return Ok() }) with
                 | Ok() -> failwith "Expected the scope to be refused."
-                | Error error -> Vitest.expect(Main.ArcVaultSync.isVaultBusyError error).toBe true
+                | Error error -> Vitest.expect(Main.Services.Sync.SyncHelpers.isVaultBusyError error).toBe true
 
-                Vitest.expect(Main.ArcVaultSync.isVaultBusyError (exn "x")).toBe false
+                Vitest.expect(Main.Services.Sync.SyncHelpers.isVaultBusyError (exn "x")).toBe false
                 release ()
                 let! _ = hold
                 ()
@@ -584,7 +584,7 @@ Vitest.describe (
                         let gate, release = TestHelpers.deferred ()
 
                         let hold =
-                            vault.TryWithExclusiveExternalOperationScope(
+                            vault.Sync.TryWithExclusiveExternalOperationScope(
                                 false,
                                 fun () -> promise {
                                     do! gate

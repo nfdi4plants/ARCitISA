@@ -302,7 +302,7 @@ let private withMutatingSessionUsingRefreshPredicate
         | Error error -> return Error error
         | Ok(vault, _) ->
             return!
-                vault.WithExternalOperationScope(
+                vault.Sync.WithExternalOperationScope(
                     announce = true,
                     operation =
                         fun () -> promise {
@@ -653,7 +653,7 @@ let api (event: IpcMainInvokeEvent) : IVersionControlApi = {
                 }
 
                 return!
-                    vault.WithExternalOperationScope(
+                    vault.Sync.WithExternalOperationScope(
                         announce = true,
                         operation =
                             fun () -> promise {

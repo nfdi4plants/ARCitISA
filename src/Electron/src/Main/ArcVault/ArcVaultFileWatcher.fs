@@ -8,7 +8,7 @@ open Main.ArcVaultState
 
 /// The vault operations that the service cannot name, because they come later in the compile order.
 let internal watcherOperations (vault: ArcVault) : FileWatcherContracts.FileWatcherOperations = {
-    RequestSync = fun announce -> vault.RequestSync announce
+    RequestSync = fun announce -> vault.Sync.RequestSync announce
     ReconcileDirectoriesIfCurrent =
         fun rootToken directoryPaths ->
             vault.FileTree.EnqueueFileTreeDirectoriesReconcileIfCurrent(rootToken, directoryPaths)
