@@ -121,10 +121,8 @@ type ArcVault(window: BrowserWindow) as self =
                         not self.isBusyWriting
                         && not self.isRenamingArcRoot
                         && not self.isCloseRequestPending
-                        && not self.isCloseApproved
                         && not self.isWaitingForImportCleanup
                         && not self.isWaitingForOperationsOnClose
-                        && not (window.isDestroyed ())
                 PublishStateChanged =
                     fun state ->
                         if not (window.isDestroyed ()) then

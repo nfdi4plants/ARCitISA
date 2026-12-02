@@ -15,6 +15,7 @@ open Main.Bindings.Filesystem
 open Main.Bindings.Path
 open Main.ArcMerge
 open Main.ArcVaultHelper
+open Main.Helper.ArcErrors
 open Main.Services.FileWatcher
 open Main.Services.FileImport.FileImportCoordinator
 open Arcitisa.Components.Shared
@@ -56,7 +57,8 @@ type ArcVault with
         | None -> promise { return () }
 
     /// Like EnqueueFileTreeDirectoriesReconcile, but the job runs only while the root token is still the given one.
-    /// The check and the path read happen inside the writer job, so a root change that queued after this call drops it.
+    /// The check and the path read happen inside the writer job, so the job does nothing when the root token changed
+    /// between this call and its turn in the writer.
     member internal this.EnqueueFileTreeDirectoriesReconcileIfCurrent
         (rootToken: int, directoryPaths: string[])
         : Fable.Core.JS.Promise<unit> =

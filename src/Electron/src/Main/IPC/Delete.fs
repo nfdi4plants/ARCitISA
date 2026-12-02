@@ -7,7 +7,7 @@ open Main
 open Main.ArcVaultState
 open Main.ArcVaultSync
 open Main.ARCtrlExtensions
-open Main.ArcVaultHelper
+open Main.Helper.ArcErrors
 open Main.ArcMerge
 open Main.Bindings.Filesystem
 open Main.Bindings.Path

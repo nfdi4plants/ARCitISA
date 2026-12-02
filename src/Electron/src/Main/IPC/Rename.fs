@@ -9,7 +9,7 @@ open Main.ArcVaultState
 open Main.ArcVaultSync
 open Main.ARCtrlExtensions
 open Main.ArcMerge
-open Main.ArcVaultHelper
+open Main.Helper.ArcErrors
 open Main.IPC.Delete
 open Main.Services.FileSystem.FileSystemIO
 open Main.Helper.ArcPathContainment

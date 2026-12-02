@@ -8,6 +8,7 @@ open Main.ARCtrlExtensions
 open Main.ArcMerge
 open Main.ArcDiskState
 open Main.ArcVaultHelper
+open Main.Helper.ArcErrors
 open Arcitisa.Components.Shared
 open Arcitisa.Electron.Shared.IPCTypes
 open Arcitisa.Electron.Shared.FileIOHelper

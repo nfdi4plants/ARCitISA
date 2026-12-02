@@ -5,7 +5,8 @@ open Fable.Core
 open Arcitisa.Electron.Shared.IPCTypes
 open Main.Services.FileWatcher.FileWatcherTypes
 
-/// The vault state the service reads. Every getter returns the current value, so the service never holds a stale one.
+/// What the service reads from the vault and sends through it, such as the state notification and the log.
+/// Each getter runs at call time, so the service never holds a stale value.
 type FileWatcherContext = {
     GetPath: unit -> string option
     GetCaseInsensitive: unit -> bool
@@ -14,7 +15,7 @@ type FileWatcherContext = {
     IsInitializingArc: unit -> bool
     IsWindowDestroyed: unit -> bool
     IsCloseApproved: unit -> bool
-    /// The lifecycle checks of the focus restart that the service does not make itself.
+    /// The lifecycle checks of the focus restart that the context has no getter for.
     LifecycleAllowsFocusRestart: unit -> bool
     PublishStateChanged: FileWatcherStateDto -> unit
     /// Creates the sender of the loading notification when a watcher starts. Returns its callback.

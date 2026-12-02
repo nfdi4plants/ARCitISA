@@ -4,7 +4,7 @@ open System.Collections.Generic
 open Fable.Core
 open Main.Bindings
 open Main.Bindings.Filesystem
-open Main.ArcVaultHelper
+open Main.Helper.ArcErrors
 open Main.Services.FileWatcher.FileWatcherConfig
 open Main.Services.FileWatcher.FileWatcherContracts
 open Arcitisa.Components.Shared
@@ -26,22 +26,22 @@ type FileWatcherService(context: FileWatcherContext) =
                 context.PublishStateChanged(fileWatcherStateToDto value)
 
     /// Identifies the current watcher instance. Listeners capture it and drop events once it has changed.
-    member val internal FileWatcherToken: int = 0 with get, set
+    member val private FileWatcherToken: int = 0 with get, set
     /// Events that arrive while the ARC is initializing. They run after the initial tree snapshot is installed.
     member val internal BufferedFileWatcherEvents: ResizeArray<unit -> unit> = ResizeArray() with get
     /// True from the end of initialization until the buffered events are flushed. Events keep buffering meanwhile.
-    member val internal IsFlushingBufferedFileWatcherEvents: bool = false with get, set
+    member val private IsFlushingBufferedFileWatcherEvents: bool = false with get, set
     /// Settles the start that still waits for the watcher to become ready. StopFileWatcher calls it.
-    member val internal PendingFileWatcherStart: (FileWatcherStartOutcome -> unit) option = None with get, set
+    member val private PendingFileWatcherStart: (FileWatcherStartOutcome -> unit) option = None with get, set
     /// Permission errors already logged, as code and path. A repeated error stays quiet.
     member val internal ReportedFileWatcherPermissionErrors: HashSet<string> = HashSet() with get
     member val internal FileWatcherReadinessTimeoutMs: int = 10000 with get, set
     member val internal FileWatcherRestartBackoffMs: int[] = [| 1000; 5000; 30000 |] with get, set
     /// A restarted watcher that stays error-free this long starts its backoff over.
-    member val internal FileWatcherStableAfterMs: int = 60000 with get, set
+    member val private FileWatcherStableAfterMs: int = 60000 with get, set
     member val internal FileWatcherRestartAttempt: int = 0 with get, set
     member val internal FileWatcherRestartTimeout: int option = None with get, set
-    member val internal FileWatcherStableTimeout: int option = None with get, set
+    member val private FileWatcherStableTimeout: int option = None with get, set
 
     /// Creates the file watcher. Tests replace it to observe or fake the watcher.
     member val internal FileWatcherFactory: (string -> bool option -> Chokidar.IWatcher) =
@@ -285,16 +285,11 @@ type FileWatcherService(context: FileWatcherContext) =
             }
 
     /// Logs a per-path permission error once. The watcher keeps running because the other paths still work.
-    member internal this.ReportFileWatcherPermissionError(code: string, error: exn) =
+    member private this.ReportFileWatcherPermissionError(code: string, error: exn) =
         let key = code + "|" + (tryGetNodeErrorPath error |> Option.defaultValue "")
 
         if this.ReportedFileWatcherPermissionErrors.Add key then
             context.Log $"Structural file watcher cannot read a path ({code}): {error.Message}"
-
-    /// Starts the watcher without waiting for it. The outcome is recorded in fileWatcherState.
-    member this.StartFileWatcher(operations: FileWatcherOperations, ?usePolling: bool) =
-        this.StartFileWatcherAsync(operations, ?usePolling = usePolling)
-        |> Promise.iter ignore
 
     member internal this.CancelFileWatcherRestart() =
         this.FileWatcherRestartTimeout |> Option.iter Fable.Core.JS.clearTimeout
@@ -302,7 +297,7 @@ type FileWatcherService(context: FileWatcherContext) =
         this.FileWatcherStableTimeout |> Option.iter Fable.Core.JS.clearTimeout
         this.FileWatcherStableTimeout <- None
 
-    member internal this.ArmFileWatcherStableReset(token: int) =
+    member private this.ArmFileWatcherStableReset(token: int) =
         this.FileWatcherStableTimeout |> Option.iter Fable.Core.JS.clearTimeout
 
         this.FileWatcherStableTimeout <-
@@ -319,7 +314,7 @@ type FileWatcherService(context: FileWatcherContext) =
 
     /// Retires the failing watcher and restarts it after the next backoff step. A watcher error that follows an
     /// earlier ready signal arrives here.
-    member internal this.OnFileWatcherError(operations: FileWatcherOperations, token: int, error: exn) =
+    member private this.OnFileWatcherError(operations: FileWatcherOperations, token: int, error: exn) =
         if this.FileWatcherToken = token then
             context.Log $"Structural file watcher error: {error.Message}"
             this.FileWatcherToken <- token + 1
@@ -415,7 +410,7 @@ type FileWatcherService(context: FileWatcherContext) =
 
     /// Catches up on changes that the watcher missed while it was down. The files are compared with the known
     /// versions and the loaded directories of the file tree are revalidated.
-    member internal this.EnqueueWatcherResync(operations: FileWatcherOperations) : Fable.Core.JS.Promise<unit> = promise {
+    member private this.EnqueueWatcherResync(operations: FileWatcherOperations) : Fable.Core.JS.Promise<unit> = promise {
         match context.GetPath() with
         | Some _ ->
             do! operations.RequestSync true
@@ -430,6 +425,8 @@ type FileWatcherService(context: FileWatcherContext) =
         && this.FileWatcherRestartTimeout.IsNone
         && not (context.IsInitializingArc())
         && context.LifecycleAllowsFocusRestart()
+        && not (context.IsCloseApproved())
+        && not (context.IsWindowDestroyed())
 
     member this.RestartFileWatcherOnFocus(operations: FileWatcherOperations) = promise {
         if this.CanRestartFileWatcherOnFocus then
