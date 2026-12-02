@@ -24,7 +24,8 @@ let pathExistsAsync (absolutePath: string) : JS.Promise<bool> = promise {
 let mkdirAsync (directoryPath: string) : JS.Promise<unit> =
     ARCtrl.FileSystemHelper.createDirectoryAsync directoryPath
 
-/// Default delays of renameWithRetriesAsync and removePathWithRetriesAsync, see retryWhileTransientAsync.
+/// Delays of removePathWithRetriesAsync and of every rename except the ARC root rename on Windows. See
+/// retryWhileTransientAsync.
 let defaultRetryDelaysMs = [| 0; 75; 200; 500 |]
 
 // Windows file APIs can briefly report lock/contention errors while external processes still hold handles.
