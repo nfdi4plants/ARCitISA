@@ -381,3 +381,6 @@ let withAsyncCleanup cleanup operation = promise {
     | Error operationError, _ -> return raise operationError
     | Ok _, Error cleanupError -> return raise cleanupError
 }
+
+[<Emit("Object.assign(new Error($0), { code: $1 })")>]
+let nodeError (message: string) (code: string) : exn = jsNative

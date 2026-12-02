@@ -41,6 +41,7 @@
     <Compile Include="EnsureNotesFolder.test.fs" />
     <Compile Include="IpcArchitectureReview.test.fs" />
     <Compile Include="ArcFileSystemHelper.test.fs" />
+    <Compile Include="FileSystemIO.test.fs" />
     <Compile Include="FilesystemBindings.test.fs" />
     <Compile Include="MarkdownResolverService.test.fs" />
     <Compile Include="TextDocumentIO.test.fs" />
