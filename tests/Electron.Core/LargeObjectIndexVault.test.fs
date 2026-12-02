@@ -7,7 +7,6 @@ open Fable.Electron.Main
 open Main.ArcVault
 open Main.ArcVaultState
 open Main.Services.LargeObjects.LargeObjectsHelpers
-open Main.ArcVaultFileWatcher
 open Main.Services.Sync
 open Fable.Electron
 open Main.Bindings.Filesystem
@@ -167,7 +166,7 @@ Vitest.describe (
                     let! vault, _ = startVault root fake
 
                     do!
-                        vault.ApplyWatcherFileTreeEvents [
+                        vault.FileWatcher.ApplyWatcherFileTreeEvents [
                             watcherEvent root "investigation.xlsx"
                             watcherEvent root "assays/A1/isa.assay.xlsx"
                         ]
@@ -177,7 +176,7 @@ Vitest.describe (
                     Vitest.expect(fake.Count).toBe 1
 
                     do!
-                        vault.ApplyWatcherFileTreeEvents [
+                        vault.FileWatcher.ApplyWatcherFileTreeEvents [
                             watcherEvent root "investigation.xlsx"
                             watcherEvent root ".gitattributes"
                         ]

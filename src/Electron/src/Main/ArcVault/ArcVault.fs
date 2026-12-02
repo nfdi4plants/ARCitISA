@@ -258,21 +258,21 @@ module ArcVaultExtensions =
             | None -> ()
 
             // The watcher is ready before any snapshot is read. A readiness timeout or start error only degrades it.
-            match! this.StartFileWatcherAsync() with
+            match! this.FileWatcher.StartFileWatcherAsync() with
             | FileWatcherStartOutcome.Ready -> ()
             | FileWatcherStartOutcome.TimedOut ->
                 arcitisalogfn
                     this.window.id
                     "The file watcher was not ready in time. The ARC opens without live file watching."
 
-                this.ScheduleFileWatcherRestart None
+                this.FileWatcher.ScheduleFileWatcherRestart None
             | FileWatcherStartOutcome.Failed watcherError ->
                 arcitisalogfn
                     this.window.id
                     "The file watcher could not start. The ARC opens without live file watching: %s"
                     watcherError.Message
 
-                this.ScheduleFileWatcherRestart(Some watcherError)
+                this.FileWatcher.ScheduleFileWatcherRestart(Some watcherError)
             | FileWatcherStartOutcome.Stopped -> ()
 
             try
@@ -457,7 +457,7 @@ module ArcVaultExtensions =
                         renameError.Message
 
                     if hadWatcher || hadPendingRestart then
-                        this.RunFileWatcherRestart()
+                        this.FileWatcher.RunFileWatcherRestart()
 
                     // The renderer keeps the badges of the previous index while the replacement lists again.
                     match previousReady with
@@ -481,7 +481,7 @@ module ArcVaultExtensions =
                                 loadError.Message
 
                     if hadWatcher || hadPendingRestart then
-                        this.RunFileWatcherRestart()
+                        this.FileWatcher.RunFileWatcherRestart()
 
                     do! this.FileTree.EnqueueFileTreeScan()
 
@@ -646,7 +646,7 @@ type ArcVaults() =
         // Focus brings back a missing watcher and checks for Git changes made outside the app. Each vault guard checks that nothing else is in flight.
         window.onFocus (fun () ->
             if vault.FileWatcher.CanRestartFileWatcherOnFocus then
-                vault.RestartFileWatcherOnFocus()
+                vault.FileWatcher.RestartFileWatcherOnFocus()
                 |> Promise.catch (fun restartError ->
                     arcitisalogfn id "Unable to restart the file watcher after window focus: %s" restartError.Message
                 )
