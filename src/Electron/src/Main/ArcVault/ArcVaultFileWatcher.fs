@@ -4,7 +4,6 @@ module Main.ArcVaultFileWatcher
 
 open Main.Services.FileWatcher
 open Arcitisa.Electron.Shared.IPCTypes
-open Arcitisa.Electron.Shared.IPCTypes.MainToRendererIpc
 open Main.ArcVaultState
 
 /// The vault operations that the service cannot name, because they come later in the compile order.
@@ -31,37 +30,11 @@ type ArcVault with
     member internal this.StartFileWatcherAsync(?usePolling: bool) : Fable.Core.JS.Promise<FileWatcherStartOutcome> =
         this.FileWatcher.StartFileWatcherAsync(watcherOperations this, ?usePolling = usePolling)
 
-    member internal this.ReportFileWatcherPermissionError(code: string, error: exn) =
-        this.FileWatcher.ReportFileWatcherPermissionError(code, error)
-
-    member this.StartFileWatcher(?usePolling: bool) =
-        this.FileWatcher.StartFileWatcher(watcherOperations this, ?usePolling = usePolling)
-
-    member internal this.CancelFileWatcherRestart() =
-        this.FileWatcher.CancelFileWatcherRestart()
-
-    member internal this.ArmFileWatcherStableReset(token: int) =
-        this.FileWatcher.ArmFileWatcherStableReset token
-
-    member internal this.OnFileWatcherError(token: int, error: exn) =
-        this.FileWatcher.OnFileWatcherError(watcherOperations this, token, error)
-
     member internal this.ScheduleFileWatcherRestart(error: exn option) =
         this.FileWatcher.ScheduleFileWatcherRestart(watcherOperations this, error)
 
     member internal this.RunFileWatcherRestart() : unit =
         this.FileWatcher.RunFileWatcherRestart(watcherOperations this)
 
-    member internal this.EnqueueWatcherResync() : Fable.Core.JS.Promise<unit> =
-        this.FileWatcher.EnqueueWatcherResync(watcherOperations this)
-
-    member this.CanRestartFileWatcherOnFocus =
-        this.FileWatcher.CanRestartFileWatcherOnFocus
-
     member this.RestartFileWatcherOnFocus() =
         this.FileWatcher.RestartFileWatcherOnFocus(watcherOperations this)
-
-    member this.ClearPendingFileWatcherState() =
-        this.FileWatcher.ClearPendingFileWatcherState()
-
-    member this.StopFileWatcher() = this.FileWatcher.StopFileWatcher()
