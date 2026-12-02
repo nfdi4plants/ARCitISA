@@ -213,7 +213,7 @@ module ArcVaultExtensions =
 
         member internal this.RestoreEmptyVaultAfterFailedInitialization() = promise {
             this.DisposeLargeObjectIndex()
-            do! this.StopFileWatcher()
+            do! this.FileWatcher.StopFileWatcher()
 
             let hadUnsavedArcChanges = this.hasUnsavedArcChanges
 
@@ -279,7 +279,7 @@ module ArcVaultExtensions =
                 do! this.LoadArc()
             with loadError ->
                 // The caller reports the failure. The watcher must not outlive an ARC that never loaded.
-                do! this.StopFileWatcher()
+                do! this.FileWatcher.StopFileWatcher()
                 return raise loadError
         }
 
@@ -397,15 +397,15 @@ module ArcVaultExtensions =
             | None -> return Error(arcNotOpenError ())
             | Some _ when this.isBusyWriting -> return Error(busyWritingError ())
             | Some currentPath ->
-                let hadWatcher = this.watcher.IsSome
+                let hadWatcher = this.FileWatcher.watcher.IsSome
                 // A watcher that went down and waits for its backoff restart must come back on the renamed folder.
-                let hadPendingRestart = this.FileWatcherRestartTimeout.IsSome
+                let hadPendingRestart = this.FileWatcher.FileWatcherRestartTimeout.IsSome
 
                 if hadWatcher then
-                    do! this.StopFileWatcher()
+                    do! this.FileWatcher.StopFileWatcher()
                 else
-                    this.CancelFileWatcherRestart()
-                    this.ClearPendingFileWatcherState()
+                    this.FileWatcher.CancelFileWatcherRestart()
+                    this.FileWatcher.ClearPendingFileWatcherState()
 
                 // A running git ls-files can have the ARC folder as its working directory, which blocks the rename on
                 // Windows. The index is canceled and the rename waits (up to 3 s) until that call has returned.
@@ -595,7 +595,7 @@ type ArcVaults() =
         | false, _ -> arcitisafailfn id "Failed to remove vault."
         | true, vault ->
             vault.DisposeLargeObjectIndex()
-            vault.StopFileWatcher() |> Promise.start
+            vault.FileWatcher.StopFileWatcher() |> Promise.start
             this.Vaults.Remove(id) |> ignore
 
             match Main.VersionControl.WorkspaceSessionHost.tryCurrent (), vault.path with
@@ -659,7 +659,7 @@ type ArcVaults() =
     member this.OnCloseWindow(window: BrowserWindow, vault: ArcVault, id: int) =
         // Focus brings back a missing watcher and checks for Git changes made outside the app. Each vault guard checks that nothing else is in flight.
         window.onFocus (fun () ->
-            if vault.CanRestartFileWatcherOnFocus then
+            if vault.FileWatcher.CanRestartFileWatcherOnFocus then
                 vault.RestartFileWatcherOnFocus()
                 |> Promise.catch (fun restartError ->
                     arcitisalogfn id "Unable to restart the file watcher after window focus: %s" restartError.Message
@@ -869,7 +869,7 @@ type ArcVaults() =
 
     member private this.CleanupFailedRegistration(window: BrowserWindow, vault: ArcVault, id: int) = promise {
         vault.DisposeLargeObjectIndex()
-        do! vault.StopFileWatcher()
+        do! vault.FileWatcher.StopFileWatcher()
         this.Vaults.Remove(id) |> ignore
 
         if not (window.isDestroyed ()) then

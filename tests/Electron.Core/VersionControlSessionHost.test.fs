@@ -802,7 +802,7 @@ let private withCreateArcSetup
             // Creating the ARC starts a file watcher. Leaving it running while the folder is deleted makes
             // chokidar reject with EPERM on Windows after the test has finished.
             for vault in Seq.toArray ARC_VAULTS.Vaults.Values do
-                do! vault.StopFileWatcher()
+                do! vault.FileWatcher.StopFileWatcher()
 
             ARC_VAULTS.Vaults.Clear()
 

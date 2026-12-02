@@ -289,7 +289,7 @@ type ArcVault with
                     entries = entries
                     loadedDirectories = loaded
                     caseInsensitive = this.isCaseInsensitive
-                    fileWatcher = fileWatcherStateToDto this.fileWatcherState
+                    fileWatcher = fileWatcherStateToDto this.FileWatcher.fileWatcherState
                 |}
             | Error _ ->
                 // A reset dropped the job. The renderer pulls again when pathChange announces the new tree.
@@ -298,7 +298,7 @@ type ArcVault with
                     entries = [||]
                     loadedDirectories = [||]
                     caseInsensitive = this.isCaseInsensitive
-                    fileWatcher = fileWatcherStateToDto this.fileWatcherState
+                    fileWatcher = fileWatcherStateToDto this.FileWatcher.fileWatcherState
                 |}
         | _ ->
             return {|
@@ -306,6 +306,6 @@ type ArcVault with
                 entries = [||]
                 loadedDirectories = [||]
                 caseInsensitive = this.isCaseInsensitive
-                fileWatcher = fileWatcherStateToDto this.fileWatcherState
+                fileWatcher = fileWatcherStateToDto this.FileWatcher.fileWatcherState
             |}
     }

@@ -15,7 +15,6 @@ open Main.Bindings.Path
 open Main.ArcMerge
 open Main.ArcVaultHelper
 open Main.Services.FileWatcher
-open Main.Services.FileWatcher.FileWatcherConfig
 open Main.Services.FileWatcher.FileWatcherContracts
 open Main.ArcDiskState
 open Main.Services.FileImport.FileImportCoordinator
@@ -39,11 +38,6 @@ let (|ArcLoadCancelledException|_|) (error: exn) =
     | _ -> None
 
 exception ArcCreatedButClosedException of targetWindowId: int
-
-/// The watcher types live in Main.Services.FileWatcher. These aliases keep the names that callers open from this module.
-type FileWatcherState = Main.Services.FileWatcher.FileWatcherTypes.FileWatcherState
-
-type FileWatcherStartOutcome = Main.Services.FileWatcher.FileWatcherTypes.FileWatcherStartOutcome
 
 /// The size of a file, or None when it is gone or not a file.
 let private statFileSize (path: string) : Fable.Core.JS.Promise<float option> = promise {
@@ -174,65 +168,6 @@ type ArcVault(window: BrowserWindow) as self =
     member val hasUnsavedArcChanges: bool = false with get, private set
     member this.FileTreeWriter = fileTreeWriter
     member this.FileWatcher: FileWatcherService = fileWatcher
-
-    member this.watcher
-        with get () = fileWatcher.watcher
-        and set (value: Chokidar.IWatcher option) = fileWatcher.watcher <- value
-
-    member this.fileWatcherState
-        with get () = fileWatcher.fileWatcherState
-        and set (value: FileWatcherState) = fileWatcher.fileWatcherState <- value
-
-    member internal this.FileWatcherToken
-        with get () = fileWatcher.FileWatcherToken
-        and set (value: int) = fileWatcher.FileWatcherToken <- value
-
-    member internal this.BufferedFileWatcherEvents = fileWatcher.BufferedFileWatcherEvents
-
-    member internal this.IsFlushingBufferedFileWatcherEvents
-        with get () = fileWatcher.IsFlushingBufferedFileWatcherEvents
-        and set (value: bool) = fileWatcher.IsFlushingBufferedFileWatcherEvents <- value
-
-    member internal this.PendingFileWatcherStart
-        with get () = fileWatcher.PendingFileWatcherStart
-        and set (value: (FileWatcherStartOutcome -> unit) option) = fileWatcher.PendingFileWatcherStart <- value
-
-    member internal this.ReportedFileWatcherPermissionErrors =
-        fileWatcher.ReportedFileWatcherPermissionErrors
-
-    member internal this.FileWatcherReadinessTimeoutMs
-        with get () = fileWatcher.FileWatcherReadinessTimeoutMs
-        and set (value: int) = fileWatcher.FileWatcherReadinessTimeoutMs <- value
-
-    member internal this.FileWatcherRestartBackoffMs
-        with get () = fileWatcher.FileWatcherRestartBackoffMs
-        and set (value: int[]) = fileWatcher.FileWatcherRestartBackoffMs <- value
-
-    member internal this.FileWatcherStableAfterMs
-        with get () = fileWatcher.FileWatcherStableAfterMs
-        and set (value: int) = fileWatcher.FileWatcherStableAfterMs <- value
-
-    member internal this.FileWatcherRestartAttempt
-        with get () = fileWatcher.FileWatcherRestartAttempt
-        and set (value: int) = fileWatcher.FileWatcherRestartAttempt <- value
-
-    member internal this.FileWatcherRestartTimeout
-        with get () = fileWatcher.FileWatcherRestartTimeout
-        and set (value: int option) = fileWatcher.FileWatcherRestartTimeout <- value
-
-    member internal this.FileWatcherStableTimeout
-        with get () = fileWatcher.FileWatcherStableTimeout
-        and set (value: int option) = fileWatcher.FileWatcherStableTimeout <- value
-
-    member internal this.FileWatcherFactory
-        with get () = fileWatcher.FileWatcherFactory
-        and set (value: string -> bool option -> Chokidar.IWatcher) = fileWatcher.FileWatcherFactory <- value
-
-    member this.fileWatcherReloadArcTimeout
-        with get () = fileWatcher.fileWatcherReloadArcTimeout
-        and set (value: int option) = fileWatcher.fileWatcherReloadArcTimeout <- value
-
-    member this.fileWatcherPendingEvents = fileWatcher.fileWatcherPendingEvents
 
     /// True while RenameOpenArcRoot runs. The focus handler leaves the watcher alone then.
     member val isRenamingArcRoot: bool = false with get, set
