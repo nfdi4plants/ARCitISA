@@ -14,6 +14,8 @@ open Main.Bindings.Filesystem
 open Main.Bindings.Path
 open Main.ArcMerge
 open Main.ArcVaultHelper
+open Main.Services.FileWatcher
+open Main.Services.FileWatcher.FileWatcherConfig
 open Main.ArcDiskState
 open Main.FileImportCoordinator
 open Main.Services.MarkdownResolverService

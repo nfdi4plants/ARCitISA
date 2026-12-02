@@ -96,7 +96,11 @@ Vitest.describe (
                 for relativePath, expectedIgnored in cases do
                     let name = PathHelpers.getNameFromPath relativePath
                     Vitest.expect(ignored name relativePath false).toBe expectedIgnored
-                    Vitest.expect(Main.ArcVaultHelper.isFileWatcherPathIgnored relativePath).toBe expectedIgnored
+
+                    Vitest
+                        .expect(Main.Services.FileWatcher.FileWatcherConfig.isFileWatcherPathIgnored relativePath)
+                        .toBe
+                        expectedIgnored
         )
 
         Vitest.test (

@@ -1,5 +1,5 @@
 [<AutoOpen>]
-module Main.ArcVaultTypes
+module Main.Services.FileWatcher.FileWatcherTypes
 
 type ArcVaultFileSystemEvent = {
     EventName: string

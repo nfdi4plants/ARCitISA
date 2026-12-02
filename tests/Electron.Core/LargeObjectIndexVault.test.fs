@@ -127,11 +127,15 @@ let private writeGitDir (gitDir: string) =
     TestHelpers.writeText (join [| gitDir; "HEAD" |]) "ref: refs/heads/main\n"
     TestHelpers.writeText (join [| gitDir; "index" |]) "index"
 
-let private watcherEvent (root: string) (relativePath: string) : Main.ArcVaultTypes.ArcVaultFileSystemEvent = {
-    EventName = "change"
-    RelativePath = relativePath
-    AbsolutePath = join [| root; relativePath |]
-}
+let private watcherEvent
+    (root: string)
+    (relativePath: string)
+    : Main.Services.FileWatcher.FileWatcherTypes.ArcVaultFileSystemEvent =
+    {
+        EventName = "change"
+        RelativePath = relativePath
+        AbsolutePath = join [| root; relativePath |]
+    }
 
 Vitest.describe (
     "ArcVault large object index",

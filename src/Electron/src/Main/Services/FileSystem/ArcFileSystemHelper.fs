@@ -342,7 +342,7 @@ let private createExternalFileImportPlan isCancellationRequested targetDirectory
 
     return {
         TargetDirectory = targetDirectory
-        // The watcher ignores every path with a staging-folder name (ArcVaultHelper.isFileWatcherPathIgnored).
+        // The watcher ignores every path with a staging-folder name (FileWatcherConfig.isFileWatcherPathIgnored).
         TemporaryDirectory = join [| targetDirectory; createTemporaryImportDirectoryName () |]
         Entries = entries.ToArray()
     }

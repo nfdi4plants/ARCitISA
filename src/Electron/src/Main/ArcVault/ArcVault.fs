@@ -14,6 +14,8 @@ open Main.Bindings.Filesystem
 open Main.Bindings.Path
 open Main.ArcMerge
 open Main.ArcVaultHelper
+open Main.Services.FileSystem.ArcRootRename
+open Main.Services.Window.WindowFactory
 open Main.FileImportCoordinator
 open Arcitisa.Components.Shared
 open Arcitisa.Electron.Shared.IPCTypes

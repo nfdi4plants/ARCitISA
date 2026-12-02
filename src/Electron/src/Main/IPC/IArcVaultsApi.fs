@@ -19,6 +19,7 @@ open Main.ArcVaultState
 open Main.Bindings
 open Main.ARCtrlExtensions
 open Main.ArcVaultHelper
+open Main.Services.TextDocument
 open Main.FileImportAuthorization
 open Main.IPC.Delete
 open Main.IPC.Rename
@@ -1310,14 +1311,14 @@ let api (event: IpcMainInvokeEvent) : IPCTypes.IArcVaultsApi = {
                                     | FileContentType.GIF -> return None
                                     | FileContentType.Html
                                     | FileContentType.SVG ->
-                                        let! dto, info = ArcVaultHelper.readTextDocumentAsync path relativePath
+                                        let! dto, info = TextDocumentReader.readTextDocumentAsync path relativePath
 
                                         return
                                             match dto.noPreview with
                                             | Some noPreview when noPreview.reason = NoPreviewReason.TooLarge -> None
                                             | _ -> Some(dto, info)
                                     | _ ->
-                                        let! read = ArcVaultHelper.readTextDocumentAsync path relativePath
+                                        let! read = TextDocumentReader.readTextDocumentAsync path relativePath
                                         return Some read
                                 }
 

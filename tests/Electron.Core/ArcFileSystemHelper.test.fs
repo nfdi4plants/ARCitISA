@@ -247,7 +247,10 @@ Vitest.describe (
                 Vitest.expect(System.Text.RegularExpressions.Regex.IsMatch(directoryName, exactPattern)).toBe (true)
 
                 Vitest
-                    .expect(Main.ArcVaultHelper.isFileWatcherPathIgnored $"C:/arc/{directoryName}/file.txt")
+                    .expect(
+                        Main.Services.FileWatcher.FileWatcherConfig.isFileWatcherPathIgnored
+                            $"C:/arc/{directoryName}/file.txt"
+                    )
                     .toBe (true)
         )
 
@@ -257,9 +260,13 @@ Vitest.describe (
                 let guidSuffix = String.replicate 32 "a"
                 let backupPath = $"C:/arc/data.bin.vcs-lfs-backup-{guidSuffix}"
 
-                Vitest.expect(Main.ArcVaultHelper.isFileWatcherPathIgnored backupPath).toBe (true)
+                Vitest
+                    .expect(Main.Services.FileWatcher.FileWatcherConfig.isFileWatcherPathIgnored backupPath)
+                    .toBe (true)
 
-                Vitest.expect(Main.ArcVaultHelper.isFileWatcherPathIgnored "C:/arc/data.bin").toBe (false)
+                Vitest
+                    .expect(Main.Services.FileWatcher.FileWatcherConfig.isFileWatcherPathIgnored "C:/arc/data.bin")
+                    .toBe (false)
         )
 
         Vitest.test (
@@ -273,7 +280,9 @@ Vitest.describe (
                         "C:/arc/.~$Book1.xlsx"
                         "C:/arc/.~lock.Book1.xlsx#"
                     ] do
-                    Vitest.expect(Main.ArcVaultHelper.isFileWatcherPathIgnored lockFilePath).toBe (true)
+                    Vitest
+                        .expect(Main.Services.FileWatcher.FileWatcherConfig.isFileWatcherPathIgnored lockFilePath)
+                        .toBe (true)
 
                 for regularPath in
                     [
@@ -282,7 +291,9 @@ Vitest.describe (
                         "C:/arc/~$drafts"
                         "C:/arc/~$drafts/notes.md"
                     ] do
-                    Vitest.expect(Main.ArcVaultHelper.isFileWatcherPathIgnored regularPath).toBe (false)
+                    Vitest
+                        .expect(Main.Services.FileWatcher.FileWatcherConfig.isFileWatcherPathIgnored regularPath)
+                        .toBe (false)
         )
 
         Vitest.test (
