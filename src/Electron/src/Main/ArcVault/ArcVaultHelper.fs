@@ -9,9 +9,6 @@ open Fable.Electron
 open Main
 open Main.ARCtrlExtensions
 
-let arcNotOpenError () =
-    exn "No ARC is open. Open an ARC and try again."
-
 /// This function mutably sets the datamap on the correct parent based on the datamap parent info included in the file content DTO.
 /// It also ensures that the static hash is preserved to avoid unnecessary changes to the ARC when saving a datamap.
 let private setDataMapByParentInfo (arc: ARC) (dmpi: DatamapParentInfo) (dm: Datamap) : Result<unit, exn> =

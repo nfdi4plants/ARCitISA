@@ -19,6 +19,7 @@ open Main.ArcVaultState
 open Main.Bindings
 open Main.ARCtrlExtensions
 open Main.ArcVaultHelper
+open Main.Helper.ArcErrors
 open Main.Services.TextDocument
 open Main.Services.FileImport.FileImportAuthorization
 open Main.Services.FileImport
