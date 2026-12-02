@@ -2529,7 +2529,7 @@ Vitest.describe (
                 withFixture (fun fixture -> promise {
                     let vault = registerVault 48 fixture.RepoRoot
                     let api = Main.IPC.IVersionControlApi.api (ipcEvent 48)
-                    Vitest.expect(vault.isBusyWriting).toBe false
+                    Vitest.expect(vault.Sync.IsBusyWriting).toBe false
 
                     let running =
                         api.restorePaths {
@@ -2538,10 +2538,10 @@ Vitest.describe (
                             ExpectedWorkspaceVersion = "stale"
                         }
 
-                    Vitest.expect(vault.isBusyWriting).toBe true
+                    Vitest.expect(vault.Sync.IsBusyWriting).toBe true
                     let! result = running
                     expectDtoFailure "stale restore" result |> ignore
-                    Vitest.expect(vault.isBusyWriting).toBe false
+                    Vitest.expect(vault.Sync.IsBusyWriting).toBe false
                 })
         )
 
@@ -2875,13 +2875,13 @@ Vitest.describe (
                                 ExpectedWorkspaceVersion = "v1"
                             }
 
-                        Vitest.expect(vault.isBusyWriting).toBe true
+                        Vitest.expect(vault.Sync.IsBusyWriting).toBe true
                         releaseFirst ()
                         let! _ = first
-                        Vitest.expect(vault.isBusyWriting).toBe true
+                        Vitest.expect(vault.Sync.IsBusyWriting).toBe true
                         releaseSecond ()
                         let! _ = second
-                        Vitest.expect(vault.isBusyWriting).toBe false
+                        Vitest.expect(vault.Sync.IsBusyWriting).toBe false
                     finally
                         restoreGates.Clear()
                         WorkspaceSessionHost.initialize fixture.Host

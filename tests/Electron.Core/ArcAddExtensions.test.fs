@@ -315,7 +315,7 @@ Vitest.describe (
 
                         Vitest.expect(vault.hasUnsavedArcChanges).toBe (false)
                         Vitest.expect(vault.arc.Value.hasInMemoryChanges ()).toBe (false)
-                        Vitest.expect(vault.isBusyWriting).toBe (false)
+                        Vitest.expect(vault.Sync.IsBusyWriting).toBe (false)
                     })
         )
 
@@ -339,7 +339,7 @@ Vitest.describe (
                         | Ok() -> failwith "Expected duplicate entity add to fail."
                         | Error error ->
                             Vitest.expect(error.Message).toContain ("already contains assay")
-                            Vitest.expect(vault.isBusyWriting).toBe (false)
+                            Vitest.expect(vault.Sync.IsBusyWriting).toBe (false)
                     })
         )
 
@@ -377,7 +377,7 @@ Vitest.describe (
 
                         let! reloadedArc = loadArcAsync arcPath
                         Vitest.expect(reloadedArc.GetAssay("DataMapAssay").Datamap.IsSome).toBe (true)
-                        Vitest.expect(vault.isBusyWriting).toBe (false)
+                        Vitest.expect(vault.Sync.IsBusyWriting).toBe (false)
                     })
         )
 
@@ -610,7 +610,7 @@ Vitest.describe (
                         Vitest.expect(inMemoryArc.GetAssay("ExistingAssay").Title).toEqual (Some "Unsaved local title")
                         Vitest.expect(inMemoryArc.GetAssay("NewAssay").StaticHash).not.toBe (0)
                         Vitest.expect(vault.hasUnsavedArcChanges).toBe (true)
-                        Vitest.expect(vault.isBusyWriting).toBe (false)
+                        Vitest.expect(vault.Sync.IsBusyWriting).toBe (false)
                     })
         )
 )

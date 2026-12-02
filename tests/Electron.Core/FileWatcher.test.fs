@@ -210,9 +210,9 @@ Vitest.describe (
 
                         let mergeCount = ref 0
 
-                        let realLoad = vault.SnapshotLoad
+                        let realLoad = vault.Sync.SnapshotLoad
 
-                        vault.SnapshotLoad <-
+                        vault.Sync.SnapshotLoad <-
                             fun path ->
                                 mergeCount.Value <- mergeCount.Value + 1
                                 realLoad path

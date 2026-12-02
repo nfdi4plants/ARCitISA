@@ -20,7 +20,8 @@ open Main.Services.LargeObjects
 open Main.Services.LargeObjects.LargeObjectsContracts
 open Main.Services.FileTree
 open Main.Services.FileTree.FileTreeContracts
-open Main.ArcDiskState
+open Main.Services.Sync
+open Main.Services.Sync.SyncContracts
 open Main.Services.FileImport.FileImportCoordinator
 open Main.Services.MarkdownResolverService
 open Arcitisa.Components.Shared
@@ -42,25 +43,11 @@ let (|ArcLoadCancelledException|_|) (error: exn) =
 
 exception ArcCreatedButClosedException of targetWindowId: int
 
-/// Who owns the files of the vault. Own writes and syncs exclude everything else. External operations can overlap each other.
-type ArcSyncMode =
-    | Idle
-    /// A scan is looking for changes. Edits are accepted and no notice shows.
-    | Checking
-    | Syncing
-    | OwnWrite
-    | ExternalOperation of depth: int
-    /// The ARC folder moves. Callers that ask meanwhile wait or are refused.
-    | RootRename
-
 /// <summary>
 /// Represents a vault window in the application, optionally associated with a file path.
 /// </summary>
 /// <param name="path">Can be None if not opened ARC.</param>
 type ArcVault(window: BrowserWindow) as self =
-
-    let mutable syncMode = ArcSyncMode.Idle
-    let ownerWaiters = ResizeArray<unit -> unit>()
 
     let mutable arcPath: string option = None
 
@@ -68,6 +55,30 @@ type ArcVault(window: BrowserWindow) as self =
         match Main.VersionControl.ProviderComposition.currentPathCaseSensitivity () with
         | VersionControlService.Abstractions.CaseInsensitive -> true
         | VersionControlService.Abstractions.CaseSensitive -> false
+
+    /// The service reads the vault through these closures. They run after construction, so `self` is set by then.
+    let sync =
+        SyncService {
+            GetPath = fun () -> arcPath
+            GetCaseInsensitive = fun () -> self.isCaseInsensitive
+            GetRootToken = fun () -> self.RootToken
+            GetArc = fun () -> self.arc
+            SetArc = fun arc -> self.SetArc arc
+            RefreshHasUnsavedArcChangesFlag = fun () -> self.RefreshHasUnsavedArcChangesFlag()
+            IsInitializingArc = fun () -> self.isInitializingArc
+            IsWindowDestroyed = fun () -> window.isDestroyed ()
+            LifecycleAllowsFocusSync =
+                fun () ->
+                    not self.isRenamingArcRoot
+                    && not self.isCloseRequestPending
+                    && not self.isCloseApproved
+            SendSyncStarted = fun () -> WindowSend.send<IArcSyncRendererApi> window (fun api -> api.arcSyncStarted ())
+            SendSyncFinished =
+                fun dto -> WindowSend.send<IArcSyncRendererApi> window (fun api -> api.arcSyncFinished dto)
+            SendSyncFailed =
+                fun message -> WindowSend.send<IArcSyncRendererApi> window (fun api -> api.arcSyncFailed message)
+            Log = fun message -> arcitisalogfn window.id "%s" message
+        }
 
     /// The service reads the vault through these closures. They run after construction, so `self` is set by then.
     let fileWatcher =
@@ -82,7 +93,7 @@ type ArcVault(window: BrowserWindow) as self =
                 IsCloseApproved = fun () -> self.isCloseApproved
                 LifecycleAllowsFocusRestart =
                     fun () ->
-                        not self.isBusyWriting
+                        not self.Sync.IsBusyWriting
                         && not self.isRenamingArcRoot
                         && not self.isCloseRequestPending
                         && not self.isWaitingForImportCleanup
@@ -169,6 +180,7 @@ type ArcVault(window: BrowserWindow) as self =
     //I am not sure if performance of calculating changes or precision should be more important. Lets see in the future. Maybe you can add this comment as /// comment on this member?
     /// Dirty marker for unsaved in-memory ARC mutations.
     member val hasUnsavedArcChanges: bool = false with get, private set
+    member this.Sync: SyncService = sync
     member this.FileTree: FileTreeService = fileTree
     member this.FileWatcher: FileWatcherService = fileWatcher
     member this.LargeObjects: LargeObjectsService = largeObjects
@@ -183,67 +195,20 @@ type ArcVault(window: BrowserWindow) as self =
     member val isWaitingForOperationsOnClose = false with get, set
     member val isOperationCloseApproved = false with get, set
 
-    member internal this.SyncMode
-        with get () = syncMode
-        and set value = syncMode <- value
-
-    /// Runs the retry when the current owner releases the vault. The retry runs in the tick of the release, so no other caller can get in between.
-    member internal this.WaitForOwnerRelease(retry: unit -> unit) = ownerWaiters.Add retry
-
-    /// Ends the current ownership and lets the waiting callers try again in order.
-    member internal this.ReleaseOwnership() =
-        syncMode <- ArcSyncMode.Idle
-        let waiting = ownerWaiters.ToArray()
-        ownerWaiters.Clear()
-
-        for retry in waiting do
-            retry ()
-
-    /// False while the vault is idle or a check runs. A check only reads.
-    member this.isBusyWriting =
-        match syncMode with
-        | ArcSyncMode.OwnWrite
-        | ArcSyncMode.RootRename
-        | ArcSyncMode.ExternalOperation _
-        | ArcSyncMode.Syncing -> true
-        | ArcSyncMode.Idle
-        | ArcSyncMode.Checking -> false
-
     /// True when the renderer may ask for a revalidation. During a write, a root rename, an initialization or a
     /// pending close the tree is about to change anyway, so the request is skipped.
     /// The large object focus check and content check use it too, so a change here changes them.
     member this.CanRevalidateFileTree =
         this.path.IsSome
         && not this.isInitializingArc
-        && not this.isBusyWriting
+        && not this.Sync.IsBusyWriting
         && not this.isRenamingArcRoot
         && not this.isCloseRequestPending
         && not this.isCloseApproved
         && not (this.window.isDestroyed ())
 
-    /// The file versions memory was last in sync with. None until a load or a first scan set it, which only a vault opened without Startup sees.
-    member val internal KnownDisk: ArcDiskSnapshot option = None with get, set
-    /// Grows each time a sync changes memory.
-    member val internal ArcRevision = 0 with get, set
-    /// The revision at which a sync last changed each file. A DataMap counts as its parent workbook through resolveArcPreviewPath, because one page edits both.
-    member val internal FileRevisions: Map<PathKey, int> = Map.empty with get, set
-    /// True while an entity delete or an import holds the vault. Other external operations, rename and DataMap delete wait for it to end. Save and add are refused.
-    member val internal ExclusiveExternalOperation = false with get, set
-    /// A sync was asked for while it could not run.
-    member val internal SyncRequested = false with get, set
-    member val internal SyncRequestAnnounces = false with get, set
-    /// A sync failed and no sync has finished since.
-    member val internal LastSyncFailed = false with get, set
     /// Moves when the pending watcher state is cleared, which a root rename and a close do. A running check or sync compares it after each await and discards its result if it moved.
     member val internal RootToken = 0 with get, set
-
-    /// Scans the structural files. Tests replace it to gate or fail a scan.
-    member val internal DiskScan: bool -> string -> Fable.Core.JS.Promise<ArcDiskSnapshot> =
-        ArcDiskState.scan with get, set
-
-    /// Loads the ARC for a sync. Tests replace it to gate a load or count loads.
-    member val internal SnapshotLoad: string -> Fable.Core.JS.Promise<Result<ARC, string[]>> =
-        (fun arcPath -> ARC.LoadAsyncArcitisa arcPath) with get, set
 
     /// The text editor of the window has unsaved edits, as the renderer last reported. A reload resets it.
     member val hasUnsavedTextChanges: bool = false with get, set

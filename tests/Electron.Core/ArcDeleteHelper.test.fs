@@ -7,7 +7,7 @@ open ARCtrl.Contract
 open Main.ARCtrlExtensions
 open Main.ArcVault
 open Main.ArcVaultState
-open Main.ArcVaultSync
+open Main.Services.Sync
 open Main.ArcVaultFileWatcher
 open Main.Bindings.Filesystem
 open Main.Bindings.Path
@@ -691,7 +691,7 @@ Vitest.describe (
 
                         let later = nowMs () / 1000.0 + 10.0
                         do! utimesAsync (join [| arcPath; "studies/StudyS/isa.study.xlsx" |], later, later)
-                        do! vault.RequestSync true
+                        do! vault.Sync.RequestSync true
 
                         Vitest.expect(vault.arc.Value.GetStudy("StudyS").Title).toEqual (Some "Unsaved title")
                         Vitest.expect(vault.hasUnsavedArcChanges).toBe true
@@ -762,7 +762,7 @@ Vitest.describe (
                 withRecordingVault
                     seedStudyWithAssay
                     (fun vault _ arcPath -> promise {
-                        let oldRevision = vault.ArcRevision
+                        let oldRevision = vault.Sync.ArcRevision
 
                         let oldDto =
                             match FileContentDTO.fromArcByPath "studies/StudyS/isa.study.xlsx" vault.arc.Value with
@@ -782,7 +782,7 @@ Vitest.describe (
                             | Error error -> failwith error.Message
 
                         Vitest.expect(outcome).toBe SetArcFileOutcome.Refused
-                        do! vault.RequestSync true
+                        do! vault.Sync.RequestSync true
                         Vitest.expect(vault.arc.Value.GetStudy("StudyS").RegisteredAssayIdentifiers.Count).toBe 0
                     })
         )
@@ -794,7 +794,7 @@ Vitest.describe (
                     seedStudyWithAssay
                     (fun vault sent arcPath -> promise {
                         // The delete reads the disk itself, so only the sync load fails.
-                        vault.SnapshotLoad <- fun _ -> promise { return Error [| "The load failed." |] }
+                        vault.Sync.SnapshotLoad <- fun _ -> promise { return Error [| "The load failed." |] }
 
                         do! deleteOrFail vault arcPath "assays/AssayA"
 
@@ -1013,7 +1013,7 @@ Vitest.describe (
                 withRecordingVault
                     seedRegisteredStudy
                     (fun vault _ _ -> promise {
-                        let revision = vault.ArcRevision
+                        let revision = vault.Sync.ArcRevision
                         let oldDto = dtoOf "isa.investigation.xlsx" vault
 
                         do! renameStudyOrFail vault
@@ -1031,7 +1031,7 @@ Vitest.describe (
                 withRecordingVault
                     seedRegisteredStudy
                     (fun vault _ _ -> promise {
-                        let revision = vault.ArcRevision
+                        let revision = vault.Sync.ArcRevision
                         let oldDto = dtoOf "studies/StudyS/isa.study.xlsx" vault
 
                         do! renameStudyOrFail vault
@@ -1069,7 +1069,7 @@ Vitest.describe (
                                     do!
                                         TestHelpers.waitForCondition
                                             "the vault is idle"
-                                            (fun () -> vault.SyncMode = ArcSyncMode.Idle)
+                                            (fun () -> vault.Sync.SyncMode = ArcSyncMode.Idle)
 
                                     let! diskArc = loadArcAsync arcPath
                                     let diskStudies = diskArc.RegisteredStudyIdentifiers |> Seq.toArray

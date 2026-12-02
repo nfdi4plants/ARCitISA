@@ -5,7 +5,7 @@ open Main.Bindings.Filesystem
 open Main.ArcVault
 open Main.ArcVaultState
 open Main.ArcVaultFileWatcher
-open Main.ArcVaultSync
+open Main.Services.Sync
 open Main.Services.FileWatcher
 open Main.Helper.ArcPathContainment
 open Main.IPC.Rename
@@ -85,7 +85,7 @@ Vitest.describe (
                         diskArcForAdd.AddAssay(ArcAssay("DiskAssay", title = "Added on disk"))
                         do! diskArcForAdd.UpdateAsync arcPath
 
-                        do! vault.RequestSync true
+                        do! vault.Sync.RequestSync true
 
                         let afterAdd = vault.arc.Value
                         Vitest.expect(afterAdd.ContainsAssay("DiskAssay")).toBe (true)
@@ -96,7 +96,7 @@ Vitest.describe (
                         diskArcForChange.GetAssay("DiskAssay").Title <- Some "Changed on disk"
                         do! diskArcForChange.UpdateAsync arcPath
 
-                        do! vault.RequestSync true
+                        do! vault.Sync.RequestSync true
 
                         let afterChange = vault.arc.Value
                         Vitest.expect(afterChange.GetAssay("DiskAssay").Title).toEqual (Some "Changed on disk")
@@ -109,7 +109,7 @@ Vitest.describe (
                                 (join [| arcPath; "assays"; "ExistingAssay" |])
                                 (RmOptions(recursive = true, force = true))
 
-                        do! vault.RequestSync true
+                        do! vault.Sync.RequestSync true
 
                         let afterDelete = vault.arc.Value
                         Vitest.expect(afterDelete.ContainsAssay("ExistingAssay")).toBe (false)
@@ -141,13 +141,13 @@ Vitest.describe (
 
                         do! Promise.sleep 20
                         do! writeFileAsync investigationPath "not an XLSX workbook" TextEncoding.Utf8
-                        do! vault.RequestSync true
+                        do! vault.Sync.RequestSync true
 
                         Vitest.expect(vault.arc.Value.Title).toEqual (Some "Unsaved in-memory title")
 
                         do! Promise.sleep 20
                         do! TestHelpers.writeBufferAsync investigationPath fixedBytes
-                        do! vault.RequestSync true
+                        do! vault.Sync.RequestSync true
 
                         Vitest.expect(vault.arc.Value.Title).toEqual (Some "Fixed on disk")
                     })

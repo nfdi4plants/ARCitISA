@@ -18,6 +18,8 @@ open Main.Helper.ArcErrors
 open Main.Services.FileSystem.ArcRootRename
 open Main.Services.Window.WindowFactory
 open Main.Services.FileWatcher
+open Main.Services.Sync
+open Main.Services.Sync.SyncHelpers
 open Main.Services.FileImport.FileImportCoordinator
 open Arcitisa.Components.Shared
 open Arcitisa.Electron.Shared.IPCTypes
@@ -67,12 +69,12 @@ module ArcVaultExtensions =
                     PathKey.ofPath this.isCaseInsensitive (resolveArcPreviewPath normalizedRequest.path)
 
                 let isSyncing =
-                    match this.SyncMode with
+                    match this.Sync.SyncMode with
                     | ArcSyncMode.Syncing -> true
                     | _ -> false
 
                 let isStale =
-                    this.FileRevisions
+                    this.Sync.FileRevisions
                     |> Map.tryFind key
                     |> Option.exists (fun revision -> revision > request.baseRevision)
 
@@ -91,7 +93,7 @@ module ArcVaultExtensions =
         member this.WriteArc() : Fable.Core.JS.Promise<Result<string[], exn>> =
             match this.path, this.arc with
             | Some _, Some _ ->
-                this.RunOwnWrite(
+                this.Sync.RunOwnWrite(
                     exclusive = true,
                     syncFirst = true,
                     operation =
@@ -156,7 +158,7 @@ module ArcVaultExtensions =
                 | Some arcFile ->
                     // The tree reconciles after the scope ended, as SaveArc does.
                     let! added =
-                        this.WithOwnWriteScope(
+                        this.Sync.WithOwnWriteScope(
                             exclusive = true,
                             operation =
                                 fun () -> promise {
@@ -199,13 +201,13 @@ module ArcVaultExtensions =
         member this.LoadArc() = promise {
             if this.path.IsSome then
                 // The scan runs first, so a change during the load still shows as a difference.
-                let! knownDisk = this.DiskScan this.isCaseInsensitive this.path.Value
+                let! knownDisk = this.Sync.DiskScan this.isCaseInsensitive this.path.Value
 
                 match! ARC.LoadAsyncArcitisaZeroByteRepair this.path.Value with
                 | Error e -> arcitisafailfn this.window.id "Unable to load ARC: %s" (PathHelpers.formatContractErrors e)
                 | Ok _ when this.window.isDestroyed () -> return raise (ArcLoadCancelledException this.window.id)
                 | Ok arc ->
-                    this.KnownDisk <- Some knownDisk
+                    this.Sync.KnownDisk <- Some knownDisk
                     this.SetArc(arc)
                     this.RefreshHasUnsavedArcChangesFlag()
             else
@@ -221,10 +223,10 @@ module ArcVaultExtensions =
             this.isInitializingArc <- false
             this.MarkdownResolver.Renew()
             this.path <- None
-            this.KnownDisk <- None
-            this.LastSyncFailed <- false
-            this.ArcRevision <- 0
-            this.FileRevisions <- Map.empty
+            this.Sync.KnownDisk <- None
+            this.Sync.LastSyncFailed <- false
+            this.Sync.ArcRevision <- 0
+            this.Sync.FileRevisions <- Map.empty
             this.FileTree.Writer.Reset(this.isCaseInsensitive)
 
             try
@@ -356,7 +358,7 @@ module ArcVaultExtensions =
                     this.RefreshHasUnsavedArcChangesFlag()
 
                     do!
-                        this.WithExternalOperationScope(
+                        this.Sync.WithExternalOperationScope(
                             announce = false,
                             operation =
                                 fun () -> promise {
@@ -396,7 +398,7 @@ module ArcVaultExtensions =
 
             match this.path with
             | None -> return Error(arcNotOpenError ())
-            | Some _ when this.isBusyWriting -> return Error(busyWritingError ())
+            | Some _ when this.Sync.IsBusyWriting -> return Error(busyWritingError ())
             | Some currentPath ->
                 let hadWatcher = this.FileWatcher.watcher.IsSome
                 // A watcher that went down and waits for its backoff restart must come back on the renamed folder.
@@ -414,7 +416,7 @@ module ArcVaultExtensions =
 
                 // A write can start while the watcher stops.
                 let! renameResult =
-                    if this.isBusyWriting then
+                    if this.Sync.IsBusyWriting then
                         promise { return Error(busyWritingError ()) }
                     else
                         promise {
@@ -422,7 +424,7 @@ module ArcVaultExtensions =
                             do! this.FileTree.Writer.Enqueue(fun _ -> promise { return [||] })
 
                             // A write can start while the queue drains.
-                            if this.isBusyWriting then
+                            if this.Sync.IsBusyWriting then
                                 return Error(busyWritingError ())
                             else
                                 // The rename owns the vault alone while the folder moves. A non-exclusive caller waits and
@@ -430,7 +432,7 @@ module ArcVaultExtensions =
                                 let started = ref false
 
                                 let! scoped =
-                                    this.TryRunRootRename(fun () -> promise {
+                                    this.Sync.TryRunRootRename(fun () -> promise {
                                         started.Value <- true
                                         let! renamed = renameOpenArcRootDirectoryOnDisk currentPath newName
 
@@ -653,8 +655,8 @@ type ArcVaults() =
                 )
                 |> Promise.start
 
-            if vault.CanRequestSyncOnFocus then
-                vault.RequestSync true |> Promise.start
+            if vault.Sync.CanRequestSyncOnFocus then
+                vault.Sync.RequestSync true |> Promise.start
 
             if vault.LargeObjects.CanCheckGitStateOnFocus then
                 vault.LargeObjects.CheckGitStateOnFocus() |> Promise.start
