@@ -211,6 +211,7 @@ type ArcVault(window: BrowserWindow) as self =
 
     /// True when the renderer may ask for a revalidation. During a write, a root rename, an initialization or a
     /// pending close the tree is about to change anyway, so the request is skipped.
+    /// The large object focus check and content check use it too, so a change here changes them.
     member this.CanRevalidateFileTree =
         this.path.IsSome
         && not this.isInitializingArc
