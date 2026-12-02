@@ -2,14 +2,10 @@ module Main.Services.FileWatcher.WatcherHelpers
 
 open System
 open System.Collections.Generic
-open Fable.Electron
 open Main.Bindings
-open Main.Bindings.Filesystem
 open Main.Services.FileWatcher.FileWatcherTypes
-open Main.Bindings.Path
 open Arcitisa.Components.Shared
 open Arcitisa.Electron.Shared.FileIOHelper
-open Arcitisa.Electron.Shared.FileIOTypes
 
 let eventNameEquals (expected: Chokidar.Events) (actual: string) =
     String.Equals(actual, expected.ToString(), StringComparison.OrdinalIgnoreCase)

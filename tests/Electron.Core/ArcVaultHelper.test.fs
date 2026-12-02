@@ -31,7 +31,6 @@ open Arcitisa.Electron.Shared.IPCTypes.IPCTypesHelper
 open Vitest
 
 module FileImportCoordinator = Main.FileImportCoordinator
-module WatcherHelpers = Main.Services.FileWatcher.WatcherHelpers
 module Abort = Main.Bindings.Abort
 
 let private electronMock: obj = import "__electronMock" "electron"
