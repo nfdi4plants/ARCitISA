@@ -13,7 +13,7 @@ let internal watcherOperations (vault: ArcVault) : FileWatcherContracts.FileWatc
         fun rootToken directoryPaths -> vault.EnqueueFileTreeDirectoriesReconcileIfCurrent(rootToken, directoryPaths)
     PublishFileContentChanges = fun events -> vault.PublishFileContentChanges events
     RevalidateLoadedDirectories = fun () -> vault.EnqueueFileTreeRevalidateLoaded()
-    InvalidateLargeObjectIndex = fun () -> vault.InvalidateLargeObjectIndex()
+    InvalidateLargeObjectIndex = fun () -> vault.LargeObjects.InvalidateLargeObjectIndex()
 }
 
 type ArcVault with

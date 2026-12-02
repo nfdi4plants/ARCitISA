@@ -310,7 +310,7 @@ let private withMutatingSessionUsingRefreshPredicate
 
                             if shouldRefresh result then
                                 do! vault.EnqueueFileTreeRevalidateLoaded()
-                                vault.InvalidateLargeObjectIndex()
+                                vault.LargeObjects.InvalidateLargeObjectIndex()
 
                             return result
                         }
@@ -720,7 +720,7 @@ let api (event: IpcMainInvokeEvent) : IVersionControlApi = {
 
                                     if resultChangedState result then
                                         do! vault.EnqueueFileTreeRevalidateLoaded()
-                                        vault.InvalidateLargeObjectIndex()
+                                        vault.LargeObjects.InvalidateLargeObjectIndex()
 
                                     return result
                             }

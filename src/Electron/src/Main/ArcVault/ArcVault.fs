@@ -212,7 +212,7 @@ module ArcVaultExtensions =
         }
 
         member internal this.RestoreEmptyVaultAfterFailedInitialization() = promise {
-            this.DisposeLargeObjectIndex()
+            this.LargeObjects.DisposeLargeObjectIndex()
             do! this.FileWatcher.StopFileWatcher()
 
             let hadUnsavedArcChanges = this.hasUnsavedArcChanges
@@ -313,7 +313,7 @@ module ArcVaultExtensions =
 
                 this.FileWatcher.FlushBufferedEvents()
 
-                this.StartLargeObjectIndex()
+                this.LargeObjects.StartLargeObjectIndex()
 
                 // Every ARC open asks for the prewarm. It does nothing once the diff workers
                 // started, and a failed prewarm is tried again by the next open. Prewarming never
@@ -409,7 +409,7 @@ module ArcVaultExtensions =
 
                 // A running git ls-files can have the ARC folder as its working directory, which blocks the rename on
                 // Windows. The index is canceled and the rename waits (up to 3 s) until that call has returned.
-                let previousIndex = this.LargeObjectIndex
+                let previousIndex = this.LargeObjects.LargeObjectIndex
 
                 let previousReady =
                     previousIndex
@@ -419,7 +419,7 @@ module ArcVaultExtensions =
                         | _ -> None
                     )
 
-                this.DisposeLargeObjectIndex()
+                this.LargeObjects.DisposeLargeObjectIndex()
 
                 match previousIndex with
                 | Some index -> do! index.CancelAndWaitAsync 3000
@@ -475,8 +475,8 @@ module ArcVaultExtensions =
 
                     // The renderer keeps the badges of the previous index while the replacement lists again.
                     match previousReady with
-                    | Some ready -> this.StartLargeObjectIndex(ready)
-                    | None -> this.StartLargeObjectIndex()
+                    | Some ready -> this.LargeObjects.StartLargeObjectIndex(ready)
+                    | None -> this.LargeObjects.StartLargeObjectIndex()
 
                     return Error renameError
                 | Ok renamedPath ->
@@ -502,8 +502,8 @@ module ArcVaultExtensions =
                     // The index keys are ARC-relative, so the previous index still holds after the rename. It keeps the
                     // badges in place while the replacement lists again.
                     match previousReady with
-                    | Some ready -> this.StartLargeObjectIndex(ready)
-                    | None -> this.StartLargeObjectIndex()
+                    | Some ready -> this.LargeObjects.StartLargeObjectIndex(ready)
+                    | None -> this.LargeObjects.StartLargeObjectIndex()
 
                     try
                         WindowSend.send<IPathChangeRendererApi>
@@ -594,7 +594,7 @@ type ArcVaults() =
         match this.Vaults.TryGetValue(id) with
         | false, _ -> arcitisafailfn id "Failed to remove vault."
         | true, vault ->
-            vault.DisposeLargeObjectIndex()
+            vault.LargeObjects.DisposeLargeObjectIndex()
             vault.FileWatcher.StopFileWatcher() |> Promise.start
             this.Vaults.Remove(id) |> ignore
 
@@ -669,8 +669,8 @@ type ArcVaults() =
             if vault.CanRequestSyncOnFocus then
                 vault.RequestSync true |> Promise.start
 
-            if vault.CanCheckGitStateOnFocus then
-                vault.CheckGitStateOnFocus() |> Promise.start
+            if vault.LargeObjects.CanCheckGitStateOnFocus then
+                vault.LargeObjects.CheckGitStateOnFocus() |> Promise.start
         )
 
         window.onClose (fun closeEvent ->
@@ -868,7 +868,7 @@ type ArcVaults() =
         window.webContents.onDidNavigate (fun _ _ _ _ -> vault.hasUnsavedTextChanges <- false)
 
     member private this.CleanupFailedRegistration(window: BrowserWindow, vault: ArcVault, id: int) = promise {
-        vault.DisposeLargeObjectIndex()
+        vault.LargeObjects.DisposeLargeObjectIndex()
         do! vault.FileWatcher.StopFileWatcher()
         this.Vaults.Remove(id) |> ignore
 
