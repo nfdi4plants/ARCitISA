@@ -1,5 +1,5 @@
-/// General file system helpers with no ARC knowledge: path checks, folder creation, and renames and removals that
-/// retry while another process briefly holds the path.
+/// General file system helpers with no ARC knowledge. They check paths, create folders, map rename errors, and
+/// retry renames and removals while another process briefly holds the path.
 module Main.Services.FileSystem.FileSystemIO
 
 open Fable.Core
@@ -24,7 +24,7 @@ let pathExistsAsync (absolutePath: string) : JS.Promise<bool> = promise {
 let mkdirAsync (directoryPath: string) : JS.Promise<unit> =
     ARCtrl.FileSystemHelper.createDirectoryAsync directoryPath
 
-/// Waits before each attempt of a retried operation. The first entry is 0, so the first attempt runs at once.
+/// Default delays of renameWithRetriesAsync and removePathWithRetriesAsync, see retryWhileTransientAsync.
 let defaultRetryDelaysMs = [| 0; 75; 200; 500 |]
 
 // Windows file APIs can briefly report lock/contention errors while external processes still hold handles.
@@ -41,9 +41,10 @@ let private isTransientRemoveErrorCode =
     | Some "ENOTEMPTY" -> true
     | code -> isTransientRenameErrorCode code
 
-/// Runs the operation at most once per entry in delaysMs and waits that long before each attempt. It stops at the first
-/// success or at the first error whose code isTransientErrorCode does not accept.
-let private retryWhileTransientAsync
+/// Runs the operation up to delaysMs.Length times and stops at the first success or at the first error whose code
+/// isTransientErrorCode does not accept. Before attempt i > 0 it waits delaysMs.[i] ms. The first attempt runs at
+/// once, so delaysMs.[0] is never read.
+let retryWhileTransientAsync
     (delaysMs: int[])
     (isTransientErrorCode: string option -> bool)
     (operation: unit -> JS.Promise<unit>)
