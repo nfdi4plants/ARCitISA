@@ -11,7 +11,6 @@ open Main.ARCtrlExtensions
 open Main.ArcMerge
 open Main.ArcVault
 open Main.ArcVaultState
-open Main.ArcVaultFileTree
 open Main.ArcVaultFileWatcher
 open Main.ArcVaultSync
 open Main.Services.FileWatcher
@@ -747,7 +746,7 @@ Vitest.describe (
                         let vault = ArcVault(windowState.Window)
                         vault.path <- Some arcPath
                         vault.SetArc loadedArc
-                        do! vault.EnqueueFileTreeScan()
+                        do! vault.FileTree.EnqueueFileTreeScan()
 
                         let loadCalls = ref 0
                         let realLoad = vault.SnapshotLoad
@@ -793,7 +792,7 @@ Vitest.describe (
                         let vault = ArcVault(TestHelpers.testWindow ())
                         vault.path <- Some arcPath
                         vault.SetArc loadedArc
-                        do! vault.EnqueueFileTreeScan()
+                        do! vault.FileTree.EnqueueFileTreeScan()
 
                         do!
                             writeWatcherTextFileAsync
@@ -815,7 +814,7 @@ Vitest.describe (
 
                         Vitest
                             .expect(
-                                vault.FileTreeWriter.Tree.Entries
+                                vault.FileTree.Writer.Tree.Entries
                                 |> Seq.exists (fun entry -> PathHelpers.pathsEqual entry.path addedFolder)
                             )
                             .toBe (true)
@@ -956,7 +955,7 @@ Vitest.describe (
                         let vault = ArcVault(TestHelpers.testWindow ())
                         vault.path <- Some arcPath
                         vault.SetArc loadedArc
-                        do! vault.EnqueueFileTreeScan()
+                        do! vault.FileTree.EnqueueFileTreeScan()
 
                         vault.arc.Value.GetAssay("SavedAssay").Title <- Some "Edited title"
 
@@ -2107,7 +2106,7 @@ Vitest.describe (
                         let vault = ArcVault(TestHelpers.testWindow ())
                         vault.path <- Some arcPath
 
-                        do! vault.EnqueueFileTreeScan()
+                        do! vault.FileTree.EnqueueFileTreeScan()
 
                         let firstPath = join [| arcPath; "tree-first.txt" |]
                         let secondPath = join [| arcPath; "tree-second.txt" |]
@@ -2123,8 +2122,8 @@ Vitest.describe (
                         do! firstUpdate
                         do! secondUpdate
 
-                        Vitest.expect((vault.FileTreeWriter.Tree.TryFind(firstPath)).IsSome).toBe (true)
-                        Vitest.expect((vault.FileTreeWriter.Tree.TryFind(secondPath)).IsSome).toBe (true)
+                        Vitest.expect((vault.FileTree.Writer.Tree.TryFind(firstPath)).IsSome).toBe (true)
+                        Vitest.expect((vault.FileTree.Writer.Tree.TryFind(secondPath)).IsSome).toBe (true)
                     })
         )
 
@@ -2178,7 +2177,7 @@ Vitest.describe (
                 withSyncVault
                     (fun arc -> arc.AddAssay(ArcAssay("DiskAssay", title = "Old title")))
                     (fun vault arcPath -> promise {
-                        do! vault.EnqueueFileTreeScan()
+                        do! vault.FileTree.EnqueueFileTreeScan()
                         do! changeAssayOnDisk arcPath "DiskAssay" "Changed on disk"
 
                         let treeEntryPath = join [| arcPath; "watcher-deferred-tree.txt" |]
@@ -2204,7 +2203,7 @@ Vitest.describe (
                             let treeHasEntry () =
                                 let expectedKey = PathHelpers.normalizePath treeEntryPath
 
-                                vault.FileTreeWriter.Tree.Entries
+                                vault.FileTree.Writer.Tree.Entries
                                 |> Seq.exists (fun entry -> PathHelpers.normalizePath entry.path = expectedKey)
 
                             do! TestHelpers.waitForCondition "the tree shows the new file" treeHasEntry
@@ -2226,20 +2225,20 @@ Vitest.describe (
                         let vault = ArcVault(TestHelpers.testWindow ())
                         vault.path <- Some arcPath
 
-                        do! vault.EnqueueFileTreeScan()
+                        do! vault.FileTree.EnqueueFileTreeScan()
 
                         let filePath = join [| arcPath; "tree-kept.txt" |]
                         do! writeWatcherTextFileAsync filePath "kept"
 
                         do! vault.ApplyWatcherFileTreeEvents [ watcherEvent arcPath "add" "tree-kept.txt" ]
-                        Vitest.expect((vault.FileTreeWriter.Tree.TryFind(filePath)).IsSome).toBe (true)
+                        Vitest.expect((vault.FileTree.Writer.Tree.TryFind(filePath)).IsSome).toBe (true)
 
                         do! vault.ApplyWatcherFileTreeEvents [ watcherEvent arcPath "unlink" "tree-kept.txt" ]
-                        Vitest.expect((vault.FileTreeWriter.Tree.TryFind(filePath)).IsSome).toBe (true)
+                        Vitest.expect((vault.FileTree.Writer.Tree.TryFind(filePath)).IsSome).toBe (true)
 
                         do! rmAsync filePath (RmOptions(force = true))
                         do! vault.ApplyWatcherFileTreeEvents [ watcherEvent arcPath "unlink" "tree-kept.txt" ]
-                        Vitest.expect((vault.FileTreeWriter.Tree.TryFind(filePath)).IsSome).toBe (false)
+                        Vitest.expect((vault.FileTree.Writer.Tree.TryFind(filePath)).IsSome).toBe (false)
                     })
         )
 
@@ -2252,7 +2251,7 @@ Vitest.describe (
                         let windowState = createTestWindow (testWindowOptions 90)
                         let vault = ArcVault(windowState.Window)
                         vault.path <- Some arcPath
-                        do! vault.EnqueueFileTreeScan()
+                        do! vault.FileTree.EnqueueFileTreeScan()
 
                         do!
                             vault.ApplyWatcherFileTreeEvents [
@@ -2282,14 +2281,14 @@ Vitest.describe (
                         let windowState = createTestWindow (testWindowOptions 91)
                         let vault = ArcVault(windowState.Window)
                         vault.path <- Some arcPath
-                        do! vault.EnqueueFileTreeScan()
+                        do! vault.FileTree.EnqueueFileTreeScan()
 
                         do! mkdirWatcherDirectoryAsync (join [| arcPath; "assays"; "A9"; "dataset" |])
                         do! writeWatcherTextFileAsync (join [| arcPath; "assays"; "A9"; "isa.assay.xlsx" |]) "x"
 
                         // The entity folder is listed before its zone.
                         do!
-                            vault.EnqueueFileTreeDirectoriesReconcile [|
+                            vault.FileTree.EnqueueFileTreeDirectoriesReconcile [|
                                 join [| arcPath; "assays"; "A9" |]
                                 join [| arcPath; "assays" |]
                             |]
@@ -2366,7 +2365,7 @@ Vitest.describe (
                         let vault = ArcVault(TestHelpers.testWindow ())
                         vault.path <- Some arcPath
 
-                        do! vault.EnqueueFileTreeScan()
+                        do! vault.FileTree.EnqueueFileTreeScan()
 
                         let filePath = join [| arcPath; "tree-reset.txt" |]
                         do! writeWatcherTextFileAsync filePath "reset"
@@ -2377,7 +2376,7 @@ Vitest.describe (
                             JS.Constructors.Promise.Create(fun resolve _ -> releaseTail <- fun () -> resolve ())
 
                         // The update waits behind the tail while the pending state is reset.
-                        vault.FileTreeWriter.Enqueue(fun _ -> promise {
+                        vault.FileTree.Writer.Enqueue(fun _ -> promise {
                             do! tailGate
                             return [||]
                         })
@@ -2390,7 +2389,7 @@ Vitest.describe (
                         releaseTail ()
                         do! update
 
-                        Vitest.expect((vault.FileTreeWriter.Tree.TryFind(filePath)).IsSome).toBe (false)
+                        Vitest.expect((vault.FileTree.Writer.Tree.TryFind(filePath)).IsSome).toBe (false)
                     })
         )
 )
@@ -2582,7 +2581,7 @@ Vitest.describe (
 
                 callingVault.path <- Some existingArcPath
                 callingVault.SetArc(existingArc)
-                callingVault.FileTreeWriter.Tree.SetRoot seededEntry
+                callingVault.FileTree.Writer.Tree.SetRoot seededEntry
 
                 let targetWindow = (createTestWindow (testWindowOptions targetWindowId)).Window
 
@@ -2610,8 +2609,8 @@ Vitest.describe (
                     Vitest.expect(callingVault.arc.IsSome).toBe (true)
                     Vitest.expect(callingVault.arc.Value).toBe (existingArc)
                     Vitest.expect(callingVault.FileWatcher.watcher).toEqual (None)
-                    Vitest.expect(callingVault.FileTreeWriter.Tree.Count).toBe (1)
-                    Vitest.expect((callingVault.FileTreeWriter.Tree.TryFind(seededEntry.path)).IsSome).toBe (true)
+                    Vitest.expect(callingVault.FileTree.Writer.Tree.Count).toBe (1)
+                    Vitest.expect((callingVault.FileTree.Writer.Tree.TryFind(seededEntry.path)).IsSome).toBe (true)
 
                     vaults.Vaults.Remove(callingWindowId) |> ignore
                     do! TestHelpers.removeDirectoryAsync invalidTargetPath
@@ -2897,7 +2896,7 @@ Vitest.describe (
 
                             Vitest.expect(vault.path).toEqual (None)
                             Vitest.expect(vault.arc).toEqual (None)
-                            Vitest.expect(vault.FileTreeWriter.Tree.Count).toBe (0)
+                            Vitest.expect(vault.FileTree.Writer.Tree.Count).toBe (0)
                             Vitest.expect(vault.FileWatcher.watcher).toEqual (None)
                             Vitest.expect(windowState.SentMessages |> Seq.exists isPathChangeMessage).toBe (false)
                             Vitest.expect(windowState.SentMessages |> Seq.exists isFileTreeMessage).toBe (false)
@@ -2944,7 +2943,7 @@ Vitest.describe (
 
                     Vitest.expect(vault.path).toEqual (None)
                     Vitest.expect(vault.arc).toEqual (None)
-                    Vitest.expect(vault.FileTreeWriter.Tree.Count).toBe (0)
+                    Vitest.expect(vault.FileTree.Writer.Tree.Count).toBe (0)
                     Vitest.expect(vault.FileWatcher.watcher).toEqual (None)
                     Vitest.expect(windowState.SentMessages |> Seq.exists isPathChangeMessage).toBe (false)
                     Vitest.expect(windowState.SentMessages |> Seq.exists isFileTreeMessage).toBe (false)
@@ -3091,7 +3090,7 @@ Vitest.describe (
                                                     |> Option.exists (fun vault ->
                                                         vault.arc.IsSome
                                                         && vault.path.IsSome
-                                                        && vault.FileTreeWriter.Tree.Count > 0
+                                                        && vault.FileTree.Writer.Tree.Count > 0
                                                         && vault.FileWatcher.watcher.IsSome
                                                         && not vault.isInitializingArc
                                                     )
@@ -3557,7 +3556,7 @@ Vitest.describe (
                                 pathWasAssigned <- vault.path = Some expectedPath
                                 arcWasLoaded <- vault.arc.IsSome
                                 watcherWasStarted <- vault.FileWatcher.watcher.IsSome
-                                fileTreeWasEmpty <- vault.FileTreeWriter.Tree.Count = 0
+                                fileTreeWasEmpty <- vault.FileTree.Writer.Tree.Count = 0
 
                                 pathWasAssigned
                                 && arcWasLoaded
@@ -3619,7 +3618,7 @@ Vitest.describe (
                             Vitest.expect(startupWasCompleteWhenClosed).toBe (true)
                             Vitest.expect(targetWindowState.IsDestroyed()).toBe (true)
                             Vitest.expect(targetVault.IsSome).toBe (true)
-                            Vitest.expect(targetVault.Value.FileTreeWriter.Tree.Count).toBe (0)
+                            Vitest.expect(targetVault.Value.FileTree.Writer.Tree.Count).toBe (0)
                             Vitest.expect(ARC_VAULTS.Vaults.ContainsKey(targetWindowId)).toBe (false)
                             Vitest.expect(targetWindowState.SendsAfterDestroy()).toBe (0)
                             Vitest.expect(targetWindowState.TitleWritesAfterDestroy()).toBe (0)
@@ -3757,7 +3756,7 @@ Vitest.describe (
                                 pathWasAssigned <- vault.path = Some expectedPath
                                 arcWasLoaded <- vault.arc.IsSome
                                 watcherWasStarted <- vault.FileWatcher.watcher.IsSome
-                                fileTreeWasEmpty <- vault.FileTreeWriter.Tree.Count = 0
+                                fileTreeWasEmpty <- vault.FileTree.Writer.Tree.Count = 0
 
                                 pathWasAssigned
                                 && arcWasLoaded
@@ -3815,7 +3814,7 @@ Vitest.describe (
                             Vitest.expect(startupWasCompleteWhenClosed).toBe (true)
                             Vitest.expect(windowState.IsDestroyed()).toBe (true)
                             Vitest.expect(currentVault.IsSome).toBe (true)
-                            Vitest.expect(currentVault.Value.FileTreeWriter.Tree.Count).toBe (0)
+                            Vitest.expect(currentVault.Value.FileTree.Writer.Tree.Count).toBe (0)
                             Vitest.expect(ARC_VAULTS.Vaults.ContainsKey(windowId)).toBe (false)
                             Vitest.expect(windowState.SendsAfterDestroy()).toBe (0)
                             Vitest.expect(windowState.TitleWritesAfterDestroy()).toBe (0)
@@ -4518,7 +4517,7 @@ Vitest.describe (
                         pathWasAssigned <- vault.path = Some expectedPath
                         arcWasLoaded <- vault.arc.IsSome
                         watcherWasStarted <- vault.FileWatcher.watcher.IsSome
-                        fileTreeWasEmpty <- vault.FileTreeWriter.Tree.Count = 0
+                        fileTreeWasEmpty <- vault.FileTree.Writer.Tree.Count = 0
 
                         pathWasAssigned
                         && arcWasLoaded
@@ -4597,7 +4596,7 @@ Vitest.describe (
                     Vitest.expect(startupWasCompleteWhenClosed).toBe (true)
                     Vitest.expect(targetWindowState.IsDestroyed()).toBe (true)
                     Vitest.expect(targetVault.IsSome).toBe (true)
-                    Vitest.expect(targetVault.Value.FileTreeWriter.Tree.Count).toBe (0)
+                    Vitest.expect(targetVault.Value.FileTree.Writer.Tree.Count).toBe (0)
                     Vitest.expect(ARC_VAULTS.Vaults.ContainsKey(targetWindowId)).toBe (false)
                     Vitest.expect(targetWindowState.SendsAfterDestroy()).toBe (0)
                     Vitest.expect(targetWindowState.TitleWritesAfterDestroy()).toBe (0)
@@ -5432,7 +5431,7 @@ Vitest.describe (
                 let seededEntry = FileEntry.create ("seeded.txt", "seeded.txt", false)
                 let mutable createdWindowCount = 0
 
-                vault.FileTreeWriter.Tree.SetRoot seededEntry
+                vault.FileTree.Writer.Tree.SetRoot seededEntry
                 vaults.Vaults.Add(windowId, vault)
                 do! writeTextFileAsync blockedParent "This file prevents creation of a nested ARC directory."
 
@@ -5454,7 +5453,7 @@ Vitest.describe (
                     Vitest.expect(vault.path).toEqual (None)
                     Vitest.expect(vault.arc).toEqual (None)
                     Vitest.expect(vault.FileWatcher.watcher).toEqual (None)
-                    Vitest.expect(vault.FileTreeWriter.Tree.Count).toBe (0)
+                    Vitest.expect(vault.FileTree.Writer.Tree.Count).toBe (0)
                     Vitest.expect(vault.hasUnsavedArcChanges).toBe (false)
 
                     Vitest
@@ -5515,7 +5514,7 @@ Vitest.describe (
                 let sentMessages = windowState.SentMessages
                 let vault = ArcVault(windowState.Window)
                 let seededEntry = FileEntry.create ("seeded.txt", "seeded.txt", false)
-                vault.FileTreeWriter.Tree.SetRoot seededEntry
+                vault.FileTree.Writer.Tree.SetRoot seededEntry
                 do! writeTextFileAsync blockedParent "This file prevents creation of a nested ARC directory."
 
                 try
@@ -5530,7 +5529,7 @@ Vitest.describe (
                     Vitest.expect(vault.path).toEqual (None)
                     Vitest.expect(vault.arc).toEqual (None)
                     Vitest.expect(vault.FileWatcher.watcher).toEqual (None)
-                    Vitest.expect(vault.FileTreeWriter.Tree.Count).toBe (0)
+                    Vitest.expect(vault.FileTree.Writer.Tree.Count).toBe (0)
                     Vitest.expect(vault.hasUnsavedArcChanges).toBe (false)
                     Vitest.expect(creationError.Value).not.toBe (rollbackError)
                     Vitest.expect(creationError.Value.Message).toContain ("Could not write ARC")
@@ -5568,7 +5567,7 @@ Vitest.describe (
                 let sentMessages = windowState.SentMessages
                 let vault = ArcVault(windowState.Window)
                 let seededEntry = FileEntry.create ("seeded.txt", "seeded.txt", false)
-                vault.FileTreeWriter.Tree.SetRoot seededEntry
+                vault.FileTree.Writer.Tree.SetRoot seededEntry
 
                 try
                     let mutable creationError: exn option = None
@@ -5582,7 +5581,7 @@ Vitest.describe (
                     Vitest.expect(vault.path).toEqual (None)
                     Vitest.expect(vault.arc).toEqual (None)
                     Vitest.expect(vault.FileWatcher.watcher).toEqual (None)
-                    Vitest.expect(vault.FileTreeWriter.Tree.Count).toBe (0)
+                    Vitest.expect(vault.FileTree.Writer.Tree.Count).toBe (0)
                     Vitest.expect(vault.hasUnsavedArcChanges).toBe (false)
 
                     Vitest
@@ -5622,10 +5621,10 @@ Vitest.describe (
                 try
                     let vault = ArcVault(TestHelpers.testWindow ())
                     let seededEntry = FileEntry.create ("seeded.txt", "seeded.txt", false)
-                    vault.FileTreeWriter.Tree.SetRoot seededEntry
+                    vault.FileTree.Writer.Tree.SetRoot seededEntry
                     let mutable failed = false
 
-                    Vitest.expect(vault.FileTreeWriter.Tree.Count).toBe (1)
+                    Vitest.expect(vault.FileTree.Writer.Tree.Count).toBe (1)
 
                     try
                         do! vault.OpenARC folderPath
@@ -5636,7 +5635,7 @@ Vitest.describe (
                     Vitest.expect(vault.path).toEqual (None)
                     Vitest.expect(vault.arc).toEqual (None)
                     Vitest.expect(vault.FileWatcher.watcher).toEqual (None)
-                    Vitest.expect(vault.FileTreeWriter.Tree.Count).toBe (0)
+                    Vitest.expect(vault.FileTree.Writer.Tree.Count).toBe (0)
                     do! TestHelpers.removeDirectoryAsync folderPath
                 with error ->
                     do! TestHelpers.removeDirectoryAsync folderPath
@@ -6041,9 +6040,9 @@ Vitest.describe (
                 withImportVault
                     None
                     (fun vault api windowState arcPath _ -> promise {
-                        do! vault.EnqueueFileTreeScan()
+                        do! vault.FileTree.EnqueueFileTreeScan()
 
-                        match! vault.LoadDirectory importTarget with
+                        match! vault.FileTree.LoadDirectory importTarget with
                         | Ok _ -> ()
                         | Error error -> failwith error.Message
 
@@ -6064,7 +6063,7 @@ Vitest.describe (
                         Vitest.expect(vault.activeFileImport.IsNone).toBe true
 
                         let importedFolder = join [| arcPath; importTarget; "Run1" |]
-                        Vitest.expect(vault.FileTreeWriter.Tree.TryFind(importedFolder).IsSome).toBe true
+                        Vitest.expect(vault.FileTree.Writer.Tree.TryFind(importedFolder).IsSome).toBe true
 
                         let stagingLeftovers =
                             readdirSync (join [| arcPath; importTarget |])
@@ -6129,9 +6128,9 @@ Vitest.describe (
                     (fun vault api _ arcPath sourcePath -> promise {
                         do! mkdirWatcherDirectoryAsync (join [| sourcePath; "empty" |])
                         do! writeWatcherTextFileAsync (join [| sourcePath; ".gitattributes" |]) "*.bin filter=lfs"
-                        do! vault.EnqueueFileTreeScan()
+                        do! vault.FileTree.EnqueueFileTreeScan()
 
-                        match! vault.LoadDirectory importTarget with
+                        match! vault.FileTree.LoadDirectory importTarget with
                         | Ok _ -> ()
                         | Error error -> failwith error.Message
 
@@ -6142,7 +6141,7 @@ Vitest.describe (
                         let importedRoot = $"{importTarget}/Run1"
 
                         for directory in [ importedRoot; $"{importedRoot}/empty" ] do
-                            match! vault.LoadDirectory directory with
+                            match! vault.FileTree.LoadDirectory directory with
                             | Ok _ -> ()
                             | Error error -> failwith error.Message
 
@@ -6153,7 +6152,7 @@ Vitest.describe (
                                 $"{importedRoot}/empty/.gitkeep"
                             ] do
                             let absolutePath = join [| arcPath; relativePath |]
-                            Vitest.expect(vault.FileTreeWriter.Tree.TryFind(absolutePath).IsSome).toBe true
+                            Vitest.expect(vault.FileTree.Writer.Tree.TryFind(absolutePath).IsSome).toBe true
 
                             match! api.deletePath relativePath with
                             | Ok() -> ()
@@ -6161,7 +6160,7 @@ Vitest.describe (
 
                             let! exists = TestHelpers.pathExistsAsync absolutePath
                             Vitest.expect(exists).toBe false
-                            Vitest.expect(vault.FileTreeWriter.Tree.TryFind(absolutePath).IsNone).toBe true
+                            Vitest.expect(vault.FileTree.Writer.Tree.TryFind(absolutePath).IsNone).toBe true
 
                         let! notes =
                             ARCtrl.FileSystemHelper.readFileTextAsync (join [| arcPath; importedRoot; "notes.txt" |])
@@ -6198,7 +6197,9 @@ Vitest.describe (
                         Vitest.expect(written).toBe false
 
                         Vitest
-                            .expect(vault.FileTreeWriter.Tree.TryFind(join [| arcPath; importTarget; "Run1" |]).IsSome)
+                            .expect(
+                                vault.FileTree.Writer.Tree.TryFind(join [| arcPath; importTarget; "Run1" |]).IsSome
+                            )
                             .toBe
                             false
 

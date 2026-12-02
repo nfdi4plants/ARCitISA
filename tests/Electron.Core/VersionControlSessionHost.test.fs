@@ -986,14 +986,14 @@ Vitest.describe (
                                 else
                                     api.dematerializeObjects dto
 
-                            vault.FileTreeWriter.Reset vault.isCaseInsensitive
+                            vault.FileTree.Writer.Reset vault.isCaseInsensitive
                             let! unchanged = call false
                             expectDtoValue "no-op without a refresh request" unchanged |> ignore
-                            Vitest.expect(vault.FileTreeWriter.Tree.Count).toBe 0
+                            Vitest.expect(vault.FileTree.Writer.Tree.Count).toBe 0
 
                             let! refreshed = call true
                             expectDtoValue "no-op with a refresh request" refreshed |> ignore
-                            Vitest.expect(vault.FileTreeWriter.Tree.Count).toBeGreaterThan 0
+                            Vitest.expect(vault.FileTree.Writer.Tree.Count).toBeGreaterThan 0
                     with error ->
                         do! cleanup ()
                         return raise error
@@ -1735,7 +1735,7 @@ Vitest.describe (
                     writeText (join [| fixture.RepoRoot; datasetPath |]) (String.replicate 100 "r")
 
                     // Payload folders load on demand, and the refresh after the save revalidates the loaded ones.
-                    let! datasetLoaded = vault.LoadDirectory "assays/a1/dataset"
+                    let! datasetLoaded = vault.FileTree.LoadDirectory "assays/a1/dataset"
                     Vitest.expect(datasetLoaded.IsOk).toBe true
 
                     let! status = api.getStatus (request "dataset-status")
@@ -1758,7 +1758,7 @@ Vitest.describe (
                     let datasetAbsolutePath = join [| fixture.RepoRoot; datasetPath |]
 
                     // The refreshed tree must still list the file.
-                    vault.FileTreeWriter.Tree.Entries
+                    vault.FileTree.Writer.Tree.Entries
                     |> Seq.tryFind (fun entry ->
                         Arcitisa.Components.Shared.PathHelpers.pathsEqual entry.path datasetAbsolutePath
                     )

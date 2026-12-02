@@ -5,7 +5,6 @@ open ARCtrl
 open Fable.Core
 open Main.ArcVault
 open Main.ArcVaultState
-open Main.ArcVaultFileTree
 open Main.ArcVaultFileWatcher
 open Main.Services.FileWatcher
 open Main.Services.FileWatcher.FileWatcherConfig
@@ -188,17 +187,17 @@ Vitest.describe (
                         let! loadedArc = TestHelpers.loadArcAsync arcPath
                         let vault = newVault arcPath
                         vault.SetArc loadedArc
-                        do! vault.EnqueueFileTreeScan()
+                        do! vault.FileTree.EnqueueFileTreeScan()
                         do! TestHelpers.seedKnownDisk vault
 
                         // The batch has to re-add the entry, so the single reconcile job shows as one publish.
                         let root = Main.FileTreeCreator.normalizeRootPath arcPath
 
-                        vault.FileTreeWriter.Tree.RemoveSubtree(root + "/studies/S1/isa.study.xlsx")
+                        vault.FileTree.Writer.Tree.RemoveSubtree(root + "/studies/S1/isa.study.xlsx")
                         |> ignore
 
                         let publishCount = ref 0
-                        vault.FileTreeWriter.Publish <- fun _ -> publishCount.Value <- publishCount.Value + 1
+                        vault.FileTree.Writer.Publish <- fun _ -> publishCount.Value <- publishCount.Value + 1
 
                         // A real atomic save writes new bytes, so the replacement comes from an edited copy of the ARC.
                         let alternatePath = join [| dirname arcPath; "alternate" |]
@@ -345,7 +344,7 @@ Vitest.describe (
                     seedEntities
                     (fun arcPath -> promise {
                         let vault = newVault arcPath
-                        do! vault.EnqueueFileTreeScan()
+                        do! vault.FileTree.EnqueueFileTreeScan()
                         let root = Main.FileTreeCreator.normalizeRootPath arcPath
                         vault.FileWatcher.FileWatcherRestartBackoffMs <- [| 20; 40; 60 |]
                         let created = ResizeArray<obj>()
@@ -362,7 +361,7 @@ Vitest.describe (
 
                         // The new folder appears while the watcher is down. Only a revalidation finds it.
                         writePayloadFile arcPath "missed/file.txt" "x"
-                        let scanCountBefore = vault.FileTreeWriter.TreeVersion
+                        let scanCountBefore = vault.FileTree.Writer.TreeVersion
 
                         emitError created.[0] "watch failed" "EIO"
                         do! waitUntil "the replacement watcher" 5000 (fun () -> created.Count = 2)
@@ -380,11 +379,11 @@ Vitest.describe (
                                 "the revalidated tree"
                                 10000
                                 (fun () ->
-                                    vault.FileTreeWriter.TreeVersion > scanCountBefore
-                                    && (vault.FileTreeWriter.Tree.TryFind(root + "/missed")).IsSome
+                                    vault.FileTree.Writer.TreeVersion > scanCountBefore
+                                    && (vault.FileTree.Writer.Tree.TryFind(root + "/missed")).IsSome
                                 )
 
-                        Vitest.expect(vault.FileTreeWriter.TreeVersion).toBe (scanCountBefore + 1)
+                        Vitest.expect(vault.FileTree.Writer.TreeVersion).toBe (scanCountBefore + 1)
                         do! waitUntil "the reload to settle" 10000 (fun () -> isWatcherQuiet vault)
                         do! vault.FileWatcher.StopFileWatcher()
                     })
@@ -677,10 +676,10 @@ Vitest.describe (
                     (fun arcPath -> promise {
                         let vault = newVault arcPath
                         vault.isInitializingArc <- true
-                        let! snapshot = vault.GetFileTreeSnapshot()
+                        let! snapshot = vault.FileTree.GetFileTreeSnapshot()
 
                         Vitest.expect(snapshot.entries.Length).toBe 0
-                        Vitest.expect(vault.FileTreeWriter.Tree.Count).toBe 0
+                        Vitest.expect(vault.FileTree.Writer.Tree.Count).toBe 0
                     })
         )
 

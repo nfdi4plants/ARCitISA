@@ -7,7 +7,6 @@ open Fable.Electron.Main
 open Main.ArcVault
 open Main.ArcVaultState
 open Main.Services.LargeObjects.LargeObjectsHelpers
-open Main.ArcVaultFileTree
 open Main.ArcVaultFileWatcher
 open Main.ArcVaultSync
 open Fable.Electron
@@ -419,7 +418,7 @@ Vitest.describe (
                     let stats = ResizeArray<string>()
                     vault.LargeObjects.LargeObjectContentStat <- countingStat stats
 
-                    do! vault.RevalidateDirectories [| "data" |]
+                    do! vault.FileTree.RevalidateDirectories [| "data" |]
                     do! waitUntil "the second listing" (fun () -> fake.Count = 2)
                     do! settle ()
 
@@ -453,7 +452,7 @@ Vitest.describe (
                     let stats = ResizeArray<string>()
                     vault.LargeObjects.LargeObjectContentStat <- countingStat stats
 
-                    do! vault.RevalidateDirectories [| "data" |]
+                    do! vault.FileTree.RevalidateDirectories [| "data" |]
                     do! waitUntil "the content check" (fun () -> stats.Count = 1)
                     do! settle ()
 
@@ -482,7 +481,7 @@ Vitest.describe (
                     let stats = ResizeArray<string>()
                     vault.LargeObjects.LargeObjectContentStat <- countingStat stats
 
-                    do! vault.RevalidateDirectories [| "other"; "" |]
+                    do! vault.FileTree.RevalidateDirectories [| "other"; "" |]
                     do! settle ()
 
                     Vitest.expect(stats.Count).toBe 0
@@ -511,10 +510,10 @@ Vitest.describe (
                     let stats = ResizeArray<string>()
                     vault.LargeObjects.LargeObjectContentStat <- countingStat stats
 
-                    do! vault.RevalidateDirectories [| "data" |]
+                    do! vault.FileTree.RevalidateDirectories [| "data" |]
                     do! waitUntil "the first content check" (fun () -> stats.Count = 1)
                     do! settle ()
-                    do! vault.RevalidateDirectories [| "data" |]
+                    do! vault.FileTree.RevalidateDirectories [| "data" |]
                     do! waitUntil "the second content check" (fun () -> stats.Count = 2)
                     do! settle ()
 
@@ -548,7 +547,7 @@ Vitest.describe (
                     let stats = ResizeArray<string>()
                     vault.LargeObjects.LargeObjectContentStat <- countingStat stats
 
-                    do! vault.RevalidateDirectories [| "data" |]
+                    do! vault.FileTree.RevalidateDirectories [| "data" |]
                     do! waitUntil "the first check" (fun () -> stats.Count = 1)
                     do! settle ()
                     Vitest.expect(fake.Count).toBe 1
@@ -564,10 +563,10 @@ Vitest.describe (
                         }
                     |]
 
-                    do! vault.RevalidateDirectories [| "data" |]
+                    do! vault.FileTree.RevalidateDirectories [| "data" |]
                     do! waitUntil "the second listing" (fun () -> fake.Count = 2)
                     do! settle ()
-                    do! vault.RevalidateDirectories [| "data" |]
+                    do! vault.FileTree.RevalidateDirectories [| "data" |]
                     do! settle ()
 
                     Vitest.expect(fake.Count).toBe 2
@@ -599,7 +598,7 @@ Vitest.describe (
                     vault.LargeObjects.InvalidateLargeObjectIndex()
                     do! waitUntil "the rebuild listing" (fun () -> fake.Count = 2)
 
-                    do! vault.RevalidateDirectories [| "data" |]
+                    do! vault.FileTree.RevalidateDirectories [| "data" |]
                     do! settle ()
                     fake.Pending.[0](Ok fake.Entries)
                     do! settle ()
@@ -821,7 +820,7 @@ bbbb refs/heads/main
                     let release = ref (fun () -> ())
 
                     let drain =
-                        vault.FileTreeWriter.Enqueue(fun _ ->
+                        vault.FileTree.Writer.Enqueue(fun _ ->
                             Promise.create (fun resolve _ -> release.Value <- fun () -> resolve [||])
                         )
 

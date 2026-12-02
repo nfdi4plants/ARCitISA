@@ -18,6 +18,8 @@ open Main.Services.FileWatcher
 open Main.Services.FileWatcher.FileWatcherContracts
 open Main.Services.LargeObjects
 open Main.Services.LargeObjects.LargeObjectsContracts
+open Main.Services.FileTree
+open Main.Services.FileTree.FileTreeContracts
 open Main.ArcDiskState
 open Main.Services.FileImport.FileImportCoordinator
 open Main.Services.MarkdownResolverService
@@ -67,44 +69,6 @@ type ArcVault(window: BrowserWindow) as self =
         | VersionControlService.Abstractions.CaseInsensitive -> true
         | VersionControlService.Abstractions.CaseSensitive -> false
 
-    /// Every change of the main-process file tree runs through this writer. After a job with changes it sends
-    /// one fileTreeDirectoryUpdate that lists every changed directory, parents first, with the version of the job.
-    let fileTreeWriter =
-        FileTreeWriter(
-            defaultCaseInsensitive,
-            (fun message -> arcitisalogfn window.id "%s" message),
-            (fun change ->
-                match arcPath with
-                | Some root ->
-                    // A directory that left the tree has nothing to send. Its parent is in the same change.
-                    let directories =
-                        change.ChangedDirectories
-                        |> Array.choose (fun directory ->
-                            match
-                                toTreeRelativePath change.Tree.CaseInsensitive root directory,
-                                change.Tree.Children directory
-                            with
-                            | Some relativeDirectory, Some children ->
-                                let entry: FileTreeDirectoryChildrenDto = {|
-                                    directoryPath = relativeDirectory
-                                    children = toRendererEntries change.Tree.CaseInsensitive root children
-                                |}
-
-                                Some entry
-                            | _ -> None
-                        )
-
-                    if directories.Length > 0 then
-                        let update: FileTreeDirectoryUpdateDto = {|
-                            treeVersion = change.TreeVersion
-                            directories = directories
-                        |}
-
-                        WindowSend.send<IFileTreeRendererApi> window (fun api -> api.fileTreeDirectoryUpdate update)
-                | None -> ()
-            )
-        )
-
     /// The service reads the vault through these closures. They run after construction, so `self` is set by then.
     let fileWatcher =
         FileWatcherService(
@@ -148,6 +112,42 @@ type ArcVault(window: BrowserWindow) as self =
             Log = fun message -> arcitisalogfn window.id "%s" message
         }
 
+    /// The service reads the vault through these closures. They run after construction, so `self` is set by then.
+    let fileTree =
+        FileTreeService(
+            defaultCaseInsensitive,
+            {
+                GetPath = fun () -> arcPath
+                GetCaseInsensitive = fun () -> self.isCaseInsensitive
+                GetRootToken = fun () -> self.RootToken
+                IsInitializingArc = fun () -> self.isInitializingArc
+                LifecycleAllowsDirectoryLoad =
+                    fun () ->
+                        not self.isRenamingArcRoot
+                        && not self.isCloseRequestPending
+                        && not self.isCloseApproved
+                        && not (window.isDestroyed ())
+                CanRevalidateFileTree = fun () -> self.CanRevalidateFileTree
+                CheckLfsContentOf = fun directories -> self.LargeObjects.CheckLfsContentOf directories
+                GetFileWatcherStateDto = fun () -> fileWatcherStateToDto self.FileWatcher.fileWatcherState
+                PublishDirectoryUpdate =
+                    fun update ->
+                        WindowSend.send<IFileTreeRendererApi> window (fun api -> api.fileTreeDirectoryUpdate update)
+                PublishFileContentChanged =
+                    fun change ->
+                        WindowSend.send<IFileTreeRendererApi>
+                            window
+                            (fun api ->
+                                api.fileContentChanged {|
+                                    path = change.path
+                                    sizeBytes = change.sizeBytes
+                                    mtimeMs = change.mtimeMs
+                                |}
+                            )
+                Log = fun message -> arcitisalogfn window.id "%s" message
+            }
+        )
+
     member val window: BrowserWindow = window with get
 
     /// One per window. Serves images and checks link targets for Markdown.
@@ -169,7 +169,7 @@ type ArcVault(window: BrowserWindow) as self =
     //I am not sure if performance of calculating changes or precision should be more important. Lets see in the future. Maybe you can add this comment as /// comment on this member?
     /// Dirty marker for unsaved in-memory ARC mutations.
     member val hasUnsavedArcChanges: bool = false with get, private set
-    member this.FileTreeWriter = fileTreeWriter
+    member this.FileTree: FileTreeService = fileTree
     member this.FileWatcher: FileWatcherService = fileWatcher
     member this.LargeObjects: LargeObjectsService = largeObjects
 

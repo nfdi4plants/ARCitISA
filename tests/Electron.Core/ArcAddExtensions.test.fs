@@ -3,7 +3,6 @@ module ElectronCore.ArcAddExtensionsTests
 open Main.ArcMerge
 open Main.ArcVault
 open Main.ArcVaultState
-open Main.ArcVaultFileTree
 open Main.ArcVaultFileWatcher
 open Main.ARCtrlExtensions
 open Main.Bindings.Path
@@ -137,7 +136,7 @@ Vitest.describe (
                         let vault = ArcVault(testWindow ())
                         vault.path <- Some arcPath
                         vault.SetArc arc
-                        do! vault.EnqueueFileTreeScan()
+                        do! vault.FileTree.EnqueueFileTreeScan()
 
                         let request =
                             FileContentDTO.fromArcFile (ArcFiles.DataMap(Some parentInfo, Datamap.init ()))
@@ -155,7 +154,7 @@ Vitest.describe (
                         Vitest.expect(dataMapExists).toBe (true)
 
                         let dataMapIsLoadedInFileTree =
-                            vault.FileTreeWriter.Tree.Entries
+                            vault.FileTree.Writer.Tree.Entries
                             |> Seq.exists (fun entry -> PathHelpers.pathsEqual entry.path dataMapPath)
 
                         Vitest.expect(dataMapIsLoadedInFileTree).toBe (true)

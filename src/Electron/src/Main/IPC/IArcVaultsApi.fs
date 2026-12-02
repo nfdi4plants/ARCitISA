@@ -45,7 +45,7 @@ let private reconcileParentsOfAbsolutePaths (vault: ArcVault) (absolutePaths: st
         |> Seq.toArray
 
     if parents.Length > 0 then
-        do! vault.EnqueueFileTreeDirectoriesReconcile parents
+        do! vault.FileTree.EnqueueFileTreeDirectoriesReconcile parents
 }
 
 let private reconcileParentsOfRelativePaths (vault: ArcVault) (relativePaths: string seq) = promise {
@@ -384,7 +384,7 @@ let api (event: IpcMainInvokeEvent) : IPCTypes.IArcVaultsApi = {
                     let! result = Main.Notes.NoteScaffolding.ensureNotesFolderAtArcPath arcPath enabled
 
                     match result with
-                    | Ok _ -> do! vault.EnqueueFileTreeDirectoriesReconcile [| arcPath |]
+                    | Ok _ -> do! vault.FileTree.EnqueueFileTreeDirectoriesReconcile [| arcPath |]
                     | Error _ -> ()
 
                     return result
@@ -781,7 +781,7 @@ let api (event: IpcMainInvokeEvent) : IPCTypes.IArcVaultsApi = {
                                                             request.targetRelativePath
                                                         |]
                                                         |> PathHelpers.normalizePathKeepingWhitespace
-                                                        |> vault.EnqueueFileTreeDirectoryReconcile
+                                                        |> vault.FileTree.EnqueueFileTreeDirectoryReconcile
 
                                                     vault.window.setProgressBar -1.0
                                                     return result
@@ -833,7 +833,7 @@ let api (event: IpcMainInvokeEvent) : IPCTypes.IArcVaultsApi = {
                 match ARC_VAULTS.TryGetVault(windowId) with
                 | None -> return Error(exn $"The ARC for window id {windowId} should exist")
                 | Some vault ->
-                    let! snapshot = vault.GetFileTreeSnapshot()
+                    let! snapshot = vault.FileTree.GetFileTreeSnapshot()
                     return Ok snapshot
             with e ->
                 return Error e
@@ -845,7 +845,7 @@ let api (event: IpcMainInvokeEvent) : IPCTypes.IArcVaultsApi = {
 
                 match ARC_VAULTS.TryGetVault(windowId) with
                 | None -> return Error(exn $"The ARC for window id {windowId} should exist")
-                | Some vault -> return! vault.LoadDirectory relativePath
+                | Some vault -> return! vault.FileTree.LoadDirectory relativePath
             with e ->
                 return Error e
         }
@@ -857,7 +857,7 @@ let api (event: IpcMainInvokeEvent) : IPCTypes.IArcVaultsApi = {
                 match ARC_VAULTS.TryGetVault(windowId) with
                 | None -> return Error(exn $"The ARC for window id {windowId} should exist")
                 | Some vault ->
-                    do! vault.RevalidateDirectories relativePaths
+                    do! vault.FileTree.RevalidateDirectories relativePaths
                     return Ok()
             with e ->
                 return Error e
@@ -869,7 +869,7 @@ let api (event: IpcMainInvokeEvent) : IPCTypes.IArcVaultsApi = {
 
                 match ARC_VAULTS.TryGetVault(windowId) with
                 | None -> return Error(exn $"The ARC for window id {windowId} should exist")
-                | Some vault -> return! vault.StatFile relativePath
+                | Some vault -> return! vault.FileTree.StatFile relativePath
             with e ->
                 return Error e
         }
@@ -1068,7 +1068,7 @@ let api (event: IpcMainInvokeEvent) : IPCTypes.IArcVaultsApi = {
                                     match deleted with
                                     | Error deleteError -> return Error deleteError
                                     | Ok(Some parentDirectory) ->
-                                        do! vault.EnqueueFileTreeDirectoryReconcile parentDirectory
+                                        do! vault.FileTree.EnqueueFileTreeDirectoryReconcile parentDirectory
                                         return Ok()
                                     | Ok None -> return Ok()
                             | ArcFileSystemHelper.DeletePathRoute.Rejected message -> return Error(exn message)
@@ -1194,7 +1194,7 @@ let api (event: IpcMainInvokeEvent) : IPCTypes.IArcVaultsApi = {
                                                         absolutePath
                                                         request.content
 
-                                                do! vault.EnqueueFileTreeDirectoryReconcile directoryPath
+                                                do! vault.FileTree.EnqueueFileTreeDirectoryReconcile directoryPath
                                                 return Ok()
                                             | FileContentType.CLI ->
                                                 return Error(exn "Direct writing of CLI files is not supported.")
@@ -1252,7 +1252,7 @@ let api (event: IpcMainInvokeEvent) : IPCTypes.IArcVaultsApi = {
                     match! saveWithRetry [ 100; 200; 400; 800 ] 0 with
                     | Error error -> return Error error
                     | Ok(SaveTextFileOutcome.Saved info, parent) ->
-                        do! vault.EnqueueFileTreeDirectoryReconcile parent
+                        do! vault.FileTree.EnqueueFileTreeDirectoryReconcile parent
                         return Ok(SaveTextFileOutcome.Saved info)
                     | Ok(outcome, _) -> return Ok outcome
             with e ->

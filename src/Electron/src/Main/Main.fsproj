@@ -80,8 +80,9 @@
     <Compile Include="Services\LargeObjects\LargeObjectsContracts.fs" />
     <Compile Include="Services\LargeObjects\LargeObjectsHelpers.fs" />
     <Compile Include="Services\LargeObjects\LargeObjectsService.fs" />
+    <Compile Include="Services\FileTree\FileTreeContracts.fs" />
+    <Compile Include="Services\FileTree\FileTreeService.fs" />
     <Compile Include="ArcVault\ArcVaultState.fs" />
-    <Compile Include="ArcVault\ArcVaultFileTree.fs" />
     <Compile Include="ArcVault\ArcVaultSync.fs" />
     <Compile Include="ArcVault\ArcVaultFileWatcher.fs" />
     <Compile Include="ArcVault\ArcVault.fs" />
