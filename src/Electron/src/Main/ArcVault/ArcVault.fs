@@ -223,10 +223,7 @@ module ArcVaultExtensions =
             this.isInitializingArc <- false
             this.MarkdownResolver.Renew()
             this.path <- None
-            this.Sync.KnownDisk <- None
-            this.Sync.LastSyncFailed <- false
-            this.Sync.ArcRevision <- 0
-            this.Sync.FileRevisions <- Map.empty
+            this.Sync.ResetDiskBaseline()
             this.FileTree.Writer.Reset(this.isCaseInsensitive)
 
             try
