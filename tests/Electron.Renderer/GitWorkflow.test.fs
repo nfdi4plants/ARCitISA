@@ -7330,6 +7330,38 @@ Vitest.describe (
                 let stale =
                     ConfirmMergeResolutionError.Stale("stale conflict handle", None, false, "conflict-1")
 
+                let fileChoiceVersion: FileChoiceVersion = {
+                    CandidateId = "workspace"
+                    SizeBytes = None
+                    IsDownloaded = None
+                    Revision = None
+                    IsDeleted = false
+                }
+
+                let fileChoicePage =
+                    PageState.GitFileChoiceConflictPage {
+                        Path = "data/file.bin"
+                        Handle = {
+                            SessionId = "conflict-page"
+                            Version = "5"
+                        }
+                        WorkspaceVersion = "workspace-v7"
+                        Mine = fileChoiceVersion
+                        Online = fileChoiceVersion
+                    }
+
+                let diffPage =
+                    let page, _ =
+                        GitDiffPageLoader.start
+                            defaultDependencies
+                            1
+                            "a.txt"
+                            None
+                            Arcitisa.Components.Page.GitComparison.GitPagedDiffTypes.GitDiffChangeKind.Modified
+                            DiffComparisonDto.WorkingFile
+
+                    PageState.GitDiffPage page
+
                 let completions = [
                     ConfirmMergeResolutionCompleted(5, Ok outcome), Some nextPage
                     ConfirmMergeResolutionCompleted(5, Error stale), None
@@ -7342,6 +7374,8 @@ Vitest.describe (
                         [
                             Some(conflictPage "conflict.txt"), expectedGitPage
                             Some(conflictPage "other.txt"), expectedGitPage
+                            Some fileChoicePage, expectedGitPage
+                            Some diffPage, expectedGitPage
                             Some PageState.UnknownPage, Some PageState.UnknownPage
                             None, None
                         ] do

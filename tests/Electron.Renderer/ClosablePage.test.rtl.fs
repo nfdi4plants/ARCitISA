@@ -21,9 +21,11 @@ let private stubResizeObserver () : unit = jsNative
 stubResizeObserver ()
 
 /// Provides a page state and a selection setter that record what the page under test does.
+/// It also runs the real leave guard, so a page that asks before closing keeps the page open.
 [<ReactComponent>]
 let private Harness (pages: ResizeArray<PageState option>, selections: ResizeArray<ArcSelection>, child: ReactElement) =
     let fileState = useFileStateCtx ()
+    let leaveGuard, leaveGuardDialog = Renderer.Components.LeaveGuard.useLeaveGuard ()
 
     let pageState: StateContext<PageState option> = {
         state = Some PageState.UnknownPage
@@ -35,7 +37,13 @@ let private Harness (pages: ResizeArray<PageState option>, selections: ResizeArr
             setSelection = fun selection -> selections.Add selection
     }
 
-    FileStateCtx.Provider(fileController, PageStateCtx.Provider(pageState, child))
+    Renderer.Context.LeaveGuardContext.LeaveGuardCtx.Provider(
+        leaveGuard,
+        FileStateCtx.Provider(
+            fileController,
+            PageStateCtx.Provider(pageState, React.Fragment [ child; leaveGuardDialog ])
+        )
+    )
 
 Vitest.test (
     "ClosablePage shows its content and its Close page button clears the selection and empties the page",
@@ -96,26 +104,35 @@ Vitest.test (
         }
 
         let pagesUnderTest = [
-            GitUnsupportedTarget.Main { Path = "a.bin"; Reason = None }
-            GitFileChoiceConflictTarget.Main choicePage
-            GitMergeConflictTarget.Main {
-                Path = "a.txt"
-                ConflictContent = "<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> other\n"
-                Handle = { SessionId = "s"; Version = "v" }
-                WorkspaceVersion = "w"
-            }
+            {|
+                Page = GitUnsupportedTarget.Main { Path = "a.bin"; Reason = None }
+                HasEditor = false
+            |}
+            {|
+                Page = GitFileChoiceConflictTarget.Main choicePage
+                HasEditor = false
+            |}
+            {|
+                Page =
+                    GitMergeConflictTarget.Main {
+                        Path = "a.txt"
+                        ConflictContent = "<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> other\n"
+                        Handle = { SessionId = "s"; Version = "v" }
+                        WorkspaceVersion = "w"
+                    }
+                HasEditor = true
+            |}
         ]
 
         for page in pagesUnderTest do
             pages.Clear()
             selections.Clear()
-            RTL.render (Harness(pages, selections, page)) |> ignore
+            RTL.render (Harness(pages, selections, page.Page)) |> ignore
 
             // Typed text of the conflict page is dropped on close, so no dialog asks about it.
-            match RTL.screen.queryByTestId "renderer-git-merge-resolved-editor" with
-            | Some editor ->
+            if page.HasEditor then
+                let editor = RTL.screen.getByTestId "renderer-git-merge-resolved-editor"
                 RTL.fireEvent.change (editor :?> HTMLTextAreaElement, {| target = {| value = "edited\n" |} |})
-            | None -> ()
 
             RTL.fireEvent.click (RTL.screen.getByRole ("button", ByRoleOptions(name = Text "Close page")))
             do! RTL.waitFor (fun () -> Vitest.expect(pages.Count).toBe 1)

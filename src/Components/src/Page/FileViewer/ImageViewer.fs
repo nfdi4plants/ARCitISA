@@ -4,13 +4,15 @@ open Feliz
 open Fable.Core
 open Fable.Core.JsInterop
 
-module private ImageMetadata =
+module private ImageViewerTypes =
 
     type Dimensions = {
         ImageUrl: string
         Width: int
         Height: int
     }
+
+module private ImageMetadata =
 
     [<Import("parse", "exifr")>]
     let parse (dataUrl: string) : JS.Promise<obj> = jsNative
@@ -42,7 +44,7 @@ type ImageViewer =
         let exifState, setExifState = React.useState<(string * string) option> (None)
 
         let dimensionsState, setDimensionsState =
-            React.useState<ImageMetadata.Dimensions option> (None)
+            React.useState<ImageViewerTypes.Dimensions option> (None)
 
         let exifMetadata =
             exifState |> Option.filter (fun (url, _) -> url = imageUrl) |> Option.map snd

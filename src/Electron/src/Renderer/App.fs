@@ -322,7 +322,7 @@ let Main () =
                     dispatch (PageStateChanged pageState)
             )
 
-    // Not guarded: its users replace a Git page (diff, conflict, file choice or unsupported), never a text page.
+    // Not guarded: its users replace a Git page, never a text page.
     let updatePageState =
         React.useCallback (
             (fun (update: PageState option -> PageState option) -> dispatch (PageStateUpdated update)),
