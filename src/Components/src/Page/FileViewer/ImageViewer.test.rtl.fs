@@ -66,3 +66,12 @@ Vitest.test (
         rendered.rerender (ImageViewer.Main("image/gif", otherContent, "a.gif"))
         Vitest.expect(RTL.screen.queryByRole("alert").IsNone).toBe true
 )
+
+Vitest.test (
+    "content that is not base64 renders and shows the error",
+    fun () ->
+        RTL.render (ImageViewer.Main("image/png", "%%%", "a.png")) |> ignore
+
+        RTL.fireEvent.custom ("error", image ())
+        Vitest.expect(RTL.screen.getByRole("alert").textContent).toBe "This file is broken or corrupted."
+)

@@ -7,9 +7,6 @@ open Arcitisa.Components.Composite.EditorToolbar
 
 module private ImageMetadata =
 
-    [<Emit("atob($0).length")>]
-    let byteLength (base64Content: string) : int = jsNative
-
     [<Import("parse", "exifr")>]
     let parse (dataUrl: string) : JS.Promise<obj> = jsNative
 
@@ -41,23 +38,31 @@ type ImageViewer =
         let exifMetadata, setExifMetadata = React.useState<string option> (None)
         let dimensions, setDimensions = React.useState<(int * int) option> (None)
 
-        let fileSize =
-            React.useMemo ((fun () -> ImageMetadata.byteLength base64Content / 1024), [| box base64Content |])
+        let fileSize = Helper.Base64.byteLength base64Content / 1024
 
         React.useEffect (
             (fun () ->
+                // A parse that finishes after the content changed or the viewer closed must not set state.
+                let cancelled = ref false
+
                 promise {
                     try
                         let! parsedMetadata = ImageMetadata.parse imageUrl
 
-                        if ImageMetadata.isEmpty parsedMetadata then
-                            setExifMetadata (Some "No additional info found.")
-                        else
-                            setExifMetadata (Some(ImageMetadata.stringify parsedMetadata))
+                        if not cancelled.Value then
+                            if ImageMetadata.isEmpty parsedMetadata then
+                                setExifMetadata (Some "No additional info found.")
+                            else
+                                setExifMetadata (Some(ImageMetadata.stringify parsedMetadata))
                     with ex ->
-                        setExifMetadata (Some($"No additional info available: {ex.Message}"))
+                        if not cancelled.Value then
+                            setExifMetadata (Some($"No additional info available: {ex.Message}"))
                 }
                 |> Promise.start
+
+                { new System.IDisposable with
+                    member _.Dispose() = cancelled.Value <- true
+                }
             ),
             [| box base64Content |]
         )

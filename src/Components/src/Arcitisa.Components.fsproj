@@ -493,6 +493,8 @@
     <Compile Include="Page\FileViewer\Types.fs" />
     <Compile Include="Page\FileViewer\Helper\LineEndings.fs" />
     <Compile Include="Page\FileViewer\Helper\LineEndings.test.fs" />
+    <Compile Include="Page\FileViewer\Helper\Base64.fs" />
+    <Compile Include="Page\FileViewer\Helper\Base64.test.fs" />
     <Compile Include="Page\FileViewer\HtmlViewer.fs" />
     <Compile Include="Page\FileViewer\HtmlViewer.test.rtl.fs" />
     <Compile Include="Page\FileViewer\ImageViewer.fs" />

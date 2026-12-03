@@ -7,6 +7,7 @@ open Renderer.Context.FileStateContext
 open Renderer.Context.PageStateContext
 open Renderer.Types
 open Arcitisa.Components
+open Arcitisa.Electron.Shared.FileIOTypes
 open Vitest
 
 Vitest.afterEach (fun () -> RTL.cleanup ())
@@ -72,4 +73,22 @@ Vitest.test (
         Vitest.expect(selections.[0] = ArcSelection.empty).toBe true
         Vitest.expect(pages.[0].IsNone).toBe true
     }
+)
+
+Vitest.test (
+    "another image does not show the dimensions of the previous one",
+    fun () ->
+        let pages = ResizeArray<PageState option>()
+        let selections = ResizeArray<ArcSelection>()
+
+        let target (path: string, content: string) =
+            Harness(pages, selections, FileViewerTarget(PageState.ImagePage(FileContentType.PNG, content, path)))
+
+        let rendered = RTL.render (target ("a.png", "iVBORw0KGgo="))
+
+        RTL.fireEvent.custom ("load", RTL.screen.getByAltText "Image preview")
+        Vitest.expect(rendered.container.querySelector("pre").textContent).toContain "Dimensions:"
+
+        rendered.rerender (target ("b.png", "R0lGODlhAQABAAAAACwAAAAAAQABAAA="))
+        Vitest.expect(rendered.container.querySelector("pre").textContent).not.toContain "Dimensions:"
 )

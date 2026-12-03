@@ -38,6 +38,10 @@ Planned as 4.0.0. Upgrading from 3.x: see [Upgrading from ARCitISA 3.x to 4.0](d
 - The changelog and Git diffs use the same close button as files. The DataHub browser does too. (by @Etschbeijer)
 - Closing a page also clears the selection in the file explorer, the same as closing a file. (by @Etschbeijer)
 
+### 🐛 Fixed
+
+- Opening one image after another no longer shows the dimensions and additional info of the first image. (by @Etschbeijer)
+
 ## 3.4.0-rc.2 - 2026-11-24
 
 ### 🔄 Changed

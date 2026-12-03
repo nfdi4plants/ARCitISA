@@ -6,9 +6,6 @@ open Arcitisa.Components.Composite.EditorToolbar
 
 module private HtmlViewerHelpers =
 
-    [<Emit("atob($0).length")>]
-    let byteLength (base64Content: string) : int = jsNative
-
     /// Throws on content that is not base64. Bytes that are not UTF-8 become U+FFFD.
     [<Emit("new TextDecoder('utf-8').decode(Uint8Array.from(atob($0), c => c.charCodeAt(0)))")>]
     let decodeUtf8Base64 (base64Content: string) : string = jsNative
@@ -51,8 +48,7 @@ type HtmlViewer =
                 [| box base64Content |]
             )
 
-        let fileSize =
-            React.useMemo ((fun () -> HtmlViewerHelpers.byteLength base64Content / 1024), [| box base64Content |])
+        let fileSize = Helper.Base64.byteLength base64Content / 1024
 
         Html.div [
             prop.className "swt:w-full swt:h-full swt:min-h-0 swt:flex swt:flex-col"
