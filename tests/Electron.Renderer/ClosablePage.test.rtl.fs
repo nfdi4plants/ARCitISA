@@ -3,6 +3,7 @@ module ElectronRenderer.ClosablePageRtlTests
 open Feliz
 open Renderer.Components.MainContent.ClosablePage
 open Renderer.Components.MainContent.FileViewerTarget
+open Renderer.Components.MainContent
 open Renderer.Context.FileStateContext
 open Renderer.Context.PageStateContext
 open Renderer.Types
@@ -91,4 +92,46 @@ Vitest.test (
 
         rendered.rerender (target ("b.png", "R0lGODlhAQABAAAAACwAAAAAAQABAAA="))
         Vitest.expect(rendered.container.querySelector("pre").textContent).not.toContain "Dimensions:"
+)
+
+Vitest.test (
+    "the Git pages without unsaved data have the close button",
+    fun () -> promise {
+        let pages = ResizeArray<PageState option>()
+        let selections = ResizeArray<ArcSelection>()
+
+        let version: FileChoiceVersion = {
+            CandidateId = "c"
+            SizeBytes = None
+            IsDownloaded = None
+            Revision = None
+            IsDeleted = false
+        }
+
+        let choicePage: VersionControlFileChoicePage = {
+            Path = "a.txt"
+            Handle = { SessionId = "s"; Version = "v" }
+            WorkspaceVersion = "w"
+            Mine = version
+            Online = version
+        }
+
+        let pagesUnderTest = [
+            GitUnsupportedTarget.Main { Path = "a.bin"; Reason = None }
+            GitFileChoiceConflictTarget.Main choicePage
+        ]
+
+        for page in pagesUnderTest do
+            pages.Clear()
+            selections.Clear()
+            RTL.render (Harness(pages, selections, page)) |> ignore
+
+            RTL.fireEvent.click (RTL.screen.getByRole ("button", ByRoleOptions(name = Text "Close")))
+            do! waitUntil ((fun () -> pages.Count > 0), 200)
+
+            Vitest.expect(selections.Count).toBe 1
+            Vitest.expect(selections.[0] = ArcSelection.empty).toBe true
+            Vitest.expect(pages.[0].IsNone).toBe true
+            RTL.cleanup ()
+    }
 )
