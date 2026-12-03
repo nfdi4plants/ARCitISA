@@ -48,7 +48,7 @@ let private Harness (pages: ResizeArray<PageState option>, selections: ResizeArr
     FileStateCtx.Provider(fileController, PageStateCtx.Provider(pageState, child))
 
 Vitest.test (
-    "ClosablePage shows its content and its Close button clears the selection and empties the page",
+    "ClosablePage shows its content and its Close page button clears the selection and empties the page",
     fun () -> promise {
         let pages = ResizeArray<PageState option>()
         let selections = ResizeArray<ArcSelection>()
@@ -56,7 +56,7 @@ Vitest.test (
         RTL.render (Harness(pages, selections, ClosablePage(Html.p "Body"))) |> ignore
 
         Vitest.expect(RTL.screen.getByText("Body").textContent).toBe "Body"
-        RTL.fireEvent.click (RTL.screen.getByRole ("button", ByRoleOptions(name = Text "Close")))
+        RTL.fireEvent.click (RTL.screen.getByRole ("button", ByRoleOptions(name = Text "Close page")))
         do! waitUntil ((fun () -> pages.Count > 0), 200)
 
         Vitest.expect(selections.Count).toBe 1
@@ -66,7 +66,7 @@ Vitest.test (
 )
 
 Vitest.test (
-    "the file viewer page closes the file through the Close button",
+    "the file viewer page closes the file through the Close page button",
     fun () -> promise {
         let pages = ResizeArray<PageState option>()
         let selections = ResizeArray<ArcSelection>()
@@ -74,7 +74,7 @@ Vitest.test (
         RTL.render (Harness(pages, selections, FileViewerTarget(PageState.HtmlPage("PHA+SGk8L3A+", "a.html"))))
         |> ignore
 
-        RTL.fireEvent.click (RTL.screen.getByRole ("button", ByRoleOptions(name = Text "Close")))
+        RTL.fireEvent.click (RTL.screen.getByRole ("button", ByRoleOptions(name = Text "Close page")))
         do! waitUntil ((fun () -> pages.Count > 0), 200)
 
         Vitest.expect(selections.Count).toBe 1
@@ -127,7 +127,7 @@ Vitest.test (
                 RTL.fireEvent.change (editor :?> HTMLTextAreaElement, {| target = {| value = "edited\n" |} |})
             | None -> ()
 
-            RTL.fireEvent.click (RTL.screen.getByRole ("button", ByRoleOptions(name = Text "Close")))
+            RTL.fireEvent.click (RTL.screen.getByRole ("button", ByRoleOptions(name = Text "Close page")))
             do! waitUntil ((fun () -> pages.Count > 0), 200)
 
             Vitest.expect(selections.Count).toBe 1

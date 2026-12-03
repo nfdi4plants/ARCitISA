@@ -162,7 +162,7 @@ Vitest.test (
 )
 
 Vitest.test (
-    "Close comes right after Save, outside the formatting toolbar, on both sides, and runs onClose",
+    "Close page comes right after Save, outside the formatting toolbar, on both sides, and runs onClose",
     fun () ->
         let closed = ref 0
 
@@ -178,18 +178,18 @@ Vitest.test (
 
         let expectNextToSave () =
             let names = buttonNames ()
-            Vitest.expect(Array.findIndex ((=) "Close") names).toBe (Array.findIndex ((=) "Save") names + 1)
+            Vitest.expect(Array.findIndex ((=) "Close page") names).toBe (Array.findIndex ((=) "Save") names + 1)
 
         let toolbar =
             RTL.screen.getByRole ("toolbar", ByRoleOptions(name = Text "Markdown formatting"))
 
-        Vitest.expect(toolbar.contains (button "Close")).toBe false
+        Vitest.expect(toolbar.contains (button "Close page")).toBe false
         expectNextToSave ()
 
         RTL.fireEvent.click (modeRadio "Preview")
         expectNextToSave ()
 
-        RTL.fireEvent.click (button "Close")
+        RTL.fireEvent.click (button "Close page")
         Vitest.expect(closed.Value).toBe 1
 )
 

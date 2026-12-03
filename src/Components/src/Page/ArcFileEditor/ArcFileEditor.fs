@@ -381,7 +381,7 @@ type Main =
             | Some renderTrailingNavbarElements -> renderTrailingNavbarElements headerProps
             | None -> Html.none
 
-        // The same bar as over text and Markdown files. The host's elements sit at its end, before Close.
+        // The same bar as over text and Markdown files. The host's elements sit at its end, before Close page.
         let toolbar =
             EditorToolbar.EditorToolbar(
                 ariaLabel = "ARC file",
