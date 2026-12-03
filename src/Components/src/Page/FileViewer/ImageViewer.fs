@@ -35,8 +35,19 @@ type ImageViewer =
             )
 
         let failedImageUrl, setFailedImageUrl = React.useState<string option> (None)
-        let exifMetadata, setExifMetadata = React.useState<string option> (None)
-        let dimensions, setDimensions = React.useState<(int * int) option> (None)
+        // Each value is kept with the imageUrl it belongs to and shown only for the current one.
+        let exifState, setExifState = React.useState<(string * string) option> (None)
+
+        let dimensionsState, setDimensionsState =
+            React.useState<(string * (int * int)) option> (None)
+
+        let exifMetadata =
+            exifState |> Option.filter (fun (url, _) -> url = imageUrl) |> Option.map snd
+
+        let dimensions =
+            dimensionsState
+            |> Option.filter (fun (url, _) -> url = imageUrl)
+            |> Option.map snd
 
         let fileSize = Helper.Base64.byteLength base64Content / 1024
 
@@ -51,12 +62,12 @@ type ImageViewer =
 
                         if not cancelled.Value then
                             if ImageMetadata.isEmpty parsedMetadata then
-                                setExifMetadata (Some "No additional info found.")
+                                setExifState (Some(imageUrl, "No additional info found."))
                             else
-                                setExifMetadata (Some(ImageMetadata.stringify parsedMetadata))
+                                setExifState (Some(imageUrl, ImageMetadata.stringify parsedMetadata))
                     with ex ->
                         if not cancelled.Value then
-                            setExifMetadata (Some($"No additional info available: {ex.Message}"))
+                            setExifState (Some(imageUrl, $"No additional info available: {ex.Message}"))
                 }
                 |> Promise.start
 
@@ -87,8 +98,11 @@ type ImageViewer =
                                     prop.alt "Image preview"
                                     prop.className "swt:max-h-full swt:max-w-full swt:object-contain"
                                     prop.onLoad (fun event ->
-                                        setDimensions (
-                                            Some(ImageMetadata.naturalWidth event, ImageMetadata.naturalHeight event)
+                                        setDimensionsState (
+                                            Some(
+                                                imageUrl,
+                                                (ImageMetadata.naturalWidth event, ImageMetadata.naturalHeight event)
+                                            )
                                         )
                                     )
                                     prop.onError (fun (_: Browser.Types.Event) -> setFailedImageUrl (Some imageUrl))

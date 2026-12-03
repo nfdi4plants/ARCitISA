@@ -9,9 +9,6 @@ open Arcitisa.Components.Composite.EditorToolbar
 
 module private PDFData =
 
-    [<Emit("atob($0).length")>]
-    let byteLength (base64Content: string) : int = jsNative
-
     [<Emit("new Uint8Array([...atob($0)].map(c => c.charCodeAt(0)))")>]
     let fromBase64 (value: string) : obj = jsNative
 
@@ -27,16 +24,19 @@ type PDFViewer =
     /// <param name="onClose">Shows a toolbar with a close button above the PDF. The host decides what closing means.</param>
     [<ReactComponent(true)>]
     static member Main(filehtml, _path: string, ?onClose: unit -> unit) =
-        let pdfUrl, setPdfUrl = React.useState<string option> (None)
+        // None while loading. atob throws on content that is not base64.
+        let pdfUrl, setPdfUrl = React.useState<Result<string, string> option> (None)
 
         React.useEffect (
             (fun () ->
-                let data = PDFData.fromBase64 filehtml
-                let url = PDFData.createUrl data
+                try
+                    let url = PDFData.createUrl (PDFData.fromBase64 filehtml)
 
-                setPdfUrl (Some url)
-                fun () -> PDFData.revokeUrl url
-
+                    setPdfUrl (Some(Ok url))
+                    fun () -> PDFData.revokeUrl url
+                with e ->
+                    setPdfUrl (Some(Error e.Message))
+                    ignore
             ),
             [| box filehtml |]
         )
@@ -49,12 +49,17 @@ type PDFViewer =
                 | None -> Html.none
 
                 match pdfUrl with
-                | Some url ->
+                | Some(Ok url) ->
                     Html.iframe [
                         prop.src url
                         prop.className "swt:w-full swt:min-h-0 swt:flex-1"
                     ]
-
+                | Some(Error _) ->
+                    Html.div [
+                        prop.role.alert
+                        prop.className "swt:badge swt:badge-error swt:text-error-content"
+                        prop.text "This file is broken or corrupted."
+                    ]
                 | None -> LoadingSpinner.LoadingSpinner("Loading PDF", size = DaisyuiSize.XL)
             ]
         ]

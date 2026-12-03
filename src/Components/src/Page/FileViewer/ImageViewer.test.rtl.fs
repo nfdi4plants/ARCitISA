@@ -75,3 +75,15 @@ Vitest.test (
         RTL.fireEvent.custom ("error", image ())
         Vitest.expect(RTL.screen.getByRole("alert").textContent).toBe "This file is broken or corrupted."
 )
+
+Vitest.test (
+    "new content does not show the dimensions of the old content",
+    fun () ->
+        let rendered = RTL.render (ImageViewer.Main("image/png", content, "a.png"))
+
+        RTL.fireEvent.custom ("load", image ())
+        Vitest.expect(rendered.container.querySelector("pre").textContent).toContain "Dimensions:"
+
+        rendered.rerender (ImageViewer.Main("image/gif", otherContent, "a.png"))
+        Vitest.expect(rendered.container.querySelector("pre").textContent).not.toContain "Dimensions:"
+)
