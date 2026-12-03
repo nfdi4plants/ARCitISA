@@ -3,13 +3,11 @@ namespace Arcitisa.Components.Page.FileViewer
 open Feliz
 open Fable.Core.JsInterop
 open Fable.Core
+open Arcitisa.Components.JsBindings
 open Arcitisa.Components.Primitive
 open Arcitisa.Components.Primitive.LoadingSpinner
 
 module private PDFData =
-
-    [<Emit("atob($0).length")>]
-    let byteLength (base64Content: string) : int = jsNative
 
     [<Emit("new Uint8Array([...atob($0)].map(c => c.charCodeAt(0)))")>]
     let fromBase64 (value: string) : obj = jsNative
@@ -17,23 +15,23 @@ module private PDFData =
     [<Emit("URL.createObjectURL(new Blob([$0], { type: 'application/pdf' }))")>]
     let createUrl (data: obj) : string = jsNative
 
-    [<Emit("URL.revokeObjectURL($0)")>]
-    let revokeUrl (url: string) : unit = jsNative
-
 [<Erase; Mangle(false)>]
 type PDFViewer =
     [<ReactComponent(true)>]
     static member Main(filehtml, _path: string) =
-        let pdfUrl, setPdfUrl = React.useState<string option> (None)
+        // None while loading. atob throws on content that is not base64.
+        let pdfUrl, setPdfUrl = React.useState<Result<string, unit> option> (None)
 
         React.useEffect (
             (fun () ->
-                let data = PDFData.fromBase64 filehtml
-                let url = PDFData.createUrl data
+                try
+                    let url = PDFData.createUrl (PDFData.fromBase64 filehtml)
 
-                setPdfUrl (Some url)
-                fun () -> PDFData.revokeUrl url
-
+                    setPdfUrl (Some(Ok url))
+                    fun () -> Dom.revokeObjectUrl url
+                with _ ->
+                    setPdfUrl (Some(Error()))
+                    ignore
             ),
             [| box filehtml |]
         )
@@ -42,8 +40,8 @@ type PDFViewer =
             prop.className "swt:w-full"
             prop.children [
                 match pdfUrl with
-                | Some url -> Html.iframe [ prop.src url; prop.className "swt:w-full swt:h-full" ]
-
+                | Some(Ok url) -> Html.iframe [ prop.src url; prop.className "swt:w-full swt:h-full" ]
+                | Some(Error()) -> BrokenFileAlert.BrokenFileAlert()
                 | None -> LoadingSpinner.LoadingSpinner("Loading PDF", size = DaisyuiSize.XL)
             ]
         ]

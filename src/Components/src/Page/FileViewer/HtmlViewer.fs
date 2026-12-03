@@ -5,9 +5,6 @@ open Fable.Core
 
 module private HtmlViewerHelpers =
 
-    [<Emit("atob($0).length")>]
-    let byteLength (base64Content: string) : int = jsNative
-
     /// Throws on content that is not base64. Bytes that are not UTF-8 become U+FFFD.
     [<Emit("new TextDecoder('utf-8').decode(Uint8Array.from(atob($0), c => c.charCodeAt(0)))")>]
     let decodeUtf8Base64 (base64Content: string) : string = jsNative
@@ -21,11 +18,16 @@ type HtmlViewer =
     /// Against about:srcdoc, #section scrolls inside the page and other relative URLs no longer resolve at all, so
     /// they cannot reach the app's files. The base also wins over one the page sets, because the first base counts.
     /// A srcdoc page never renders in quirks mode, so markup before its doctype changes nothing.
+    /// SandboxedFrame memoizes the page string. The frame re-renders with its host, and a fresh string would make React
+    /// copy and compare a large file on every render.
     [<ReactComponent>]
     static member SandboxedFrame(html: string, ?className: string) =
+        let srcDoc =
+            React.useMemo ((fun () -> """<base href="about:srcdoc">""" + html), [| box html |])
+
         Html.iframe [
             prop.title "HTML preview"
-            prop.custom ("srcDoc", """<base href="about:srcdoc">""" + html)
+            prop.custom ("srcDoc", srcDoc)
             prop.custom ("sandbox", "allow-scripts")
             prop.className (defaultArg className "swt:block swt:w-full swt:h-full swt:border-none swt:bg-white")
         ]
@@ -44,19 +46,14 @@ type HtmlViewer =
                 [| box base64Content |]
             )
 
-        let fileSize = HtmlViewerHelpers.byteLength base64Content / 1024
+        let fileSize = Helper.Base64.byteLength base64Content / 1024
 
         Html.div [
             prop.className "swt:w-full swt:h-full swt:overflow-auto swt:p-4"
             prop.children [
                 match decoded with
                 | Ok html -> HtmlViewer.SandboxedFrame html
-                | Error _ ->
-                    Html.div [
-                        prop.role.alert
-                        prop.className "swt:badge swt:badge-error swt:text-error-content"
-                        prop.text "This file is broken or corrupted."
-                    ]
+                | Error _ -> BrokenFileAlert.BrokenFileAlert()
 
                 Html.div [
                     prop.className "swt:w-full swt:max-w-2xl swt:rounded swt:bg-base-200 swt:p-3"

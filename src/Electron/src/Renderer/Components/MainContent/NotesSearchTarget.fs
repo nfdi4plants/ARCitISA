@@ -1,6 +1,7 @@
 module Renderer.Components.MainContent.NotesSearchTarget
 
 open Feliz
+open Renderer.Components.MainContent.ClosablePage
 open Arcitisa.Components.Composite
 open Arcitisa.Components.Composite.Notes.Types
 open Arcitisa.Components.Shared
@@ -69,4 +70,4 @@ let NotesSearchTarget () =
         }
         |> Promise.start
 
-    SearchComponent.Main(notes, isLoading, error, openNote)
+    ClosablePage(SearchComponent.Main(notes, isLoading, error, openNote))
