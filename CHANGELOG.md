@@ -24,6 +24,8 @@ Planned as 4.0.0. Upgrading from 3.x: see [Upgrading from ARCitISA 3.x to 4.0](d
 - The File Picker can select files and folders and insert their ARC-relative paths into a table. Use the **Add paths** menu to add more files or folders to the same list. #1518 (by @Gitarackur)
 - File previews have a close button at the top, like text and ARC files. This includes files without a preview and files that could not be opened. (by @Etschbeijer)
 - The settings page has a close button at the top too. So do Note Search and Validation packages. (by @Etschbeijer)
+- The provenance graph and the Git conflict pages have a close button. (by @Etschbeijer)
+- Leaving a merge conflict with unsaved edits asks first. You can discard the edits or confirm the merge. (by @Etschbeijer)
 
 ### 🔄 Changed
 

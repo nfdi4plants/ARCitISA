@@ -19,10 +19,17 @@ module private LeaveGuardHelpers =
         exn
             "The text file was not saved. The message at the top of its page says why. The window stays open so you can resolve it."
 
+    let mergeNotConfirmedForClose =
+        exn
+            "The merge edits are not confirmed. Confirm or discard them on the merge conflict page first. The window stays open."
+
 open LeaveGuardHelpers
 
 type private DialogState = {
-    FileName: string
+    /// The registration the dialog was opened for.
+    Registration: LeaveGuardRegistration
+    /// Why a hand-over cannot run, as read when the dialog opened or at the last click.
+    Blocked: string option
     Saving: bool
     SaveFailed: bool
     SaveRunning: bool
@@ -36,6 +43,7 @@ let useLeaveGuard () : LeaveGuardController * ReactElement =
     let closeSaveRunningRef = React.useRef false
     let pushChainRef = React.useRef<JS.Promise<unit>> (Promise.lift ())
     let resolverRef = React.useRef<(bool -> unit) option> None
+    let dialogRegistrationRef = React.useRef<LeaveGuardRegistration option> None
     let dialog, setDialog = React.useState (None: DialogState option)
     let pushError, setPushError = React.useState (None: string option)
 
@@ -68,6 +76,7 @@ let useLeaveGuard () : LeaveGuardController * ReactElement =
                 let finish (result: bool) =
                     let resolve = resolverRef.current
                     resolverRef.current <- None
+                    dialogRegistrationRef.current <- None
                     setDialog None
                     resolve |> Option.iter (fun r -> r result)
 
@@ -79,12 +88,15 @@ let useLeaveGuard () : LeaveGuardController * ReactElement =
                         else
                             Promise.create (fun resolve _ ->
                                 resolverRef.current <- Some resolve
+                                dialogRegistrationRef.current <- Some registration
 
                                 setDialog (
                                     Some {
-                                        FileName =
-                                            Arcitisa.Components.Shared.PathHelpers.getFileName
-                                                registration.documentPath
+                                        Registration = registration
+                                        Blocked =
+                                            match registration.leaveAction with
+                                            | HandOver handOver -> handOver.blockedReason ()
+                                            | SaveAndLeave _ -> None
                                         Saving = false
                                         SaveFailed = false
                                         SaveRunning = false
@@ -95,15 +107,20 @@ let useLeaveGuard () : LeaveGuardController * ReactElement =
 
                 let isRegistered (path: string) =
                     registrationRef.current
-                    |> Option.exists (fun r -> TextDocumentHelper.isSameDocumentPath r.documentPath path)
+                    |> Option.exists (fun r ->
+                        r.documentPath
+                        |> Option.exists (fun documentPath -> TextDocumentHelper.isSameDocumentPath documentPath path)
+                    )
 
                 let saveForClose () : JS.Promise<Result<unit, exn>> =
                     match registrationRef.current with
-                    | Some registration when dirtyRef.current ->
+                    | Some { leaveAction = HandOver _ } when dirtyRef.current ->
+                        Promise.lift (Error mergeNotConfirmedForClose)
+                    | Some({ leaveAction = SaveAndLeave save } as registration) when dirtyRef.current ->
                         closeSaveRunningRef.current <- true
 
                         promise {
-                            let! saved = registration.save () |> Promise.catch (fun _ -> false)
+                            let! saved = save () |> Promise.catch (fun _ -> false)
 
                             if saved && not (registration.isDirty ()) then
                                 dirtyRef.current <- false
@@ -119,20 +136,33 @@ let useLeaveGuard () : LeaveGuardController * ReactElement =
                 {
                     register =
                         fun registration ->
+                            // A dialog of the registration that this one replaces closes with it.
+                            dialogRegistrationRef.current
+                            |> Option.iter (fun shown ->
+                                if not (obj.ReferenceEquals(shown, registration)) then
+                                    finish false
+                            )
+
                             registrationRef.current <- Some registration
-                            setDirty false
+                            setDirty (registration.isDirty ())
 
                             fun () ->
                                 match registrationRef.current with
                                 | Some current when obj.ReferenceEquals(current, registration) ->
                                     registrationRef.current <- None
                                     setDirty false
+
+                                    if
+                                        dialogRegistrationRef.current
+                                        |> Option.exists (fun shown -> obj.ReferenceEquals(shown, registration))
+                                    then
+                                        finish false
                                 | _ -> ()
                     setDirty = setDirty
                     isDirty = fun () -> dirtyRef.current
                     confirmLeave = confirmLeave
                     isDirtyDocument = fun path -> dirtyRef.current && isRegistered path
-                    documentPath = fun () -> registrationRef.current |> Option.map _.documentPath
+                    documentPath = fun () -> registrationRef.current |> Option.bind _.documentPath
                     notifyRemoved =
                         fun path ->
                             if isRegistered path then
@@ -165,8 +195,12 @@ let useLeaveGuard () : LeaveGuardController * ReactElement =
     )
 
     let save () =
-        match registrationRef.current, dialog with
-        | Some registration, Some state when not state.Saving ->
+        match dialog with
+        | Some({
+                   Registration = {
+                                      leaveAction = SaveAndLeave saveDocument
+                                  }
+               } as state) when not state.Saving ->
             setDialog (
                 Some {
                     state with
@@ -177,9 +211,9 @@ let useLeaveGuard () : LeaveGuardController * ReactElement =
             )
 
             promise {
-                let! saved = registration.save () |> Promise.catch (fun _ -> false)
+                let! saved = saveDocument () |> Promise.catch (fun _ -> false)
 
-                if saved && not (registration.isDirty ()) then
+                if saved && not (state.Registration.isDirty ()) then
                     finish true
                 else
                     setDialog (
@@ -194,12 +228,24 @@ let useLeaveGuard () : LeaveGuardController * ReactElement =
             |> Promise.start
         | _ -> ()
 
+    let handOver () =
+        match dialog with
+        | Some({
+                   Registration = { leaveAction = HandOver action }
+               } as state) ->
+            match action.blockedReason () with
+            | Some reason -> setDialog (Some { state with Blocked = Some reason })
+            | None ->
+                // The dirty state stays. The process has only started and the page reports its end.
+                action.run ()
+                finish false
+        | _ -> ()
+
     let discard () =
-        match registrationRef.current, dialog with
-        | Some registration, Some state when registration.isSaving () ->
-            setDialog (Some { state with SaveRunning = true })
+        match dialog with
+        | Some state when state.Registration.isSaving () -> setDialog (Some { state with SaveRunning = true })
         | _ ->
-            registrationRef.current |> Option.iter (fun r -> r.discard ())
+            dialog |> Option.iter (fun state -> state.Registration.discard ())
             controller.setDirty false
             finish true
 
@@ -241,9 +287,24 @@ let useLeaveGuard () : LeaveGuardController * ReactElement =
             // BaseModal renders the description inside a <p>, so it gets text only. Block content goes in children.
             description =
                 Html.text
-                    $"""{dialog |> Option.map _.FileName |> Option.defaultValue "The file"} has unsaved changes.""",
+                    $"""{dialog
+                         |> Option.map _.Registration.displayName
+                         |> Option.defaultValue "The file"} has unsaved changes.""",
             children =
                 Html.div [
+                    match dialog |> Option.map _.Registration.leaveAction with
+                    | Some(HandOver action) ->
+                        Html.p action.description
+
+                        match dialog |> Option.bind _.Blocked with
+                        | Some reason ->
+                            Html.p [
+                                prop.role "alert"
+                                prop.className "swt:text-error"
+                                prop.text reason
+                            ]
+                        | None -> ()
+                    | _ -> ()
                     if dialog |> Option.exists _.SaveFailed then
                         Html.p [
                             prop.role "alert"
@@ -274,12 +335,21 @@ let useLeaveGuard () : LeaveGuardController * ReactElement =
                             prop.disabled saving
                             prop.onClick (fun _ -> discard ())
                         ]
-                        Html.button [
-                            prop.className "swt:btn swt:btn-primary"
-                            prop.text (if saving then "Saving..." else "Save")
-                            prop.disabled saving
-                            prop.onClick (fun _ -> save ())
-                        ]
+                        match dialog |> Option.map _.Registration.leaveAction with
+                        | Some(HandOver action) ->
+                            Html.button [
+                                prop.className "swt:btn swt:btn-primary"
+                                prop.text action.label
+                                prop.disabled (dialog |> Option.exists _.Blocked.IsSome)
+                                prop.onClick (fun _ -> handOver ())
+                            ]
+                        | _ ->
+                            Html.button [
+                                prop.className "swt:btn swt:btn-primary"
+                                prop.text (if saving then "Saving..." else "Save")
+                                prop.disabled saving
+                                prop.onClick (fun _ -> save ())
+                            ]
                     ]
                 ]
         )

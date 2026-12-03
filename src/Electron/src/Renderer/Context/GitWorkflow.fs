@@ -1564,6 +1564,39 @@ let private applyPageChangeCmd (setPageState: PageState option -> unit) =
         fun _dispatch -> setPageState None
       ]
 
+/// True for the pages the Git workflow shows.
+let private isGitPage (page: PageState) =
+    match page with
+    | PageState.GitDiffPage _
+    | PageState.GitMergeConflictPage _
+    | PageState.GitFileChoiceConflictPage _
+    | PageState.GitUnsupportedPage _ -> true
+    | _ -> false
+
+/// True for the conflict page of the path whose merge resolution was pending in the model.
+let private ownsConfirmedPage (model: GitState) (page: PageState) =
+    match page with
+    | PageState.GitMergeConflictPage conflict -> Some conflict.Path = model.MergeResolutionPendingPath
+    | PageState.GitFileChoiceConflictPage choice -> Some choice.Path = model.MergeResolutionPendingPath
+    | _ -> false
+
+/// Applies a page change through the page state updater, so the leave guard stays out of it. The change only
+/// replaces the current page when `ownsCurrentPage` accepts it. Any other page stays in place.
+let private applyOwnPageChangeCmd (deps: GitDependencies) (ownsCurrentPage: PageState -> bool) =
+    let replaceWith (next: PageState option) : Cmd<Msg> = [
+        fun _dispatch ->
+            deps.updatePageState (fun current ->
+                match current with
+                | Some page when ownsCurrentPage page -> next
+                | other -> other
+            )
+    ]
+
+    function
+    | GitPageChange.NoChange -> Cmd.none
+    | GitPageChange.Set page -> replaceWith (Some page)
+    | GitPageChange.Clear -> replaceWith None
+
 /// Reports the failure of the operation whose output the log holds, so the error details show that output.
 let private reportOperationErrorCmd
     (deps: GitDependencies)
@@ -6022,7 +6055,7 @@ let private updateCore
 
         nextModel,
         Cmd.batch [
-            applyPageChangeCmd setPageState GitPageChange.Clear
+            applyOwnPageChangeCmd deps (ownsConfirmedPage model) GitPageChange.Clear
             Cmd.ofMsg RefreshRequested
             reportOperationErrorCmd deps model.CurrentLog "Could not confirm merge resolution" message
         ]
@@ -6098,14 +6131,14 @@ let private updateCore
                     PendingPostMergePush = false
             },
             Cmd.batch [
-                applyPageChangeCmd setPageState outcome.PageChange
+                applyOwnPageChangeCmd deps (ownsConfirmedPage model) outcome.PageChange
                 Cmd.ofMsg (WriteRequested(Push GitUpdateAcceptance.RequirePreview))
             ]
         else
             // A finalized merge moves the tip, so the history is read again.
             nextModel,
             Cmd.batch [
-                applyPageChangeCmd setPageState outcome.PageChange
+                applyOwnPageChangeCmd deps (ownsConfirmedPage model) outcome.PageChange
                 if outcome.Finalized then
                     Cmd.ofMsg RefreshRequestedSilently
             ]
@@ -6970,9 +7003,14 @@ let private updateCore
               }
             | _ -> nextModel
 
+        let pageChangeCmd =
+            match writeRequest with
+            | AbandonMerge -> applyOwnPageChangeCmd deps isGitPage pageChange
+            | _ -> applyPageChangeCmd setPageState pageChange
+
         nextModel,
         Cmd.batch [
-            applyPageChangeCmd setPageState pageChange
+            pageChangeCmd
             resolveCloneReplyCmd writeRequest (Ok success)
             followUp
         ]

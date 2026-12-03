@@ -125,13 +125,15 @@ let useTextDocumentSync
         (fun () ->
             let unregister =
                 leaveGuard.register {
-                    documentPath = data.Path
+                    documentPath = Some data.Path
+                    displayName = Arcitisa.Components.Shared.PathHelpers.getFileName data.Path
                     isDirty = fun () -> handleRef.current |> Option.exists (fun h -> h.isDirty ())
-                    save =
-                        fun () ->
+                    leaveAction =
+                        SaveAndLeave(fun () ->
                             match handleRef.current with
                             | Some h -> h.save ()
                             | None -> Promise.lift false
+                        )
                     isSaving = fun () -> stateRef.current.SavesRunning > 0
                     discard = fun () -> replaceText stateRef.current.SavedText
                     onRemovedFromDisk = fun () -> update removedFromDisk

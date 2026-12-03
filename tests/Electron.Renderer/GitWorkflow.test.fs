@@ -410,6 +410,16 @@ let private withRefresh (status: WorkspaceStatusDto) (deps: GitDependencies) : G
         getStoragePolicySettings = fun _ -> promise { return Ok(succeeded (lfsSettings 5 true)) }
 }
 
+/// The dependencies with a page state that holds the shown page, so a test sees what a page change did to it.
+let private withShownPage (shown: PageState option) (deps: GitDependencies) =
+    let page = ref shown
+
+    {
+        deps with
+            updatePageState = fun update -> page.Value <- update page.Value
+    },
+    page
+
 let private renderToBody element = promise {
     let c = document.createElement ("div") :?> HTMLDivElement
     document.body.appendChild c |> ignore
@@ -1926,9 +1936,12 @@ Vitest.describe (
                         BusyOperation = Some(GitBusyOperation.ConfirmingMergeResolution "conflict-a.txt")
                 }
 
+                let deps, shownPage =
+                    withShownPage (Some(conflictPage "conflict-a.txt")) defaultDependencies
+
                 let nextState, cmd =
                     update
-                        defaultDependencies
+                        deps
                         clearedPages.Add
                         (ConfirmMergeResolutionCompleted(
                             state.ArcSessionId,
@@ -1940,7 +1953,8 @@ Vitest.describe (
 
                 Vitest.expect(nextState.SelectedChangePath).toEqual (None)
                 Vitest.expect(nextState.MergeResolutionPendingPath).toEqual (None)
-                Vitest.expect(clearedPages |> Seq.toArray).toEqual ([| None |])
+                Vitest.expect(shownPage.Value).toEqual (None)
+                Vitest.expect(clearedPages.Count).toBe 0
                 Vitest.expect(messages).toEqual ([| RefreshRequested |])
             }
         )
@@ -7291,6 +7305,96 @@ Vitest.describe (
         )
 
         Vitest.test (
+            "ConfirmMergeResolutionCompleted replaces only the page of the confirmed path",
+            fun () -> promise {
+                let state = {
+                    GitState.Empty with
+                        CurrentArcPath = Some "C:/arc"
+                        ArcSessionId = 5
+                        BusyOperation = Some(GitBusyOperation.ConfirmingMergeResolution "conflict.txt")
+                        MergeResolutionPendingPath = Some "conflict.txt"
+                }
+
+                let nextPage = conflictPage "next.txt"
+
+                let outcome = {
+                    UpdatedStatus = cleanStatus
+                    NextConflictedPath = Some "next.txt"
+                    PageChange = GitPageChange.Set nextPage
+                    Notice = None
+                    PendingMaterializationPath = None
+                    ResolutionSessionId = "session-1"
+                    Finalized = false
+                }
+
+                let stale =
+                    ConfirmMergeResolutionError.Stale("stale conflict handle", None, false, "conflict-1")
+
+                let completions = [
+                    ConfirmMergeResolutionCompleted(5, Ok outcome), Some nextPage
+                    ConfirmMergeResolutionCompleted(5, Error stale), None
+                ]
+
+                for completion, expectedOwnPage in completions do
+                    let guardedPages = ResizeArray<PageState option>()
+                    let otherPage = PageState.UnknownPage
+
+                    for shown, expected in
+                        [
+                            Some(conflictPage "conflict.txt"), expectedOwnPage
+                            Some(conflictPage "other.txt"), Some(conflictPage "other.txt")
+                            Some otherPage, Some otherPage
+                        ] do
+                        let deps, shownPage = withShownPage shown defaultDependencies
+                        let _, cmd = update deps guardedPages.Add completion state
+                        let! _ = collectMessages cmd
+
+                        Vitest.expect(shownPage.Value).toEqual expected
+
+                    Vitest.expect(guardedPages.Count).toBe 0
+            }
+        )
+
+        Vitest.test (
+            "A completed abandon clears a Git page and leaves any other page",
+            fun () -> promise {
+                let conflict = (conflictedStatus [| "conflict.txt" |]).ActiveConflictSession.Value
+
+                let deps, _ =
+                    withShownPage None {
+                        (withRefresh cleanStatus defaultDependencies) with
+                            cancelConflict = fun _ -> promise { return Ok(succeeded ()) }
+                    }
+
+                let state = {
+                    runningState with
+                        ActiveConflict = Some conflict
+                }
+
+                let stateAfterRequest, requestCmd =
+                    update deps ignore (WriteRequested AbandonMerge) state
+
+                let! messages = collectMessages requestCmd
+                let guardedPages = ResizeArray<PageState option>()
+
+                for shown, expected in
+                    [
+                        Some(conflictPage "conflict.txt"), None
+                        Some PageState.UnknownPage, Some PageState.UnknownPage
+                    ] do
+                    let pageDeps, shownPage = withShownPage shown deps
+
+                    let _, finishCmd = update pageDeps guardedPages.Add messages[0] stateAfterRequest
+
+                    let! _ = collectMessages finishCmd
+
+                    Vitest.expect(shownPage.Value).toEqual expected
+
+                Vitest.expect(guardedPages.Count).toBe 0
+            }
+        )
+
+        Vitest.test (
             "ArcPathChanged schedules a bare RefreshRequested when switching repositories",
             fun () -> promise {
                 let nextState, cmd =
@@ -10683,10 +10787,11 @@ Vitest.describe (
 
                 let pageStates = ResizeArray<PageState option>()
 
-                let deps = {
-                    defaultDependencies with
-                        resolveConflict = fun _ -> promise { return Ok(OperationResultDto.Failed failure) }
-                }
+                let deps, shownPage =
+                    withShownPage (Some(conflictPage "conflict.txt")) {
+                        defaultDependencies with
+                            resolveConflict = fun _ -> promise { return Ok(OperationResultDto.Failed failure) }
+                    }
 
                 let request = {
                     Path = "conflict.txt"
@@ -10714,7 +10819,8 @@ Vitest.describe (
                 let! messages = collectMessages finishCmd
 
                 Vitest.expect(nextState.SelectedChangePath).toEqual (None)
-                Vitest.expect(pageStates |> Seq.toArray).toEqual ([| None |])
+                Vitest.expect(shownPage.Value).toEqual (None)
+                Vitest.expect(pageStates.Count).toBe 0
                 Vitest.expect(messages).toEqual ([| RefreshRequested |])
             }
         )
