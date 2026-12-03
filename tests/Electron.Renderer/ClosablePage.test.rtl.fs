@@ -20,16 +20,6 @@ let private stubResizeObserver () : unit = jsNative
 
 stubResizeObserver ()
 
-let rec private waitUntil (predicate: unit -> bool, attempts: int) = promise {
-    if predicate () then
-        return ()
-    elif attempts <= 0 then
-        failwith "Timed out waiting."
-    else
-        do! Promise.sleep 5
-        return! waitUntil (predicate, attempts - 1)
-}
-
 /// Provides a page state and a selection setter that record what the page under test does.
 [<ReactComponent>]
 let private Harness (pages: ResizeArray<PageState option>, selections: ResizeArray<ArcSelection>, child: ReactElement) =
@@ -57,7 +47,7 @@ Vitest.test (
 
         Vitest.expect(RTL.screen.getByText("Body").textContent).toBe "Body"
         RTL.fireEvent.click (RTL.screen.getByRole ("button", ByRoleOptions(name = Text "Close page")))
-        do! waitUntil ((fun () -> pages.Count > 0), 200)
+        do! RTL.waitFor (fun () -> Vitest.expect(pages.Count).toBe 1)
 
         Vitest.expect(selections.Count).toBe 1
         Vitest.expect(selections.[0] = ArcSelection.empty).toBe true
@@ -75,7 +65,7 @@ Vitest.test (
         |> ignore
 
         RTL.fireEvent.click (RTL.screen.getByRole ("button", ByRoleOptions(name = Text "Close page")))
-        do! waitUntil ((fun () -> pages.Count > 0), 200)
+        do! RTL.waitFor (fun () -> Vitest.expect(pages.Count).toBe 1)
 
         Vitest.expect(selections.Count).toBe 1
         Vitest.expect(selections.[0] = ArcSelection.empty).toBe true
@@ -128,7 +118,7 @@ Vitest.test (
             | None -> ()
 
             RTL.fireEvent.click (RTL.screen.getByRole ("button", ByRoleOptions(name = Text "Close page")))
-            do! waitUntil ((fun () -> pages.Count > 0), 200)
+            do! RTL.waitFor (fun () -> Vitest.expect(pages.Count).toBe 1)
 
             Vitest.expect(selections.Count).toBe 1
             Vitest.expect(selections.[0] = ArcSelection.empty).toBe true

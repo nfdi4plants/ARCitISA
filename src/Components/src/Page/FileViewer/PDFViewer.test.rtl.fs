@@ -1,11 +1,8 @@
 module internal Arcitisa.Components.Page.FileViewer.PDFViewerRtlTests
 
+open Arcitisa.Components.JsBindings
 open Browser.Types
-open Fable.Core
 open Vitest
-
-[<Global("URL")>]
-let private urlStatics: obj = jsNative
 
 let private frameOf (rendered: RenderResult) =
     rendered.container.querySelector "iframe" :?> HTMLIFrameElement
@@ -28,7 +25,7 @@ Vitest.test (
 Vitest.test (
     "revokes the object URL when it unmounts",
     fun () ->
-        let spy = Vitest.vi.spyOn (urlStatics, "revokeObjectURL")
+        let spy = Vitest.vi.spyOn (Dom.urlStatics, "revokeObjectURL")
         let rendered = RTL.render (PDFViewer.Main(content, "a.pdf"))
         let url = (frameOf rendered).src
 
@@ -42,7 +39,7 @@ Vitest.test (
 Vitest.test (
     "new content gets a new object URL and revokes the old one",
     fun () ->
-        let spy = Vitest.vi.spyOn (urlStatics, "revokeObjectURL")
+        let spy = Vitest.vi.spyOn (Dom.urlStatics, "revokeObjectURL")
         let rendered = RTL.render (PDFViewer.Main(content, "a.pdf"))
         let oldUrl = (frameOf rendered).src
 
