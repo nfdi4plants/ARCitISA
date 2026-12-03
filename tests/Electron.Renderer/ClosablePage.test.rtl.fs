@@ -1,6 +1,5 @@
 module ElectronRenderer.ClosablePageRtlTests
 
-open Browser.Types
 open Fable.Core
 open Feliz
 open Renderer.Components.MainContent.ClosablePage
@@ -21,11 +20,9 @@ let private stubResizeObserver () : unit = jsNative
 stubResizeObserver ()
 
 /// Provides a page state and a selection setter that record what the page under test does.
-/// It also runs the real leave guard, so a page that asks before closing keeps the page open.
 [<ReactComponent>]
 let private Harness (pages: ResizeArray<PageState option>, selections: ResizeArray<ArcSelection>, child: ReactElement) =
     let fileState = useFileStateCtx ()
-    let leaveGuard, leaveGuardDialog = Renderer.Components.LeaveGuard.useLeaveGuard ()
 
     let pageState: StateContext<PageState option> = {
         state = Some PageState.UnknownPage
@@ -37,13 +34,7 @@ let private Harness (pages: ResizeArray<PageState option>, selections: ResizeArr
             setSelection = fun selection -> selections.Add selection
     }
 
-    Renderer.Context.LeaveGuardContext.LeaveGuardCtx.Provider(
-        leaveGuard,
-        FileStateCtx.Provider(
-            fileController,
-            PageStateCtx.Provider(pageState, React.Fragment [ child; leaveGuardDialog ])
-        )
-    )
+    FileStateCtx.Provider(fileController, PageStateCtx.Provider(pageState, child))
 
 Vitest.test (
     "ClosablePage shows its content and its Close page button clears the selection and empties the page",
@@ -82,11 +73,8 @@ Vitest.test (
 )
 
 Vitest.test (
-    "the Git conflict and unsupported pages close without asking",
-    fun () -> promise {
-        let pages = ResizeArray<PageState option>()
-        let selections = ResizeArray<ArcSelection>()
-
+    "the Git merge pages have no close button",
+    fun () ->
         let version: FileChoiceVersion = {
             CandidateId = "c"
             SizeBytes = None
@@ -104,42 +92,19 @@ Vitest.test (
         }
 
         let pagesUnderTest = [
-            {|
-                Page = GitUnsupportedTarget.Main { Path = "a.bin"; Reason = None }
-                HasEditor = false
-            |}
-            {|
-                Page = GitFileChoiceConflictTarget.Main choicePage
-                HasEditor = false
-            |}
-            {|
-                Page =
-                    GitMergeConflictTarget.Main {
-                        Path = "a.txt"
-                        ConflictContent = "<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> other\n"
-                        Handle = { SessionId = "s"; Version = "v" }
-                        WorkspaceVersion = "w"
-                    }
-                HasEditor = true
-            |}
+            GitUnsupportedTarget.Main { Path = "a.bin"; Reason = None }
+            GitFileChoiceConflictTarget.Main choicePage
+            GitMergeConflictTarget.Main {
+                Path = "a.txt"
+                ConflictContent = "<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> other\n"
+                Handle = { SessionId = "s"; Version = "v" }
+                WorkspaceVersion = "w"
+            }
         ]
 
         for page in pagesUnderTest do
-            pages.Clear()
-            selections.Clear()
-            RTL.render (Harness(pages, selections, page.Page)) |> ignore
-
-            // Typed text of the conflict page is dropped on close, so no dialog asks about it.
-            if page.HasEditor then
-                let editor = RTL.screen.getByTestId "renderer-git-merge-resolved-editor"
-                RTL.fireEvent.change (editor :?> HTMLTextAreaElement, {| target = {| value = "edited\n" |} |})
-
-            RTL.fireEvent.click (RTL.screen.getByRole ("button", ByRoleOptions(name = Text "Close page")))
-            do! RTL.waitFor (fun () -> Vitest.expect(pages.Count).toBe 1)
-
-            Vitest.expect(selections.Count).toBe 1
-            Vitest.expect(selections.[0] = ArcSelection.empty).toBe true
-            Vitest.expect(pages.[0].IsNone).toBe true
+            let rendered = RTL.render page
+            Vitest.expect(rendered.container.textContent).not.toBe ""
+            Vitest.expect(RTL.screen.queryByRole("button", ByRoleOptions(name = Text "Close page")).IsNone).toBe true
             RTL.cleanup ()
-    }
 )

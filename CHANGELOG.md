@@ -22,9 +22,8 @@ Planned as 4.0.0. Upgrading from 3.x: see [Upgrading from ARCitISA 3.x to 4.0](d
 
 - The Git sidebar has a History section with the commits of the current branch and the changes in each of them. (by @caroott)
 - The File Picker can select files and folders and insert their ARC-relative paths into a table. Use the **Add paths** menu to add more files or folders to the same list. #1518 (by @Gitarackur)
-- File previews have a close button at the top, like text and ARC files. This includes files without a preview and files that could not be opened. (by @Etschbeijer)
-- The settings page has a close button at the top too. So do Note Search and Validation packages. (by @Etschbeijer)
-- The Git conflict pages have a close button. When you close a Git merge, its changes are dropped. (by @Etschbeijer)
+- PDF files, images and large HTML files have a close button at the top, like text and ARC files. So do files without a preview and files that could not be opened. (by @Etschbeijer)
+- Settings, Note Search, Validation packages and the provenance graph have a close button at the top too. (by @Etschbeijer)
 
 ### 🔄 Changed
 
