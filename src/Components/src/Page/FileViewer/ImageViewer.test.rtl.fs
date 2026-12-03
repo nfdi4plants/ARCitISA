@@ -87,3 +87,23 @@ Vitest.test (
         rendered.rerender (ImageViewer.Main("image/gif", otherContent, "a.png"))
         Vitest.expect(rendered.container.querySelector("pre").textContent).not.toContain "Dimensions:"
 )
+
+Vitest.test (
+    "additional info belongs to the shown content",
+    fun () -> promise {
+        let metadata (rendered: RenderResult) =
+            rendered.container.querySelector("pre").textContent
+
+        let hasInfo (rendered: RenderResult) =
+            RTL.waitFor (fun () -> Vitest.expect(metadata rendered).toContain "Additional info:")
+
+        let rendered = RTL.render (ImageViewer.Main("image/png", content, "a.png"))
+        do! hasInfo rendered
+
+        rendered.rerender (ImageViewer.Main("image/jpeg", content, "a.png"))
+        do! hasInfo rendered
+
+        rendered.rerender (ImageViewer.Main("image/gif", otherContent, "a.png"))
+        Vitest.expect(metadata rendered).not.toContain "Additional info:"
+    }
+)

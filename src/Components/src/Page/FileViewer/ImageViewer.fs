@@ -7,6 +7,12 @@ open Arcitisa.Components.Composite.EditorToolbar
 
 module private ImageMetadata =
 
+    type Dimensions = {
+        ImageUrl: string
+        Width: int
+        Height: int
+    }
+
     [<Import("parse", "exifr")>]
     let parse (dataUrl: string) : JS.Promise<obj> = jsNative
 
@@ -39,15 +45,15 @@ type ImageViewer =
         let exifState, setExifState = React.useState<(string * string) option> (None)
 
         let dimensionsState, setDimensionsState =
-            React.useState<(string * (int * int)) option> (None)
+            React.useState<ImageMetadata.Dimensions option> (None)
 
         let exifMetadata =
             exifState |> Option.filter (fun (url, _) -> url = imageUrl) |> Option.map snd
 
         let dimensions =
             dimensionsState
-            |> Option.filter (fun (url, _) -> url = imageUrl)
-            |> Option.map snd
+            |> Option.filter (fun value -> value.ImageUrl = imageUrl)
+            |> Option.map (fun value -> value.Width, value.Height)
 
         let fileSize = Helper.Base64.byteLength base64Content / 1024
 
@@ -75,7 +81,7 @@ type ImageViewer =
                     member _.Dispose() = cancelled.Value <- true
                 }
             ),
-            [| box base64Content |]
+            [| box imageUrl |]
         )
 
         Html.div [
@@ -99,10 +105,11 @@ type ImageViewer =
                                     prop.className "swt:max-h-full swt:max-w-full swt:object-contain"
                                     prop.onLoad (fun event ->
                                         setDimensionsState (
-                                            Some(
-                                                imageUrl,
-                                                (ImageMetadata.naturalWidth event, ImageMetadata.naturalHeight event)
-                                            )
+                                            Some {
+                                                ImageUrl = imageUrl
+                                                Width = ImageMetadata.naturalWidth event
+                                                Height = ImageMetadata.naturalHeight event
+                                            }
                                         )
                                     )
                                     prop.onError (fun (_: Browser.Types.Event) -> setFailedImageUrl (Some imageUrl))
