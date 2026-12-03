@@ -34,7 +34,7 @@ let private Harness (pages: ResizeArray<PageState option>, selections: ResizeArr
     FileStateCtx.Provider(fileController, PageStateCtx.Provider(pageState, child))
 
 Vitest.test (
-    "ClosablePage and the file viewer page show their content, and Close page clears the selection and empties the page",
+    "ClosablePage, the file viewer page and the Git unsupported page show their content, and Close page clears the selection and empties the page",
     fun () -> promise {
         let entries = [
             {|
@@ -44,6 +44,10 @@ Vitest.test (
             {|
                 Page = FileViewerTarget(PageState.HtmlPage("PHA+SGk8L3A+", "a.html"))
                 Text = "Metadata"
+            |}
+            {|
+                Page = GitUnsupportedTarget.Main { Path = "a.bin"; Reason = None }
+                Text = "Preview not available"
             |}
         ]
 
@@ -84,7 +88,6 @@ Vitest.test (
         }
 
         let pagesUnderTest = [
-            GitUnsupportedTarget.Main { Path = "a.bin"; Reason = None }
             GitFileChoiceConflictTarget.Main choicePage
             GitMergeConflictTarget.Main {
                 Path = "a.txt"
