@@ -343,8 +343,8 @@ let loadWholeTreeAsync (root: string) (caseInsensitive: bool) : JS.Promise<Index
 
 /// Sets the known disk versions of a vault to the current files, as a load does. A test makes its external change afterwards.
 let seedKnownDisk (vault: ArcVault) : JS.Promise<unit> = promise {
-    let! snapshot = vault.DiskScan vault.isCaseInsensitive vault.path.Value
-    vault.KnownDisk <- Some snapshot
+    let! snapshot = vault.Sync.DiskScan vault.isCaseInsensitive vault.path.Value
+    vault.Sync.KnownDisk <- Some snapshot
 }
 
 [<Import("utimes", "fs/promises")>]
@@ -381,3 +381,6 @@ let withAsyncCleanup cleanup operation = promise {
     | Error operationError, _ -> return raise operationError
     | Ok _, Error cleanupError -> return raise cleanupError
 }
+
+[<Emit("Object.assign(new Error($0), { code: $1 })")>]
+let nodeError (message: string) (code: string) : exn = jsNative

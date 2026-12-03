@@ -4,7 +4,7 @@ open Fable.Core
 open Fable.Electron
 open Fable.Electron.Main
 open Main
-open Main.ArcVaultHelper
+open Main.Helper.ArcErrors
 open Arcitisa.Electron.Shared.IPCTypes
 
 let private noVaultError (windowId: int) =

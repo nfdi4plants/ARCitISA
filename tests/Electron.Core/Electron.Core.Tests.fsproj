@@ -41,6 +41,13 @@
     <Compile Include="EnsureNotesFolder.test.fs" />
     <Compile Include="IpcArchitectureReview.test.fs" />
     <Compile Include="ArcFileSystemHelper.test.fs" />
+    <Compile Include="FileSystemIO.test.fs" />
+    <Compile Include="ArcRootRename.test.fs" />
+    <Compile Include="WindowFactory.test.fs" />
+    <Compile Include="FileWatcherConfig.test.fs" />
+    <Compile Include="FileImportCoordinator.test.fs" />
+    <Compile Include="FileImportAuthorization.test.fs" />
+    <Compile Include="TextDocumentReader.test.fs" />
     <Compile Include="FilesystemBindings.test.fs" />
     <Compile Include="MarkdownResolverService.test.fs" />
     <Compile Include="TextDocumentIO.test.fs" />

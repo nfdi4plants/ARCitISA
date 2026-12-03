@@ -5,10 +5,8 @@ open ARCtrl
 open Fable.Core
 open Main.ArcVault
 open Main.ArcVaultState
-open Main.ArcVaultLargeObjects
-open Main.ArcVaultFileTree
-open Main.ArcVaultFileWatcher
-open Main.ArcVaultHelper
+open Main.Services.FileWatcher
+open Main.Services.FileWatcher.FileWatcherConfig
 open Main.Bindings
 open Main.Bindings.Filesystem
 open Main.Bindings.Path
@@ -18,7 +16,7 @@ open Arcitisa.Electron.Shared.IPCTypes
 open Arcitisa.Electron.Shared.IPCTypes.MainToRendererIpc
 open Vitest
 
-module WatcherHelpers = Main.WatcherHelpers
+module WatcherHelpers = Main.Services.FileWatcher.WatcherHelpers
 
 /// A chokidar stand-in that tests drive by hand.
 [<Emit("(() => { const handlers = {}; const w = { closed: false, on(e, cb) { (handlers[e] = handlers[e] || []).push(cb); return w; }, emit(e, ...a) { for (const cb of handlers[e] || []) cb(...a); }, close() { w.closed = true; return Promise.resolve(); }, add() { return w; }, unwatch() { return w; }, getWatched() { return {}; } }; return w; })()")>]
@@ -74,8 +72,8 @@ let private waitUntil (what: string) (timeoutMs: int) (condition: unit -> bool) 
 
 /// No reload timer is armed and nothing is queued.
 let private isWatcherQuiet (vault: ArcVault) =
-    vault.fileWatcherReloadArcTimeout.IsNone
-    && vault.fileWatcherPendingEvents.Count = 0
+    vault.FileWatcher.FileWatcherReloadArcTimeout.IsNone
+    && vault.FileWatcher.FileWatcherPendingEvents.Count = 0
 
 let private isUnavailable (state: FileWatcherState) =
     match state with
@@ -188,17 +186,17 @@ Vitest.describe (
                         let! loadedArc = TestHelpers.loadArcAsync arcPath
                         let vault = newVault arcPath
                         vault.SetArc loadedArc
-                        do! vault.EnqueueFileTreeScan()
+                        do! vault.FileTree.EnqueueFileTreeScan()
                         do! TestHelpers.seedKnownDisk vault
 
                         // The batch has to re-add the entry, so the single reconcile job shows as one publish.
                         let root = Main.FileTreeCreator.normalizeRootPath arcPath
 
-                        vault.FileTreeWriter.Tree.RemoveSubtree(root + "/studies/S1/isa.study.xlsx")
+                        vault.FileTree.Writer.Tree.RemoveSubtree(root + "/studies/S1/isa.study.xlsx")
                         |> ignore
 
                         let publishCount = ref 0
-                        vault.FileTreeWriter.Publish <- fun _ -> publishCount.Value <- publishCount.Value + 1
+                        vault.FileTree.Writer.Publish <- fun _ -> publishCount.Value <- publishCount.Value + 1
 
                         // A real atomic save writes new bytes, so the replacement comes from an edited copy of the ARC.
                         let alternatePath = join [| dirname arcPath; "alternate" |]
@@ -206,17 +204,19 @@ Vitest.describe (
                         alternateArc.GetStudy("S1").Title <- Some "Atomic save"
                         do! alternateArc.WriteAsync alternatePath
 
-                        vault.FileWatcherFactory <- fun path polling -> createFileWatcherWith fastTuning path polling
+                        vault.FileWatcher.FileWatcherFactory <-
+                            fun path polling -> createFileWatcherWith fastTuning path polling
+
                         let mergeCount = ref 0
 
-                        let realLoad = vault.SnapshotLoad
+                        let realLoad = vault.Sync.SnapshotLoad
 
-                        vault.SnapshotLoad <-
+                        vault.Sync.SnapshotLoad <-
                             fun path ->
                                 mergeCount.Value <- mergeCount.Value + 1
                                 realLoad path
 
-                        let! outcome = vault.StartFileWatcherAsync(false)
+                        let! outcome = vault.FileWatcher.StartFileWatcherAsync(false)
 
                         Vitest
                             .expect(
@@ -249,7 +249,7 @@ Vitest.describe (
                                 return Error error
                         }
 
-                        do! vault.StopFileWatcher()
+                        do! vault.FileWatcher.StopFileWatcher()
 
                         match settled with
                         | Ok count -> Vitest.expect(count).toBe 1
@@ -271,9 +271,9 @@ Vitest.describe (
                         do! TestHelpers.seedKnownDisk vault
                         vault.isInitializingArc <- true
                         let fake = createFakeWatcher ()
-                        vault.FileWatcherFactory <- readyShortlyFactory fake
+                        vault.FileWatcher.FileWatcherFactory <- readyShortlyFactory fake
 
-                        let! _ = vault.StartFileWatcherAsync()
+                        let! _ = vault.FileWatcher.StartFileWatcherAsync()
 
                         let! diskArc = TestHelpers.loadArcAsync arcPath
                         diskArc.GetStudy("S1").Title <- Some "Changed on disk"
@@ -281,13 +281,13 @@ Vitest.describe (
 
                         emitFileEvent fake "change" (join [| arcPath; "studies/S1/isa.study.xlsx" |])
 
-                        Vitest.expect(vault.BufferedFileWatcherEvents.Count).toBe 1
-                        Vitest.expect(vault.fileWatcherPendingEvents.Count).toBe 0
+                        Vitest.expect(vault.FileWatcher.BufferedFileWatcherEvents.Count).toBe 1
+                        Vitest.expect(vault.FileWatcher.FileWatcherPendingEvents.Count).toBe 0
 
                         do! vault.FinalizeArcInitialization(Main.IndexedFileTree.IndexedFileTree(false))
 
-                        Vitest.expect(vault.BufferedFileWatcherEvents.Count).toBe 0
-                        Vitest.expect(vault.fileWatcherPendingEvents.Count).toBe 1
+                        Vitest.expect(vault.FileWatcher.BufferedFileWatcherEvents.Count).toBe 0
+                        Vitest.expect(vault.FileWatcher.FileWatcherPendingEvents.Count).toBe 1
 
                         do!
                             waitUntil
@@ -296,7 +296,7 @@ Vitest.describe (
                                 (fun () -> vault.arc.Value.GetStudy("S1").Title = Some "Changed on disk")
 
                         do! waitUntil "the reload to settle" 10000 (fun () -> isWatcherQuiet vault)
-                        do! vault.StopFileWatcher()
+                        do! vault.FileWatcher.StopFileWatcher()
                     })
         )
 
@@ -307,11 +307,11 @@ Vitest.describe (
                     seedEntities
                     (fun arcPath -> promise {
                         let vault = newVault arcPath
-                        vault.FileWatcherReadinessTimeoutMs <- 50
+                        vault.FileWatcher.FileWatcherReadinessTimeoutMs <- 50
                         let fake = createFakeWatcher ()
-                        vault.FileWatcherFactory <- fun _ _ -> unbox<Chokidar.IWatcher> fake
+                        vault.FileWatcher.FileWatcherFactory <- fun _ _ -> unbox<Chokidar.IWatcher> fake
 
-                        let! outcome = vault.StartFileWatcherAsync()
+                        let! outcome = vault.FileWatcher.StartFileWatcherAsync()
 
                         Vitest
                             .expect(
@@ -323,11 +323,11 @@ Vitest.describe (
                             true
 
                         Vitest.expect(isClosed fake).toBe true
-                        Vitest.expect(vault.watcher.IsNone).toBe true
+                        Vitest.expect(vault.FileWatcher.Watcher.IsNone).toBe true
 
                         Vitest
                             .expect(
-                                match vault.fileWatcherState with
+                                match vault.FileWatcher.FileWatcherState with
                                 | FileWatcherState.Degraded _ -> true
                                 | _ -> false
                             )
@@ -343,24 +343,24 @@ Vitest.describe (
                     seedEntities
                     (fun arcPath -> promise {
                         let vault = newVault arcPath
-                        do! vault.EnqueueFileTreeScan()
+                        do! vault.FileTree.EnqueueFileTreeScan()
                         let root = Main.FileTreeCreator.normalizeRootPath arcPath
-                        vault.FileWatcherRestartBackoffMs <- [| 20; 40; 60 |]
+                        vault.FileWatcher.FileWatcherRestartBackoffMs <- [| 20; 40; 60 |]
                         let created = ResizeArray<obj>()
 
-                        vault.FileWatcherFactory <-
+                        vault.FileWatcher.FileWatcherFactory <-
                             fun _ _ ->
                                 let fake = createFakeWatcher ()
                                 created.Add fake
                                 JS.setTimeout (fun () -> emitSignal fake "ready") 1 |> ignore
                                 unbox<Chokidar.IWatcher> fake
 
-                        let! _ = vault.StartFileWatcherAsync()
-                        Vitest.expect(vault.fileWatcherState).toEqual FileWatcherState.Running
+                        let! _ = vault.FileWatcher.StartFileWatcherAsync()
+                        Vitest.expect(vault.FileWatcher.FileWatcherState).toEqual FileWatcherState.Running
 
                         // The new folder appears while the watcher is down. Only a revalidation finds it.
                         writePayloadFile arcPath "missed/file.txt" "x"
-                        let scanCountBefore = vault.FileTreeWriter.TreeVersion
+                        let scanCountBefore = vault.FileTree.Writer.TreeVersion
 
                         emitError created.[0] "watch failed" "EIO"
                         do! waitUntil "the replacement watcher" 5000 (fun () -> created.Count = 2)
@@ -370,7 +370,7 @@ Vitest.describe (
                             waitUntil
                                 "the running state"
                                 5000
-                                (fun () -> vault.fileWatcherState = FileWatcherState.Running)
+                                (fun () -> vault.FileWatcher.FileWatcherState = FileWatcherState.Running)
 
                         // The writer job adds the entry before it bumps the version, so the wait covers both.
                         do!
@@ -378,13 +378,13 @@ Vitest.describe (
                                 "the revalidated tree"
                                 10000
                                 (fun () ->
-                                    vault.FileTreeWriter.TreeVersion > scanCountBefore
-                                    && (vault.FileTreeWriter.Tree.TryFind(root + "/missed")).IsSome
+                                    vault.FileTree.Writer.TreeVersion > scanCountBefore
+                                    && (vault.FileTree.Writer.Tree.TryFind(root + "/missed")).IsSome
                                 )
 
-                        Vitest.expect(vault.FileTreeWriter.TreeVersion).toBe (scanCountBefore + 1)
+                        Vitest.expect(vault.FileTree.Writer.TreeVersion).toBe (scanCountBefore + 1)
                         do! waitUntil "the reload to settle" 10000 (fun () -> isWatcherQuiet vault)
-                        do! vault.StopFileWatcher()
+                        do! vault.FileWatcher.StopFileWatcher()
                     })
         )
 
@@ -396,19 +396,19 @@ Vitest.describe (
                     (fun arcPath -> promise {
                         let vault = newVault arcPath
                         let fake = createFakeWatcher ()
-                        vault.FileWatcherFactory <- readyShortlyFactory fake
-                        let! _ = vault.StartFileWatcherAsync()
+                        vault.FileWatcher.FileWatcherFactory <- readyShortlyFactory fake
+                        let! _ = vault.FileWatcher.StartFileWatcherAsync()
 
                         emitErrorAt fake "denied" "EPERM" "/arc/locked"
                         emitErrorAt fake "denied" "EPERM" "/arc/locked"
                         emitErrorAt fake "denied" "EACCES" "/arc/locked"
 
-                        Vitest.expect(vault.fileWatcherState).toEqual FileWatcherState.Running
-                        Vitest.expect(vault.watcher.IsSome).toBe true
+                        Vitest.expect(vault.FileWatcher.FileWatcherState).toEqual FileWatcherState.Running
+                        Vitest.expect(vault.FileWatcher.Watcher.IsSome).toBe true
                         Vitest.expect(isClosed fake).toBe false
-                        Vitest.expect(vault.FileWatcherRestartTimeout.IsNone).toBe true
-                        Vitest.expect(vault.ReportedFileWatcherPermissionErrors.Count).toBe 2
-                        do! vault.StopFileWatcher()
+                        Vitest.expect(vault.FileWatcher.FileWatcherRestartTimeout.IsNone).toBe true
+                        Vitest.expect(vault.FileWatcher.ReportedFileWatcherPermissionErrors.Count).toBe 2
+                        do! vault.FileWatcher.StopFileWatcher()
                     })
         )
 
@@ -419,17 +419,17 @@ Vitest.describe (
                     seedEntities
                     (fun arcPath -> promise {
                         let vault = newVault arcPath
-                        vault.FileWatcherReadinessTimeoutMs <- 60000
+                        vault.FileWatcher.FileWatcherReadinessTimeoutMs <- 60000
                         let fake = createFakeWatcher ()
-                        vault.FileWatcherFactory <- fun _ _ -> unbox<Chokidar.IWatcher> fake
+                        vault.FileWatcher.FileWatcherFactory <- fun _ _ -> unbox<Chokidar.IWatcher> fake
 
                         // The outcome is collected through a callback, so the start has begun before the stop runs.
                         let startOutcome = ref None
 
-                        vault.StartFileWatcherAsync()
+                        vault.FileWatcher.StartFileWatcherAsync()
                         |> Promise.iter (fun value -> startOutcome.Value <- Some value)
 
-                        do! vault.StopFileWatcher()
+                        do! vault.FileWatcher.StopFileWatcher()
                         do! waitUntil "the start to settle" 2000 (fun () -> startOutcome.Value.IsSome)
                         let outcome = startOutcome.Value.Value
 
@@ -442,8 +442,8 @@ Vitest.describe (
                             .toBe
                             true
 
-                        Vitest.expect(vault.fileWatcherState).toEqual FileWatcherState.Stopped
-                        Vitest.expect(vault.watcher.IsNone).toBe true
+                        Vitest.expect(vault.FileWatcher.FileWatcherState).toEqual FileWatcherState.Stopped
+                        Vitest.expect(vault.FileWatcher.Watcher.IsNone).toBe true
                         Vitest.expect(isClosed fake).toBe true
                     })
         )
@@ -456,11 +456,11 @@ Vitest.describe (
                     (fun arcPath -> promise {
                         let vault = newVault arcPath
                         vault.isInitializingArc <- true
-                        vault.FileWatcherReadinessTimeoutMs <- 50
-                        vault.FileWatcherRestartBackoffMs <- [| 20; 20; 20 |]
+                        vault.FileWatcher.FileWatcherReadinessTimeoutMs <- 50
+                        vault.FileWatcher.FileWatcherRestartBackoffMs <- [| 20; 20; 20 |]
                         let created = ResizeArray<obj>()
 
-                        vault.FileWatcherFactory <-
+                        vault.FileWatcher.FileWatcherFactory <-
                             fun _ _ ->
                                 let fake = createFakeWatcher ()
                                 created.Add fake
@@ -472,13 +472,13 @@ Vitest.describe (
 
                         do! vault.Startup()
 
-                        Vitest.expect(vault.FileWatcherRestartTimeout.IsSome).toBe true
+                        Vitest.expect(vault.FileWatcher.FileWatcherRestartTimeout.IsSome).toBe true
 
                         // The timer fires several times while initializing and waits at the same backoff step.
                         do! Promise.sleep 200
                         Vitest.expect(created.Count).toBe 1
-                        Vitest.expect(vault.FileWatcherRestartTimeout.IsSome).toBe true
-                        Vitest.expect(vault.FileWatcherRestartAttempt).toBe 1
+                        Vitest.expect(vault.FileWatcher.FileWatcherRestartTimeout.IsSome).toBe true
+                        Vitest.expect(vault.FileWatcher.FileWatcherRestartAttempt).toBe 1
 
                         vault.isInitializingArc <- false
                         do! waitUntil "the restarted watcher" 5000 (fun () -> created.Count = 2)
@@ -487,9 +487,9 @@ Vitest.describe (
                             waitUntil
                                 "the running state"
                                 5000
-                                (fun () -> vault.fileWatcherState = FileWatcherState.Running)
+                                (fun () -> vault.FileWatcher.FileWatcherState = FileWatcherState.Running)
 
-                        do! vault.StopFileWatcher()
+                        do! vault.FileWatcher.StopFileWatcher()
                     })
         )
 
@@ -500,10 +500,10 @@ Vitest.describe (
                     seedEntities
                     (fun arcPath -> promise {
                         let vault = newVault arcPath
-                        do! vault.StopFileWatcher()
-                        vault.ScheduleFileWatcherRestart None
-                        Vitest.expect(vault.FileWatcherRestartTimeout.IsNone).toBe true
-                        Vitest.expect(vault.fileWatcherState).toEqual FileWatcherState.Stopped
+                        do! vault.FileWatcher.StopFileWatcher()
+                        vault.FileWatcher.ScheduleFileWatcherRestart None
+                        Vitest.expect(vault.FileWatcher.FileWatcherRestartTimeout.IsNone).toBe true
+                        Vitest.expect(vault.FileWatcher.FileWatcherState).toEqual FileWatcherState.Stopped
                     })
         )
 
@@ -520,12 +520,12 @@ Vitest.describe (
                         let watchedRoots = ResizeArray<string>()
                         let fake = createFakeWatcher ()
 
-                        vault.FileWatcherFactory <-
+                        vault.FileWatcher.FileWatcherFactory <-
                             fun root polling ->
                                 watchedRoots.Add root
                                 readyShortlyFactory fake root polling
 
-                        vault.FileWatcherRestartTimeout <- Some(JS.setTimeout ignore 60000)
+                        vault.FileWatcher.FileWatcherRestartTimeout <- Some(JS.setTimeout ignore 60000)
 
                         let! diskArc = TestHelpers.loadArcAsync arcPath
                         diskArc.GetStudy("S1").Title <- Some "Changed before the rename"
@@ -546,12 +546,12 @@ Vitest.describe (
                                         )
 
                                 Vitest.expect(watchedRoots.ToArray()).toEqual [| renamedPath |]
-                                Vitest.expect(vault.FileWatcherRestartTimeout.IsNone).toBe true
-                                vault.CancelFileWatcherRestart()
-                                do! vault.StopFileWatcher()
+                                Vitest.expect(vault.FileWatcher.FileWatcherRestartTimeout.IsNone).toBe true
+                                vault.FileWatcher.CancelFileWatcherRestart()
+                                do! vault.FileWatcher.StopFileWatcher()
                         finally
-                            vault.CancelFileWatcherRestart()
-                            vault.ClearPendingFileWatcherState()
+                            vault.FileWatcher.CancelFileWatcherRestart()
+                            vault.FileWatcher.ClearPendingFileWatcherState()
                     })
         )
 
@@ -562,11 +562,11 @@ Vitest.describe (
                     seedEntities
                     (fun arcPath -> promise {
                         let vault = newVault arcPath
-                        vault.FileWatcherReadinessTimeoutMs <- 30
-                        vault.FileWatcherRestartBackoffMs <- [| 60000 |]
+                        vault.FileWatcher.FileWatcherReadinessTimeoutMs <- 30
+                        vault.FileWatcher.FileWatcherRestartBackoffMs <- [| 60000 |]
                         let fake = createFakeWatcher ()
-                        vault.FileWatcherFactory <- fun _ _ -> unbox<Chokidar.IWatcher> fake
-                        vault.FileWatcherRestartTimeout <- Some(JS.setTimeout ignore 60000)
+                        vault.FileWatcher.FileWatcherFactory <- fun _ _ -> unbox<Chokidar.IWatcher> fake
+                        vault.FileWatcher.FileWatcherRestartTimeout <- Some(JS.setTimeout ignore 60000)
 
                         try
                             match! vault.RenameOpenArcRoot "renamed-restart-timeout" with
@@ -576,13 +576,13 @@ Vitest.describe (
                                     waitUntil
                                         "the next restart"
                                         5000
-                                        (fun () -> vault.FileWatcherRestartTimeout.IsSome)
+                                        (fun () -> vault.FileWatcher.FileWatcherRestartTimeout.IsSome)
 
-                                vault.CancelFileWatcherRestart()
-                                do! vault.StopFileWatcher()
+                                vault.FileWatcher.CancelFileWatcherRestart()
+                                do! vault.FileWatcher.StopFileWatcher()
                         finally
-                            vault.CancelFileWatcherRestart()
-                            vault.ClearPendingFileWatcherState()
+                            vault.FileWatcher.CancelFileWatcherRestart()
+                            vault.FileWatcher.ClearPendingFileWatcherState()
                     })
         )
 
@@ -595,7 +595,7 @@ Vitest.describe (
                         let vault = newVault arcPath
                         let created = ResizeArray<obj>()
 
-                        vault.FileWatcherFactory <-
+                        vault.FileWatcher.FileWatcherFactory <-
                             fun root polling ->
                                 let fake = createFakeWatcher ()
                                 created.Add fake
@@ -605,9 +605,9 @@ Vitest.describe (
                                 else
                                     unbox<Chokidar.IWatcher> fake
 
-                        let! _ = vault.StartFileWatcherAsync()
-                        vault.FileWatcherReadinessTimeoutMs <- 30
-                        vault.FileWatcherRestartBackoffMs <- [| 60000 |]
+                        let! _ = vault.FileWatcher.StartFileWatcherAsync()
+                        vault.FileWatcher.FileWatcherReadinessTimeoutMs <- 30
+                        vault.FileWatcher.FileWatcherRestartBackoffMs <- [| 60000 |]
 
                         try
                             match! vault.RenameOpenArcRoot "renamed-running-timeout" with
@@ -617,12 +617,12 @@ Vitest.describe (
                                     waitUntil
                                         "the backoff restart"
                                         5000
-                                        (fun () -> vault.FileWatcherRestartTimeout.IsSome)
+                                        (fun () -> vault.FileWatcher.FileWatcherRestartTimeout.IsSome)
 
                                 Vitest.expect(created.Count).toBe 2
                         finally
-                            vault.CancelFileWatcherRestart()
-                            vault.ClearPendingFileWatcherState()
+                            vault.FileWatcher.CancelFileWatcherRestart()
+                            vault.FileWatcher.ClearPendingFileWatcherState()
                     })
         )
 
@@ -636,7 +636,7 @@ Vitest.describe (
                         let watchedRoots = ResizeArray<string>()
                         let fake = createFakeWatcher ()
 
-                        vault.FileWatcherFactory <-
+                        vault.FileWatcher.FileWatcherFactory <-
                             fun root polling ->
                                 watchedRoots.Add root
                                 readyShortlyFactory fake root polling
@@ -645,20 +645,25 @@ Vitest.describe (
                             (join [| dirname arcPath; "existing-pending-restart" |])
                             (MkdirOptions(recursive = true))
 
-                        vault.FileWatcherRestartTimeout <- Some(JS.setTimeout ignore 60000)
+                        vault.FileWatcher.FileWatcherRestartTimeout <- Some(JS.setTimeout ignore 60000)
 
                         try
                             match! vault.RenameOpenArcRoot "existing-pending-restart" with
                             | Ok _ -> failwith "Expected the rename to reject an existing destination."
                             | Error _ ->
-                                do! waitUntil "the watcher on the old root" 5000 (fun () -> vault.watcher.IsSome)
+                                do!
+                                    waitUntil
+                                        "the watcher on the old root"
+                                        5000
+                                        (fun () -> vault.FileWatcher.Watcher.IsSome)
+
                                 Vitest.expect(watchedRoots.ToArray()).toEqual [| arcPath |]
-                                Vitest.expect(vault.FileWatcherRestartTimeout.IsNone).toBe true
-                                vault.CancelFileWatcherRestart()
-                                do! vault.StopFileWatcher()
+                                Vitest.expect(vault.FileWatcher.FileWatcherRestartTimeout.IsNone).toBe true
+                                vault.FileWatcher.CancelFileWatcherRestart()
+                                do! vault.FileWatcher.StopFileWatcher()
                         finally
-                            vault.CancelFileWatcherRestart()
-                            vault.ClearPendingFileWatcherState()
+                            vault.FileWatcher.CancelFileWatcherRestart()
+                            vault.FileWatcher.ClearPendingFileWatcherState()
                     })
         )
 
@@ -670,10 +675,10 @@ Vitest.describe (
                     (fun arcPath -> promise {
                         let vault = newVault arcPath
                         vault.isInitializingArc <- true
-                        let! snapshot = vault.GetFileTreeSnapshot()
+                        let! snapshot = vault.FileTree.GetFileTreeSnapshot()
 
                         Vitest.expect(snapshot.entries.Length).toBe 0
-                        Vitest.expect(vault.FileTreeWriter.Tree.Count).toBe 0
+                        Vitest.expect(vault.FileTree.Writer.Tree.Count).toBe 0
                     })
         )
 
@@ -688,8 +693,8 @@ Vitest.describe (
                         vault.SetArc loadedArc
                         vault.isInitializingArc <- true
                         let fake = createFakeWatcher ()
-                        vault.FileWatcherFactory <- readyShortlyFactory fake
-                        let! _ = vault.StartFileWatcherAsync()
+                        vault.FileWatcher.FileWatcherFactory <- readyShortlyFactory fake
+                        let! _ = vault.FileWatcher.StartFileWatcherAsync()
 
                         emitFileEvent fake "change" (join [| arcPath; "studies/S1/isa.study.xlsx" |])
 
@@ -700,15 +705,15 @@ Vitest.describe (
 
                         emitFileEvent fake "change" (join [| arcPath; "assays/A1/isa.assay.xlsx" |])
 
-                        Vitest.expect(vault.BufferedFileWatcherEvents.Count).toBe 2
-                        Vitest.expect(vault.fileWatcherPendingEvents.Count).toBe 0
+                        Vitest.expect(vault.FileWatcher.BufferedFileWatcherEvents.Count).toBe 2
+                        Vitest.expect(vault.FileWatcher.FileWatcherPendingEvents.Count).toBe 0
 
                         do! waitUntil "the initialization to finish" 5000 (fun () -> finalized.Value)
 
-                        Vitest.expect(vault.BufferedFileWatcherEvents.Count).toBe 0
-                        Vitest.expect(vault.fileWatcherPendingEvents.Count).toBe 2
+                        Vitest.expect(vault.FileWatcher.BufferedFileWatcherEvents.Count).toBe 0
+                        Vitest.expect(vault.FileWatcher.FileWatcherPendingEvents.Count).toBe 2
                         do! waitUntil "the reload to settle" 10000 (fun () -> isWatcherQuiet vault)
-                        do! vault.StopFileWatcher()
+                        do! vault.FileWatcher.StopFileWatcher()
                     })
         )
 
@@ -719,10 +724,10 @@ Vitest.describe (
                     seedEntities
                     (fun arcPath -> promise {
                         let vault = newVault arcPath
-                        vault.FileWatcherRestartBackoffMs <- [| 10; 10; 10 |]
+                        vault.FileWatcher.FileWatcherRestartBackoffMs <- [| 10; 10; 10 |]
                         let created = ResizeArray<obj>()
 
-                        vault.FileWatcherFactory <-
+                        vault.FileWatcher.FileWatcherFactory <-
                             fun _ _ ->
                                 let fake = createFakeWatcher ()
                                 let isFirst = created.Count = 0
@@ -736,15 +741,19 @@ Vitest.describe (
 
                                 unbox<Chokidar.IWatcher> fake
 
-                        let! _ = vault.StartFileWatcherAsync()
+                        let! _ = vault.FileWatcher.StartFileWatcherAsync()
 
-                        do! waitUntil "the unavailable state" 10000 (fun () -> isUnavailable vault.fileWatcherState)
+                        do!
+                            waitUntil
+                                "the unavailable state"
+                                10000
+                                (fun () -> isUnavailable vault.FileWatcher.FileWatcherState)
 
                         Vitest.expect(created.Count).toBe 4
                         do! Promise.sleep 200
                         Vitest.expect(created.Count).toBe 4
-                        Vitest.expect(vault.watcher.IsNone).toBe true
-                        do! vault.StopFileWatcher()
+                        Vitest.expect(vault.FileWatcher.Watcher.IsNone).toBe true
+                        do! vault.FileWatcher.StopFileWatcher()
                     })
         )
 
@@ -756,19 +765,19 @@ Vitest.describe (
                     (fun arcPath -> promise {
                         let vault = newVault arcPath
                         let fake = createFakeWatcher ()
-                        vault.FileWatcherFactory <- readyShortlyFactory fake
+                        vault.FileWatcher.FileWatcherFactory <- readyShortlyFactory fake
 
-                        let! _ = vault.StartFileWatcherAsync()
+                        let! _ = vault.FileWatcher.StartFileWatcherAsync()
 
                         emitFileEvent fake "change" (join [| arcPath; "studies/S1/isa.study.xlsx" |])
-                        Vitest.expect(vault.fileWatcherPendingEvents.Count).toBe 1
+                        Vitest.expect(vault.FileWatcher.FileWatcherPendingEvents.Count).toBe 1
 
-                        do! vault.StopFileWatcher()
+                        do! vault.FileWatcher.StopFileWatcher()
                         Vitest.expect(isClosed fake).toBe true
 
                         emitFileEvent fake "change" (join [| arcPath; "studies/S1/isa.study.xlsx" |])
-                        Vitest.expect(vault.fileWatcherPendingEvents.Count).toBe 0
-                        Vitest.expect(vault.BufferedFileWatcherEvents.Count).toBe 0
+                        Vitest.expect(vault.FileWatcher.FileWatcherPendingEvents.Count).toBe 0
+                        Vitest.expect(vault.FileWatcher.BufferedFileWatcherEvents.Count).toBe 0
                     })
         )
 
@@ -779,11 +788,16 @@ Vitest.describe (
                     seedEntities
                     (fun arcPath -> promise {
                         let vault = newVault arcPath
-                        let handleFileEvent = vault._FileEventController watcherApi
+
+                        let handleFileEvent =
+                            vault.FileWatcher.FileEventController(fun isLoading ->
+                                watcherApi.IsLoadingChanges isLoading
+                            )
+
                         handleFileEvent "addDir" (join [| arcPath; "assays/NewAssay" |])
                         handleFileEvent "addDir" (join [| arcPath; "assays/NewAssay/dataset" |])
 
-                        Vitest.expect(vault.fileWatcherPendingEvents.Count).toBe 2
+                        Vitest.expect(vault.FileWatcher.FileWatcherPendingEvents.Count).toBe 2
 
                         do! waitUntil "the batch to be applied" 10000 (fun () -> isWatcherQuiet vault)
                         Vitest.expect(vault.arc.IsNone).toBe true
@@ -861,61 +875,5 @@ Vitest.describe (
                     )
                     .toBe
                     false
-        )
-
-        Vitest.test (
-            "a candidate path relative to the watch root is judged like an absolute one",
-            fun () ->
-                let root = Main.FileTreeCreator.normalizeRootPath "/arc"
-
-                Vitest.expect(isStructuralFileWatcherPath root "assays/A1/isa.assay.xlsx" None).toBe true
-                Vitest.expect(isStructuralFileWatcherPath root "assays/A1/dataset/data.txt" None).toBe false
-                Vitest.expect(isStructuralFileWatcherPath root "studies/S1/isa.study.xlsx" None).toBe true
-                Vitest.expect(isStructuralFileWatcherPath root "../outside/isa.assay.xlsx" None).toBe false
-        )
-
-        Vitest.test (
-            "a staging folder directly inside a zone folder does not look like an entity",
-            fun () ->
-                let staging = ".arcitisa-import-0123456789abcdef0123456789abcdef"
-
-                Vitest.expect(isStructuralFileWatcherPath "/arc" "/arc/assays/A1/isa.assay.xlsx" None).toBe true
-
-                Vitest.expect(isStructuralFileWatcherPath "/arc" $"/arc/assays/{staging}/isa.assay.xlsx" None).toBe
-                    false
-        )
-
-        Vitest.test (
-            "an ARC folder named like a staging folder, or inside a staging folder or .git, is not hidden",
-            fun () ->
-                let staging = ".arcitisa-import-0123456789abcdef0123456789abcdef"
-
-                for arcFolder in
-                    [
-                        $"/tmp/{staging}"
-                        $"/tmp/{staging}/arc"
-                        "/tmp/.git/arc"
-                    ] do
-                    let root = Main.FileTreeCreator.normalizeRootPath arcFolder
-
-                    Vitest.expect(isStructuralFileWatcherPath root (root + "/assays/A1/isa.assay.xlsx") None).toBe true
-                    Vitest.expect(isStructuralFileWatcherPath root "studies/S1/isa.study.xlsx" None).toBe true
-        )
-
-        Vitest.test (
-            "ARCITISA_WATCH_POLLING forces polling on any platform",
-            fun () ->
-                Vitest.expect(resolveFileWatcherPolling "linux" None None).toBe false
-                Vitest.expect(resolveFileWatcherPolling "darwin" None None).toBe false
-                Vitest.expect(resolveFileWatcherPolling "win32" None None).toBe true
-                Vitest.expect(resolveFileWatcherPolling "linux" (Some "1") None).toBe true
-                Vitest.expect(resolveFileWatcherPolling "darwin" (Some "1") None).toBe true
-                Vitest.expect(resolveFileWatcherPolling "linux" (Some "0") None).toBe false
-                Vitest.expect(resolveFileWatcherPolling "linux" (Some "1") (Some false)).toBe false
-
-                let polling = createWatchOptions "/arc" true defaultFileWatcherTuning
-                let native = createWatchOptions "/arc" false defaultFileWatcherTuning
-                Vitest.expect(polling.usePolling).toEqual (Some true)
-                Vitest.expect(native.usePolling).toEqual None
         )
 )

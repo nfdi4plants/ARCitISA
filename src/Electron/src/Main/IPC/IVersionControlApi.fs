@@ -302,15 +302,15 @@ let private withMutatingSessionUsingRefreshPredicate
         | Error error -> return Error error
         | Ok(vault, _) ->
             return!
-                vault.WithExternalOperationScope(
+                vault.Sync.WithExternalOperationScope(
                     announce = true,
                     operation =
                         fun () -> promise {
                             let! result = withSession operationName event operationId true operation mapValue
 
                             if shouldRefresh result then
-                                do! vault.EnqueueFileTreeRevalidateLoaded()
-                                vault.InvalidateLargeObjectIndex()
+                                do! vault.FileTree.EnqueueFileTreeRevalidateLoaded()
+                                vault.LargeObjects.InvalidateLargeObjectIndex()
 
                             return result
                         }
@@ -653,7 +653,7 @@ let api (event: IpcMainInvokeEvent) : IVersionControlApi = {
                 }
 
                 return!
-                    vault.WithExternalOperationScope(
+                    vault.Sync.WithExternalOperationScope(
                         announce = true,
                         operation =
                             fun () -> promise {
@@ -719,8 +719,8 @@ let api (event: IpcMainInvokeEvent) : IVersionControlApi = {
                                         )
 
                                     if resultChangedState result then
-                                        do! vault.EnqueueFileTreeRevalidateLoaded()
-                                        vault.InvalidateLargeObjectIndex()
+                                        do! vault.FileTree.EnqueueFileTreeRevalidateLoaded()
+                                        vault.LargeObjects.InvalidateLargeObjectIndex()
 
                                     return result
                             }

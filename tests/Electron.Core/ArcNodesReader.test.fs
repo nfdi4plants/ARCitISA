@@ -2,7 +2,7 @@ module ElectronCore.ArcNodesReaderTests
 
 open ARCtrl
 open Fable.Core
-open Main
+open Main.Services.ArcReaders
 open Arcitisa.Components.Shared.ProvenanceGrouping.ARCtrlConverter
 open Arcitisa.Electron.Shared.DTOs.ArcNodesDto
 open Vitest

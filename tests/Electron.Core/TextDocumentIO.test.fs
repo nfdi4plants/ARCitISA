@@ -2,10 +2,10 @@ module ElectronCore.TextDocumentIOTests
 
 open Fable.Core
 open Fable.Core.JsInterop
-open Main.ArcVaultHelper
+open Main.Services.TextDocument.TextDocumentReader
 open Main.ArcVault
 open Main.ArcVaultState
-open Main.ArcVaultSync
+open Main.Services.Sync
 open Main.Bindings.Crypto
 open Main.Bindings.Filesystem
 open Main.Bindings.Path
@@ -69,111 +69,6 @@ let private saveOutcome (directory: string) (request: SaveTextFileRequest) = pro
     | Ok(outcome, _) -> return outcome
     | Error error -> return failwith $"The save failed: {error.Message}"
 }
-
-Vitest.describe (
-    "readTextDocumentAsync",
-    fun () ->
-        Vitest.test (
-            "reads plain UTF-8 with the hash of the file bytes",
-            fun () ->
-                withDirectory (fun dir -> promise {
-                    let bytes = utf8 "héllo"
-                    do! writeBytesAsync (join [| dir; "a.txt" |]) bytes
-                    let! dto, info = readText dir "a.txt"
-                    Vitest.expect(dto.content).toBe "héllo"
-                    Vitest.expect(info.encoding).toEqual TextFileEncoding.Utf8
-                    Vitest.expect(info.readOnly).toEqual None
-                    Vitest.expect(info.contentHash).toBe (sha256Hex bytes)
-                    Vitest.expect(info.sizeBytes).toBe (float bytes.Length)
-                })
-        )
-
-        Vitest.test (
-            "reads UTF-8 with a BOM without the BOM in the content",
-            fun () ->
-                withDirectory (fun dir -> promise {
-                    let bytes = bufferConcat [| [| 0xEFuy; 0xBBuy; 0xBFuy |]; utf8 "abc" |]
-                    do! writeBytesAsync (join [| dir; "a.txt" |]) bytes
-                    let! dto, info = readText dir "a.txt"
-                    Vitest.expect(dto.content).toBe "abc"
-                    Vitest.expect(info.encoding).toEqual TextFileEncoding.Utf8Bom
-                    Vitest.expect(info.contentHash).toBe (sha256Hex bytes)
-                })
-        )
-
-        Vitest.test (
-            "reads UTF-16 LE with a BOM",
-            fun () ->
-                withDirectory (fun dir -> promise {
-                    let bytes =
-                        bufferConcat [|
-                            [| 0xFFuy; 0xFEuy |]
-                            bufferFromString "<a/>" "utf16le"
-                        |]
-
-                    do! writeBytesAsync (join [| dir; "a.xml" |]) bytes
-                    let! dto, info = readText dir "a.xml"
-                    Vitest.expect(dto.content).toBe "<a/>"
-                    Vitest.expect(info.encoding).toEqual TextFileEncoding.Utf16LE
-                })
-        )
-
-        Vitest.test (
-            "reads UTF-16 BE with a BOM",
-            fun () ->
-                withDirectory (fun dir -> promise {
-                    let swapped = bufferSwap16 (bufferFromString "<a/>" "utf16le")
-                    do! writeBytesAsync (join [| dir; "a.xml" |]) (bufferConcat [| [| 0xFEuy; 0xFFuy |]; swapped |])
-                    let! dto, info = readText dir "a.xml"
-                    Vitest.expect(dto.content).toBe "<a/>"
-                    Vitest.expect(info.encoding).toEqual TextFileEncoding.Utf16BE
-                })
-        )
-
-        Vitest.test (
-            "reads bytes that are not UTF-8 as read-only Windows-1252",
-            fun () ->
-                withDirectory (fun dir -> promise {
-                    do! writeBytesAsync (join [| dir; "a.txt" |]) [| 0x63uy; 0x61uy; 0x66uy; 0xE9uy |]
-                    let! dto, info = readText dir "a.txt"
-                    Vitest.expect(dto.content).toBe "café"
-                    Vitest.expect(info.encoding).toEqual TextFileEncoding.Windows1252
-                    Vitest.expect(info.readOnly).toEqual (Some TextReadOnlyReason.NotUtf8)
-                })
-        )
-
-        Vitest.test (
-            "marks a 6 MiB file as too large to edit",
-            fun () ->
-                withDirectory (fun dir -> promise {
-                    do! writeBytesAsync (join [| dir; "big.txt" |]) (utf8 (String.replicate (6 * 1024 * 1024) "a"))
-                    let! _, info = readText dir "big.txt"
-                    Vitest.expect(info.readOnly).toEqual (Some TextReadOnlyReason.TooLargeToEdit)
-                })
-        )
-
-        Vitest.test (
-            "reports a UTF-8 BOM file with a NUL byte as binary without info",
-            fun () ->
-                withDirectory (fun dir -> promise {
-                    do! writeBytesAsync (join [| dir; "a.txt" |]) [| 0xEFuy; 0xBBuy; 0xBFuy; 0x61uy; 0uy; 0x62uy |]
-                    let! dto, info = readTextDocumentAsync (join [| dir; "a.txt" |]) "a.txt"
-                    Vitest.expect(dto.noPreview.Value.reason).toEqual NoPreviewReason.Binary
-                    Vitest.expect(info).toEqual None
-                })
-        )
-
-        Vitest.test (
-            "reports a file with a NUL byte as binary without info",
-            fun () ->
-                withDirectory (fun dir -> promise {
-                    do! writeBytesAsync (join [| dir; "a.bin" |]) [| 0x61uy; 0uy; 0x62uy |]
-                    let! dto, info = readTextDocumentAsync (join [| dir; "a.bin" |]) "a.bin"
-                    Vitest.expect(dto.noPreview.Value.reason).toEqual NoPreviewReason.Binary
-                    Vitest.expect(info).toEqual None
-                })
-        )
-)
 
 Vitest.describe (
     "encodeTextContent",
@@ -656,7 +551,7 @@ Vitest.describe (
                 let gate, release = TestHelpers.deferred ()
 
                 let hold =
-                    vault.TryWithExclusiveExternalOperationScope(
+                    vault.Sync.TryWithExclusiveExternalOperationScope(
                         false,
                         fun () -> promise {
                             do! gate
@@ -666,11 +561,11 @@ Vitest.describe (
 
                 do! Promise.sleep 20
 
-                match! vault.TryWithExclusiveExternalOperationScope(false, fun () -> promise { return Ok() }) with
+                match! vault.Sync.TryWithExclusiveExternalOperationScope(false, fun () -> promise { return Ok() }) with
                 | Ok() -> failwith "Expected the scope to be refused."
-                | Error error -> Vitest.expect(Main.ArcVaultSync.isVaultBusyError error).toBe true
+                | Error error -> Vitest.expect(Main.Services.Sync.SyncHelpers.isVaultBusyError error).toBe true
 
-                Vitest.expect(Main.ArcVaultSync.isVaultBusyError (exn "x")).toBe false
+                Vitest.expect(Main.Services.Sync.SyncHelpers.isVaultBusyError (exn "x")).toBe false
                 release ()
                 let! _ = hold
                 ()
@@ -689,7 +584,7 @@ Vitest.describe (
                         let gate, release = TestHelpers.deferred ()
 
                         let hold =
-                            vault.TryWithExclusiveExternalOperationScope(
+                            vault.Sync.TryWithExclusiveExternalOperationScope(
                                 false,
                                 fun () -> promise {
                                     do! gate

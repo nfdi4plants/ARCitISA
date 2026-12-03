@@ -1,4 +1,6 @@
-module Main.FileImportCoordinator
+/// Runs one file import per window and sends its state to the renderer. The throttled publisher limits how often
+/// a caller's progress callback runs.
+module Main.Services.FileImport.FileImportCoordinator
 
 open Fable.Core
 open Fable.Electron.Main

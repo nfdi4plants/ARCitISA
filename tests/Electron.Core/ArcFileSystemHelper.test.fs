@@ -4,7 +4,8 @@ open System
 open Fable.Core
 open Fable.Core.JsInterop
 open Main.Bindings.Path
-open Main.IPC.FileSystemIO
+open Main.Services.FileSystem
+open Main.Services.FileSystem.FileSystemIO
 open Main.Helper.ArcPathContainment
 open Arcitisa.Components.Shared
 open Arcitisa.Electron.Shared.FileIOTypes
@@ -14,8 +15,6 @@ open Vitest
 let private fsPromisesDynamic: obj = importAll "fs/promises"
 let private newGuidN () = Guid.NewGuid().ToString("N")
 
-[<Emit("Object.assign(new Error($0), { code: $1 })")>]
-let private nodeError (message: string) (code: string) : exn = jsNative
 
 [<Import("symlink", "fs/promises")>]
 let private symlinkAsync (target: string, path: string) : JS.Promise<unit> = jsNative
@@ -248,42 +247,11 @@ Vitest.describe (
                 Vitest.expect(System.Text.RegularExpressions.Regex.IsMatch(directoryName, exactPattern)).toBe (true)
 
                 Vitest
-                    .expect(Main.ArcVaultHelper.isFileWatcherPathIgnored $"C:/arc/{directoryName}/file.txt")
+                    .expect(
+                        Main.Services.FileWatcher.FileWatcherConfig.isFileWatcherPathIgnored
+                            $"C:/arc/{directoryName}/file.txt"
+                    )
                     .toBe (true)
-        )
-
-        Vitest.test (
-            "ignores LFS backup paths while accepting regular files",
-            fun () ->
-                let guidSuffix = String.replicate 32 "a"
-                let backupPath = $"C:/arc/data.bin.vcs-lfs-backup-{guidSuffix}"
-
-                Vitest.expect(Main.ArcVaultHelper.isFileWatcherPathIgnored backupPath).toBe (true)
-
-                Vitest.expect(Main.ArcVaultHelper.isFileWatcherPathIgnored "C:/arc/data.bin").toBe (false)
-        )
-
-        Vitest.test (
-            "ignores the lock files of open Office and LibreOffice documents, but not regular files or folders",
-            fun () ->
-                // Excel writes `~$Book1.xlsx` next to an open `Book1.xlsx`; `.~$` is kept for older matches.
-                for lockFilePath in
-                    [
-                        "C:/arc/~$Book1.xlsx"
-                        "C:/arc/assays/AssayA/~$Report.docx"
-                        "C:/arc/.~$Book1.xlsx"
-                        "C:/arc/.~lock.Book1.xlsx#"
-                    ] do
-                    Vitest.expect(Main.ArcVaultHelper.isFileWatcherPathIgnored lockFilePath).toBe (true)
-
-                for regularPath in
-                    [
-                        "C:/arc/Book1.xlsx"
-                        "C:/arc/data~$1.xlsx"
-                        "C:/arc/~$drafts"
-                        "C:/arc/~$drafts/notes.md"
-                    ] do
-                    Vitest.expect(Main.ArcVaultHelper.isFileWatcherPathIgnored regularPath).toBe (false)
         )
 
         Vitest.test (
@@ -669,7 +637,10 @@ Vitest.describe (
                         ArcFileSystemHelper.importExternalFilesOnDiskWithTemporaryCleanup
                             (fun _ ->
                                 lifecycleOrder.Add "cleanup"
-                                JS.Constructors.Promise.reject (nodeError "staging directory busy" "EBUSY")
+
+                                JS.Constructors.Promise.reject (
+                                    TestHelpers.nodeError "staging directory busy" "EBUSY"
+                                )
                             )
                             (fun _ -> cleanupErrorWasLogged <- true)
                             arcPath
@@ -2567,27 +2538,5 @@ Vitest.describe (
                     do! expectRelativePathExists arcPath sourceFolder true
                     do! expectRelativePathExists arcPath targetFolder false
                 })
-        )
-
-        Vitest.test (
-            "retries transient recursive remove errors",
-            fun () -> promise {
-                let mutable attempts = 0
-                let targetPath = "/tmp/arcitisa-retry-target"
-
-                let removePathAsync path = promise {
-                    attempts <- attempts + 1
-                    Vitest.expect(path).toBe (targetPath)
-
-                    if attempts < 3 then
-                        return raise (nodeError "directory is still changing" "ENOTEMPTY")
-                }
-
-                match! removePathWithRetriesAsync removePathAsync targetPath with
-                | Error error -> return failwith error.Message
-                | Ok() ->
-                    Vitest.expect(attempts).toBe (3)
-                    return ()
-            }
         )
 )
