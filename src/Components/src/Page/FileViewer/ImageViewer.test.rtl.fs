@@ -17,26 +17,6 @@ let private image () =
 Vitest.afterEach (fun () -> RTL.cleanup ())
 
 Vitest.test (
-    "with onClose the viewer has a Close page button that runs onClose",
-    fun () ->
-        let mutable closed = 0
-
-        RTL.render (ImageViewer.Main("image/png", content, "a.png", onClose = (fun () -> closed <- closed + 1)))
-        |> ignore
-
-        RTL.fireEvent.click (RTL.screen.getByRole ("button", ByRoleOptions(name = Text "Close page")))
-        Vitest.expect(closed).toBe 1
-)
-
-Vitest.test (
-    "without onClose the viewer has no Close page button",
-    fun () ->
-        RTL.render (ImageViewer.Main("image/png", content, "a.png")) |> ignore
-
-        Vitest.expect(RTL.screen.queryByRole("button", ByRoleOptions(name = Text "Close page")).IsNone).toBe true
-)
-
-Vitest.test (
     "shows the content as a data URL image",
     fun () ->
         RTL.render (ImageViewer.Main("image/png", content, "a.png")) |> ignore

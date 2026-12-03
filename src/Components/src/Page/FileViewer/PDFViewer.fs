@@ -5,7 +5,6 @@ open Fable.Core.JsInterop
 open Fable.Core
 open Arcitisa.Components.Primitive
 open Arcitisa.Components.Primitive.LoadingSpinner
-open Arcitisa.Components.Composite.EditorToolbar
 
 module private PDFData =
 
@@ -20,10 +19,8 @@ module private PDFData =
 
 [<Erase; Mangle(false)>]
 type PDFViewer =
-    /// <summary>Shows a PDF file from its base64 content.</summary>
-    /// <param name="onClose">Shows a toolbar with a close button above the PDF. The host decides what closing means.</param>
     [<ReactComponent(true)>]
-    static member Main(filehtml, _path: string, ?onClose: unit -> unit) =
+    static member Main(filehtml, _path: string) =
         // None while loading. atob throws on content that is not base64.
         let pdfUrl, setPdfUrl = React.useState<Result<string, string> option> (None)
 
@@ -42,18 +39,10 @@ type PDFViewer =
         )
 
         Html.div [
-            prop.className "swt:w-full swt:h-full swt:min-h-0 swt:flex swt:flex-col"
+            prop.className "swt:w-full"
             prop.children [
-                match onClose with
-                | Some close -> EditorToolbar.EditorToolbar(ariaLabel = "PDF file", onClose = close)
-                | None -> Html.none
-
                 match pdfUrl with
-                | Some(Ok url) ->
-                    Html.iframe [
-                        prop.src url
-                        prop.className "swt:w-full swt:min-h-0 swt:flex-1"
-                    ]
+                | Some(Ok url) -> Html.iframe [ prop.src url; prop.className "swt:w-full swt:h-full" ]
                 | Some(Error _) ->
                     Html.div [
                         prop.role.alert

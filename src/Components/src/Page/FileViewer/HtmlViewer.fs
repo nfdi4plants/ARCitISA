@@ -2,7 +2,6 @@ namespace Arcitisa.Components.Page.FileViewer
 
 open Feliz
 open Fable.Core
-open Arcitisa.Components.Composite.EditorToolbar
 
 module private HtmlViewerHelpers =
 
@@ -33,10 +32,9 @@ type HtmlViewer =
             prop.className (defaultArg className "swt:block swt:w-full swt:h-full swt:border-none swt:bg-white")
         ]
 
-    /// <summary>An HTML file that is too large to open as text, read as base64. It is decoded as UTF-8.</summary>
-    /// <param name="onClose">Shows a toolbar with a close button above the page. The host decides what closing means.</param>
+    /// An HTML file that is too large to open as text, read as base64. It is decoded as UTF-8.
     [<ReactComponent(true)>]
-    static member Main(base64Content: string, path: string, ?onClose: unit -> unit) =
+    static member Main(base64Content: string, path: string) =
         let decoded =
             React.useMemo (
                 (fun () ->
@@ -51,42 +49,33 @@ type HtmlViewer =
         let fileSize = Helper.Base64.byteLength base64Content / 1024
 
         Html.div [
-            prop.className "swt:w-full swt:h-full swt:min-h-0 swt:flex swt:flex-col"
+            prop.className "swt:w-full swt:h-full swt:overflow-auto swt:p-4"
             prop.children [
-                match onClose with
-                | Some close -> EditorToolbar.EditorToolbar(ariaLabel = "HTML file", onClose = close)
-                | None -> Html.none
+                match decoded with
+                | Ok html -> HtmlViewer.SandboxedFrame html
+                | Error _ ->
+                    Html.div [
+                        prop.role.alert
+                        prop.className "swt:badge swt:badge-error swt:text-error-content"
+                        prop.text "This file is broken or corrupted."
+                    ]
 
                 Html.div [
-                    prop.className "swt:w-full swt:min-h-0 swt:flex-1 swt:overflow-auto swt:p-4"
+                    prop.className "swt:w-full swt:max-w-2xl swt:rounded swt:bg-base-200 swt:p-3"
                     prop.children [
-                        match decoded with
-                        | Ok html -> HtmlViewer.SandboxedFrame html
-                        | Error _ ->
-                            Html.div [
-                                prop.role.alert
-                                prop.className "swt:badge swt:badge-error swt:text-error-content"
-                                prop.text "This file is broken or corrupted."
-                            ]
-
-                        Html.div [
-                            prop.className "swt:w-full swt:max-w-2xl swt:rounded swt:bg-base-200 swt:p-3"
-                            prop.children [
-                                Html.p [
-                                    prop.className "swt:font-bold swt:text-lg"
-                                    prop.text "Metadata"
+                        Html.p [
+                            prop.className "swt:font-bold swt:text-lg"
+                            prop.text "Metadata"
+                        ]
+                        Html.pre [
+                            prop.className "swt:max-h-64 swt:overflow-auto swt:whitespace-pre-wrap"
+                            prop.text (
+                                String.concat "\n" [
+                                    $"File: {path}"
+                                    "MIME type: text/html"
+                                    $"File size: {fileSize} kB"
                                 ]
-                                Html.pre [
-                                    prop.className "swt:max-h-64 swt:overflow-auto swt:whitespace-pre-wrap"
-                                    prop.text (
-                                        String.concat "\n" [
-                                            $"File: {path}"
-                                            "MIME type: text/html"
-                                            $"File size: {fileSize} kB"
-                                        ]
-                                    )
-                                ]
-                            ]
+                            )
                         ]
                     ]
                 ]
