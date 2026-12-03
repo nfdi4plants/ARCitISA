@@ -1573,21 +1573,14 @@ let private isGitPage (page: PageState) =
     | PageState.GitUnsupportedPage _ -> true
     | _ -> false
 
-/// True for the conflict page of the path whose merge resolution was pending in the model.
-let private ownsConfirmedPage (model: GitState) (page: PageState) =
-    match page with
-    | PageState.GitMergeConflictPage conflict -> Some conflict.Path = model.MergeResolutionPendingPath
-    | PageState.GitFileChoiceConflictPage choice -> Some choice.Path = model.MergeResolutionPendingPath
-    | _ -> false
-
 /// Applies a page change through the page state updater, so the leave guard stays out of it. The change only
-/// replaces the current page when `ownsCurrentPage` accepts it. Any other page stays in place.
-let private applyOwnPageChangeCmd (deps: GitDependencies) (ownsCurrentPage: PageState -> bool) =
+/// replaces the current page when it is a Git page. Any other page and an empty main area stay as they are.
+let private replaceGitPageCmd (deps: GitDependencies) =
     let replaceWith (next: PageState option) : Cmd<Msg> = [
         fun _dispatch ->
             deps.updatePageState (fun current ->
                 match current with
-                | Some page when ownsCurrentPage page -> next
+                | Some page when isGitPage page -> next
                 | other -> other
             )
     ]
@@ -6055,7 +6048,7 @@ let private updateCore
 
         nextModel,
         Cmd.batch [
-            applyOwnPageChangeCmd deps (ownsConfirmedPage model) GitPageChange.Clear
+            replaceGitPageCmd deps GitPageChange.Clear
             Cmd.ofMsg RefreshRequested
             reportOperationErrorCmd deps model.CurrentLog "Could not confirm merge resolution" message
         ]
@@ -6131,14 +6124,14 @@ let private updateCore
                     PendingPostMergePush = false
             },
             Cmd.batch [
-                applyOwnPageChangeCmd deps (ownsConfirmedPage model) outcome.PageChange
+                replaceGitPageCmd deps outcome.PageChange
                 Cmd.ofMsg (WriteRequested(Push GitUpdateAcceptance.RequirePreview))
             ]
         else
             // A finalized merge moves the tip, so the history is read again.
             nextModel,
             Cmd.batch [
-                applyOwnPageChangeCmd deps (ownsConfirmedPage model) outcome.PageChange
+                replaceGitPageCmd deps outcome.PageChange
                 if outcome.Finalized then
                     Cmd.ofMsg RefreshRequestedSilently
             ]
@@ -7005,7 +6998,8 @@ let private updateCore
 
         let pageChangeCmd =
             match writeRequest with
-            | AbandonMerge -> applyOwnPageChangeCmd deps isGitPage pageChange
+            | AbandonMerge
+            | FinalizeMerge -> replaceGitPageCmd deps pageChange
             | _ -> applyPageChangeCmd setPageState pageChange
 
         nextModel,

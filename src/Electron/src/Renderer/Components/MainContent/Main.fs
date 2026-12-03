@@ -165,11 +165,7 @@ let Main (appRootPath: ArcRootPath, pageState: PageState option) =
                             )
                         | Some _, Some(PageState.GitDiffPage diffPage) -> GitDiffTarget.Main diffPage
                         | Some _, Some(PageState.GitMergeConflictPage mergeData) ->
-                            // The next conflict, or the same one after a reload, starts with fresh text.
-                            React.KeyedFragment(
-                                $"{mergeData.Path}|{mergeData.Handle.SessionId}|{mergeData.Handle.Version}|{mergeData.WorkspaceVersion}",
-                                [ GitMergeConflictTarget.Main mergeData ]
-                            )
+                            GitMergeConflictTarget.Main mergeData
                         | Some _, Some(PageState.GitFileChoiceConflictPage choiceData) ->
                             GitFileChoiceConflictTarget.Main choiceData
                         | Some _, Some(PageState.GitUnsupportedPage unsupportedPage) ->

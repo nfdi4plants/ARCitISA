@@ -7305,7 +7305,7 @@ Vitest.describe (
         )
 
         Vitest.test (
-            "ConfirmMergeResolutionCompleted replaces only the page of the confirmed path",
+            "ConfirmMergeResolutionCompleted replaces a Git page and leaves any other page",
             fun () -> promise {
                 let state = {
                     GitState.Empty with
@@ -7335,15 +7335,15 @@ Vitest.describe (
                     ConfirmMergeResolutionCompleted(5, Error stale), None
                 ]
 
-                for completion, expectedOwnPage in completions do
+                for completion, expectedGitPage in completions do
                     let guardedPages = ResizeArray<PageState option>()
-                    let otherPage = PageState.UnknownPage
 
                     for shown, expected in
                         [
-                            Some(conflictPage "conflict.txt"), expectedOwnPage
-                            Some(conflictPage "other.txt"), Some(conflictPage "other.txt")
-                            Some otherPage, Some otherPage
+                            Some(conflictPage "conflict.txt"), expectedGitPage
+                            Some(conflictPage "other.txt"), expectedGitPage
+                            Some PageState.UnknownPage, Some PageState.UnknownPage
+                            None, None
                         ] do
                         let deps, shownPage = withShownPage shown defaultDependencies
                         let _, cmd = update deps guardedPages.Add completion state
@@ -7356,41 +7356,43 @@ Vitest.describe (
         )
 
         Vitest.test (
-            "A completed abandon clears a Git page and leaves any other page",
+            "A completed abandon or finalize clears a Git page and leaves any other page",
             fun () -> promise {
                 let conflict = (conflictedStatus [| "conflict.txt" |]).ActiveConflictSession.Value
 
-                let deps, _ =
-                    withShownPage None {
-                        (withRefresh cleanStatus defaultDependencies) with
-                            cancelConflict = fun _ -> promise { return Ok(succeeded ()) }
-                    }
+                let deps = {
+                    (withRefresh cleanStatus defaultDependencies) with
+                        cancelConflict = fun _ -> promise { return Ok(succeeded ()) }
+                        finalizeConflict = fun _ -> promise { return Ok(succeeded (Some "rev")) }
+                }
 
                 let state = {
                     runningState with
                         ActiveConflict = Some conflict
                 }
 
-                let stateAfterRequest, requestCmd =
-                    update deps ignore (WriteRequested AbandonMerge) state
+                for request in [ AbandonMerge; FinalizeMerge ] do
+                    let stateAfterRequest, requestCmd =
+                        update deps ignore (WriteRequested request) state
 
-                let! messages = collectMessages requestCmd
-                let guardedPages = ResizeArray<PageState option>()
+                    let! messages = collectMessages requestCmd
+                    let guardedPages = ResizeArray<PageState option>()
 
-                for shown, expected in
-                    [
-                        Some(conflictPage "conflict.txt"), None
-                        Some PageState.UnknownPage, Some PageState.UnknownPage
-                    ] do
-                    let pageDeps, shownPage = withShownPage shown deps
+                    for shown, expected in
+                        [
+                            Some(conflictPage "conflict.txt"), None
+                            Some PageState.UnknownPage, Some PageState.UnknownPage
+                            None, None
+                        ] do
+                        let pageDeps, shownPage = withShownPage shown deps
 
-                    let _, finishCmd = update pageDeps guardedPages.Add messages[0] stateAfterRequest
+                        let _, finishCmd = update pageDeps guardedPages.Add messages[0] stateAfterRequest
 
-                    let! _ = collectMessages finishCmd
+                        let! _ = collectMessages finishCmd
 
-                    Vitest.expect(shownPage.Value).toEqual expected
+                        Vitest.expect(shownPage.Value).toEqual expected
 
-                Vitest.expect(guardedPages.Count).toBe 0
+                    Vitest.expect(guardedPages.Count).toBe 0
             }
         )
 

@@ -24,8 +24,7 @@ Planned as 4.0.0. Upgrading from 3.x: see [Upgrading from ARCitISA 3.x to 4.0](d
 - The File Picker can select files and folders and insert their ARC-relative paths into a table. Use the **Add paths** menu to add more files or folders to the same list. #1518 (by @Gitarackur)
 - File previews have a close button at the top, like text and ARC files. This includes files without a preview and files that could not be opened. (by @Etschbeijer)
 - The settings page has a close button at the top too. So do Note Search and Validation packages. (by @Etschbeijer)
-- The provenance graph and the Git conflict pages have a close button. (by @Etschbeijer)
-- Leaving a merge conflict with unsaved edits asks first. You can discard the edits or confirm the merge. (by @Etschbeijer)
+- The provenance graph and the Git conflict pages have a close button. Closing a conflict drops edits you have not confirmed. (by @Etschbeijer)
 
 ### 🔄 Changed
 
@@ -39,6 +38,7 @@ Planned as 4.0.0. Upgrading from 3.x: see [Upgrading from ARCitISA 3.x to 4.0](d
 - The rename has affected some user preferences, the clipboard format, temporary files and the Excel add-in manifest. Some preferences reset once, see the upgrade guide. (by @Freymaurer)
 - The changelog and Git diffs use the same close button as files. The DataHub browser does too. (by @Etschbeijer)
 - Closing a page also clears the selection in the file explorer, the same as closing a file. (by @Etschbeijer)
+- A finished or abandoned merge no longer replaces a page you opened in the meantime. (by @Etschbeijer)
 
 ### 🐛 Fixed
 

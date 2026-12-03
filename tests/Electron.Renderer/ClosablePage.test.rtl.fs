@@ -1,5 +1,7 @@
 module ElectronRenderer.ClosablePageRtlTests
 
+open Browser.Types
+open Fable.Core
 open Feliz
 open Renderer.Components.MainContent.ClosablePage
 open Renderer.Components.MainContent.FileViewerTarget
@@ -11,6 +13,12 @@ open Arcitisa.Components
 open Vitest
 
 Vitest.afterEach (fun () -> RTL.cleanup ())
+
+/// jsdom has no ResizeObserver, and the merge conflict page needs one to mount.
+[<Emit("globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} }")>]
+let private stubResizeObserver () : unit = jsNative
+
+stubResizeObserver ()
 
 let rec private waitUntil (predicate: unit -> bool, attempts: int) = promise {
     if predicate () then
@@ -76,7 +84,7 @@ Vitest.test (
 )
 
 Vitest.test (
-    "the Git pages without unsaved data have the close button",
+    "the Git pages close without asking",
     fun () -> promise {
         let pages = ResizeArray<PageState option>()
         let selections = ResizeArray<ArcSelection>()
@@ -100,12 +108,24 @@ Vitest.test (
         let pagesUnderTest = [
             GitUnsupportedTarget.Main { Path = "a.bin"; Reason = None }
             GitFileChoiceConflictTarget.Main choicePage
+            GitMergeConflictTarget.Main {
+                Path = "a.txt"
+                ConflictContent = "<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> other\n"
+                Handle = { SessionId = "s"; Version = "v" }
+                WorkspaceVersion = "w"
+            }
         ]
 
         for page in pagesUnderTest do
             pages.Clear()
             selections.Clear()
             RTL.render (Harness(pages, selections, page)) |> ignore
+
+            // Typed text of the conflict page is dropped on close, so no dialog asks about it.
+            match RTL.screen.queryByTestId "renderer-git-merge-resolved-editor" with
+            | Some editor ->
+                RTL.fireEvent.change (editor :?> HTMLTextAreaElement, {| target = {| value = "edited\n" |} |})
+            | None -> ()
 
             RTL.fireEvent.click (RTL.screen.getByRole ("button", ByRoleOptions(name = Text "Close")))
             do! waitUntil ((fun () -> pages.Count > 0), 200)

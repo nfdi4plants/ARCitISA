@@ -560,14 +560,6 @@ module private GitMergeConflictViewerInternal =
 [<Erase; Mangle(false)>]
 type GitMergeConflictViewer =
 
-    /// The text the viewer works on: every line ending becomes LF.
-    static member NormalizeText(text: string) : string =
-        GitTextComparisonCore.Text.normalizeLineEndings text
-
-    /// True when the text still has conflict markers. The viewer's Confirm Merge button asks the same question.
-    static member ContainsConflictMarkers(text: string) : bool =
-        GitTextComparisonCore.MergeConflicts.containsConflictMarkers text
-
     [<ReactComponent>]
     static member Viewer
         (
