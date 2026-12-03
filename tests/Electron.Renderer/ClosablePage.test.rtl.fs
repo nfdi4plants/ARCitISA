@@ -82,7 +82,7 @@ Vitest.test (
 )
 
 Vitest.test (
-    "the Git pages close without asking",
+    "the Git conflict and unsupported pages close without asking",
     fun () -> promise {
         let pages = ResizeArray<PageState option>()
         let selections = ResizeArray<ArcSelection>()

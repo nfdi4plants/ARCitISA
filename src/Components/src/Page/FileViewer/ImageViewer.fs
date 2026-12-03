@@ -12,6 +12,8 @@ module private ImageViewerTypes =
         Height: int
     }
 
+    type ExifInfo = { ImageUrl: string; Text: string }
+
 module private ImageMetadata =
 
     [<Import("parse", "exifr")>]
@@ -41,13 +43,16 @@ type ImageViewer =
 
         let failedImageUrl, setFailedImageUrl = React.useState<string option> (None)
         // Each value is kept with the imageUrl it belongs to and shown only for the current one.
-        let exifState, setExifState = React.useState<(string * string) option> (None)
+        let exifState, setExifState =
+            React.useState<ImageViewerTypes.ExifInfo option> (None)
 
         let dimensionsState, setDimensionsState =
             React.useState<ImageViewerTypes.Dimensions option> (None)
 
         let exifMetadata =
-            exifState |> Option.filter (fun (url, _) -> url = imageUrl) |> Option.map snd
+            exifState
+            |> Option.filter (fun value -> value.ImageUrl = imageUrl)
+            |> Option.map (fun value -> value.Text)
 
         let dimensions =
             dimensionsState
@@ -67,12 +72,27 @@ type ImageViewer =
 
                         if not cancelled.Value then
                             if ImageMetadata.isEmpty parsedMetadata then
-                                setExifState (Some(imageUrl, "No additional info found."))
+                                setExifState (
+                                    Some {
+                                        ImageUrl = imageUrl
+                                        Text = "No additional info found."
+                                    }
+                                )
                             else
-                                setExifState (Some(imageUrl, ImageMetadata.stringify parsedMetadata))
+                                setExifState (
+                                    Some {
+                                        ImageUrl = imageUrl
+                                        Text = ImageMetadata.stringify parsedMetadata
+                                    }
+                                )
                     with ex ->
                         if not cancelled.Value then
-                            setExifState (Some(imageUrl, $"No additional info available: {ex.Message}"))
+                            setExifState (
+                                Some {
+                                    ImageUrl = imageUrl
+                                    Text = $"No additional info available: {ex.Message}"
+                                }
+                            )
                 }
                 |> Promise.start
 

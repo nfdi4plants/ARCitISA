@@ -22,7 +22,7 @@ type PDFViewer =
     [<ReactComponent(true)>]
     static member Main(filehtml, _path: string) =
         // None while loading. atob throws on content that is not base64.
-        let pdfUrl, setPdfUrl = React.useState<Result<string, string> option> (None)
+        let pdfUrl, setPdfUrl = React.useState<Result<string, unit> option> (None)
 
         React.useEffect (
             (fun () ->
@@ -31,8 +31,8 @@ type PDFViewer =
 
                     setPdfUrl (Some(Ok url))
                     fun () -> PDFData.revokeUrl url
-                with e ->
-                    setPdfUrl (Some(Error e.Message))
+                with _ ->
+                    setPdfUrl (Some(Error()))
                     ignore
             ),
             [| box filehtml |]
@@ -43,7 +43,7 @@ type PDFViewer =
             prop.children [
                 match pdfUrl with
                 | Some(Ok url) -> Html.iframe [ prop.src url; prop.className "swt:w-full swt:h-full" ]
-                | Some(Error _) ->
+                | Some(Error()) ->
                     Html.div [
                         prop.role.alert
                         prop.className "swt:badge swt:badge-error swt:text-error-content"

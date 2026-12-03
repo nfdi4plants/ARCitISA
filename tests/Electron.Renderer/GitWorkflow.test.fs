@@ -7363,11 +7363,37 @@ Vitest.describe (
                     PageState.GitDiffPage page
 
                 let completions = [
-                    ConfirmMergeResolutionCompleted(5, Ok outcome), Some nextPage
-                    ConfirmMergeResolutionCompleted(5, Error stale), None
+                    {|
+                        State = state
+                        Completion = ConfirmMergeResolutionCompleted(5, Ok outcome)
+                        ExpectedGitPage = Some nextPage
+                    |}
+                    {|
+                        State = state
+                        Completion = ConfirmMergeResolutionCompleted(5, Error stale)
+                        ExpectedGitPage = None
+                    |}
+                    {|
+                        State = {
+                            state with
+                                PendingPostMergePush = true
+                        }
+                        Completion =
+                            ConfirmMergeResolutionCompleted(
+                                5,
+                                Ok {
+                                    outcome with
+                                        NextConflictedPath = None
+                                        PageChange = GitPageChange.Clear
+                                        Finalized = true
+                                }
+                            )
+                        ExpectedGitPage = None
+                    |}
                 ]
 
-                for completion, expectedGitPage in completions do
+                for entry in completions do
+                    let expectedGitPage = entry.ExpectedGitPage
                     let guardedPages = ResizeArray<PageState option>()
 
                     for shown, expected in
@@ -7380,7 +7406,7 @@ Vitest.describe (
                             None, None
                         ] do
                         let deps, shownPage = withShownPage shown defaultDependencies
-                        let _, cmd = update deps guardedPages.Add completion state
+                        let _, cmd = update deps guardedPages.Add entry.Completion entry.State
                         let! _ = collectMessages cmd
 
                         Vitest.expect(shownPage.Value).toEqual expected
