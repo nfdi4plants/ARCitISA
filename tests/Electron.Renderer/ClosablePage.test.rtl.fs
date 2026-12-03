@@ -1,6 +1,6 @@
 module ElectronRenderer.ClosablePageRtlTests
 
-open Fable.Core
+open Fable.Core.JsInterop
 open Feliz
 open Renderer.Components.MainContent.ClosablePage
 open Renderer.Components.MainContent.FileViewerTarget
@@ -13,11 +13,8 @@ open Vitest
 
 Vitest.afterEach (fun () -> RTL.cleanup ())
 
-/// jsdom has no ResizeObserver, and the merge conflict page needs one to mount.
-[<Emit("globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} }")>]
-let private stubResizeObserver () : unit = jsNative
-
-stubResizeObserver ()
+// jsdom has no ResizeObserver, and the merge conflict page needs one to mount.
+emitJsStatement () "globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} }"
 
 /// Provides a page state and a selection setter that record what the page under test does.
 [<ReactComponent>]
@@ -37,38 +34,33 @@ let private Harness (pages: ResizeArray<PageState option>, selections: ResizeArr
     FileStateCtx.Provider(fileController, PageStateCtx.Provider(pageState, child))
 
 Vitest.test (
-    "ClosablePage shows its content and its Close page button clears the selection and empties the page",
+    "ClosablePage and the file viewer page show their content, and Close page clears the selection and empties the page",
     fun () -> promise {
-        let pages = ResizeArray<PageState option>()
-        let selections = ResizeArray<ArcSelection>()
+        let entries = [
+            {|
+                Page = ClosablePage(Html.p "Body")
+                Text = "Body"
+            |}
+            {|
+                Page = FileViewerTarget(PageState.HtmlPage("PHA+SGk8L3A+", "a.html"))
+                Text = "Metadata"
+            |}
+        ]
 
-        RTL.render (Harness(pages, selections, ClosablePage(Html.p "Body"))) |> ignore
+        for entry in entries do
+            let pages = ResizeArray<PageState option>()
+            let selections = ResizeArray<ArcSelection>()
 
-        Vitest.expect(RTL.screen.getByText("Body").textContent).toBe "Body"
-        RTL.fireEvent.click (RTL.screen.getByRole ("button", ByRoleOptions(name = Text "Close page")))
-        do! RTL.waitFor (fun () -> Vitest.expect(pages.Count).toBe 1)
+            RTL.render (Harness(pages, selections, entry.Page)) |> ignore
 
-        Vitest.expect(selections.Count).toBe 1
-        Vitest.expect(selections.[0] = ArcSelection.empty).toBe true
-        Vitest.expect(pages.[0].IsNone).toBe true
-    }
-)
+            RTL.screen.getByText entry.Text |> ignore
+            RTL.fireEvent.click (RTL.screen.getByRole ("button", ByRoleOptions(name = Text "Close page")))
+            do! RTL.waitFor (fun () -> Vitest.expect(pages.Count).toBe 1)
 
-Vitest.test (
-    "the file viewer page closes the file through the Close page button",
-    fun () -> promise {
-        let pages = ResizeArray<PageState option>()
-        let selections = ResizeArray<ArcSelection>()
-
-        RTL.render (Harness(pages, selections, FileViewerTarget(PageState.HtmlPage("PHA+SGk8L3A+", "a.html"))))
-        |> ignore
-
-        RTL.fireEvent.click (RTL.screen.getByRole ("button", ByRoleOptions(name = Text "Close page")))
-        do! RTL.waitFor (fun () -> Vitest.expect(pages.Count).toBe 1)
-
-        Vitest.expect(selections.Count).toBe 1
-        Vitest.expect(selections.[0] = ArcSelection.empty).toBe true
-        Vitest.expect(pages.[0].IsNone).toBe true
+            Vitest.expect(selections.Count).toBe 1
+            Vitest.expect(selections.[0] = ArcSelection.empty).toBe true
+            Vitest.expect(pages.[0].IsNone).toBe true
+            RTL.cleanup ()
     }
 )
 

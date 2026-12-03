@@ -67,32 +67,21 @@ type ImageViewer =
                 let cancelled = ref false
 
                 promise {
-                    try
-                        let! parsedMetadata = ImageMetadata.parse imageUrl
+                    let! text = promise {
+                        try
+                            let! parsedMetadata = ImageMetadata.parse imageUrl
 
-                        if not cancelled.Value then
-                            if ImageMetadata.isEmpty parsedMetadata then
-                                setExifState (
-                                    Some {
-                                        ImageUrl = imageUrl
-                                        Text = "No additional info found."
-                                    }
-                                )
-                            else
-                                setExifState (
-                                    Some {
-                                        ImageUrl = imageUrl
-                                        Text = ImageMetadata.stringify parsedMetadata
-                                    }
-                                )
-                    with ex ->
-                        if not cancelled.Value then
-                            setExifState (
-                                Some {
-                                    ImageUrl = imageUrl
-                                    Text = $"No additional info available: {ex.Message}"
-                                }
-                            )
+                            return
+                                if ImageMetadata.isEmpty parsedMetadata then
+                                    "No additional info found."
+                                else
+                                    ImageMetadata.stringify parsedMetadata
+                        with ex ->
+                            return $"No additional info available: {ex.Message}"
+                    }
+
+                    if not cancelled.Value then
+                        setExifState (Some { ImageUrl = imageUrl; Text = text })
                 }
                 |> Promise.start
 
@@ -126,11 +115,7 @@ type ImageViewer =
                             prop.onError (fun (_: Browser.Types.Event) -> setFailedImageUrl (Some imageUrl))
                         ]
                         if failedImageUrl = Some imageUrl then
-                            Html.div [
-                                prop.role.alert
-                                prop.className "swt:badge swt:badge-error swt:text-error-content"
-                                prop.text "This file is broken or corrupted."
-                            ]
+                            BrokenFileAlert.BrokenFileAlert()
                     ]
 
                 ]

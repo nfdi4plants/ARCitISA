@@ -53,12 +53,7 @@ type HtmlViewer =
             prop.children [
                 match decoded with
                 | Ok html -> HtmlViewer.SandboxedFrame html
-                | Error _ ->
-                    Html.div [
-                        prop.role.alert
-                        prop.className "swt:badge swt:badge-error swt:text-error-content"
-                        prop.text "This file is broken or corrupted."
-                    ]
+                | Error _ -> BrokenFileAlert.BrokenFileAlert()
 
                 Html.div [
                     prop.className "swt:w-full swt:max-w-2xl swt:rounded swt:bg-base-200 swt:p-3"

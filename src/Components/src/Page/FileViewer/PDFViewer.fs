@@ -3,6 +3,7 @@ namespace Arcitisa.Components.Page.FileViewer
 open Feliz
 open Fable.Core.JsInterop
 open Fable.Core
+open Arcitisa.Components.JsBindings
 open Arcitisa.Components.Primitive
 open Arcitisa.Components.Primitive.LoadingSpinner
 
@@ -13,9 +14,6 @@ module private PDFData =
 
     [<Emit("URL.createObjectURL(new Blob([$0], { type: 'application/pdf' }))")>]
     let createUrl (data: obj) : string = jsNative
-
-    [<Emit("URL.revokeObjectURL($0)")>]
-    let revokeUrl (url: string) : unit = jsNative
 
 [<Erase; Mangle(false)>]
 type PDFViewer =
@@ -30,7 +28,7 @@ type PDFViewer =
                     let url = PDFData.createUrl (PDFData.fromBase64 filehtml)
 
                     setPdfUrl (Some(Ok url))
-                    fun () -> PDFData.revokeUrl url
+                    fun () -> Dom.revokeObjectUrl url
                 with _ ->
                     setPdfUrl (Some(Error()))
                     ignore
@@ -43,12 +41,7 @@ type PDFViewer =
             prop.children [
                 match pdfUrl with
                 | Some(Ok url) -> Html.iframe [ prop.src url; prop.className "swt:w-full swt:h-full" ]
-                | Some(Error()) ->
-                    Html.div [
-                        prop.role.alert
-                        prop.className "swt:badge swt:badge-error swt:text-error-content"
-                        prop.text "This file is broken or corrupted."
-                    ]
+                | Some(Error()) -> BrokenFileAlert.BrokenFileAlert()
                 | None -> LoadingSpinner.LoadingSpinner("Loading PDF", size = DaisyuiSize.XL)
             ]
         ]

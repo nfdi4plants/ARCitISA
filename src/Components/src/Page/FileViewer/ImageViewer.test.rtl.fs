@@ -14,6 +14,9 @@ let private largeContent = window.btoa (String.replicate 3072 "a")
 let private image () =
     RTL.screen.getByAltText "Image preview" :?> HTMLImageElement
 
+let private metadata (rendered: RenderResult) =
+    rendered.container.querySelector("pre").textContent
+
 Vitest.afterEach (fun () -> RTL.cleanup ())
 
 Vitest.test (
@@ -28,11 +31,10 @@ Vitest.test (
     "lists the file in the metadata",
     fun () ->
         let rendered = RTL.render (ImageViewer.Main("image/png", largeContent, "a.png"))
-        let text = rendered.container.querySelector("pre").textContent
 
-        Vitest.expect(text).toContain "File: a.png"
-        Vitest.expect(text).toContain "MIME type: image/png"
-        Vitest.expect(text).toContain "File size: 3 kB"
+        Vitest.expect(metadata rendered).toContain "File: a.png"
+        Vitest.expect(metadata rendered).toContain "MIME type: image/png"
+        Vitest.expect(metadata rendered).toContain "File size: 3 kB"
 )
 
 Vitest.test (
@@ -62,26 +64,20 @@ Vitest.test (
         let rendered = RTL.render (ImageViewer.Main("image/png", content, "a.png"))
 
         RTL.fireEvent.custom ("load", image ())
-        Vitest.expect(rendered.container.querySelector("pre").textContent).toContain "Dimensions:"
+        Vitest.expect(metadata rendered).toContain "Dimensions:"
 
         rendered.rerender (ImageViewer.Main("image/gif", otherContent, "a.png"))
-        Vitest.expect(rendered.container.querySelector("pre").textContent).not.toContain "Dimensions:"
+        Vitest.expect(metadata rendered).not.toContain "Dimensions:"
 )
 
 Vitest.test (
     "additional info belongs to the shown content",
     fun () -> promise {
-        let metadata (rendered: RenderResult) =
-            rendered.container.querySelector("pre").textContent
-
-        let hasInfo (rendered: RenderResult) =
-            RTL.waitFor (fun () -> Vitest.expect(metadata rendered).toContain "Additional info:")
-
         let rendered = RTL.render (ImageViewer.Main("image/png", content, "a.png"))
-        do! hasInfo rendered
+        do! RTL.waitFor (fun () -> Vitest.expect(metadata rendered).toContain "Additional info:")
 
         rendered.rerender (ImageViewer.Main("image/jpeg", content, "a.png"))
-        do! hasInfo rendered
+        do! RTL.waitFor (fun () -> Vitest.expect(metadata rendered).toContain "Additional info:")
 
         rendered.rerender (ImageViewer.Main("image/gif", otherContent, "a.png"))
         Vitest.expect(metadata rendered).not.toContain "Additional info:"
