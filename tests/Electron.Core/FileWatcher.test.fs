@@ -12,8 +12,6 @@ open Main.Bindings.Filesystem
 open Main.Bindings.Path
 open Arcitisa.Components.Shared
 open Arcitisa.Electron.Shared.FileIOTypes
-open Arcitisa.Electron.Shared.IPCTypes
-open Arcitisa.Electron.Shared.IPCTypes.MainToRendererIpc
 open Vitest
 
 /// A chokidar stand-in that tests drive by hand.
@@ -42,8 +40,6 @@ let private readyShortlyFactory (fake: obj) =
         unbox<Chokidar.IWatcher> fake
 
 let private noopSink = fun (_: bool) -> ()
-
-let private watcherApi: IArcFileWatcherApi = { IsLoadingChanges = noopSink }
 
 let private withTempArc =
     TestHelpers.withTempArcWith "arcitisa-structural-watcher-" "StructuralWatcherArc"
@@ -787,10 +783,7 @@ Vitest.describe (
                     (fun arcPath -> promise {
                         let vault = newVault arcPath
 
-                        let handleFileEvent =
-                            vault.FileWatcher.FileEventController(fun isLoading ->
-                                watcherApi.IsLoadingChanges isLoading
-                            )
+                        let handleFileEvent = vault.FileWatcher.FileEventController noopSink
 
                         handleFileEvent "addDir" (join [| arcPath; "assays/NewAssay" |])
                         handleFileEvent "addDir" (join [| arcPath; "assays/NewAssay/dataset" |])

@@ -13,9 +13,6 @@ type OpenArcRootRenamePlan = {
     TargetPath: string
 }
 
-let private resolveAbsolutePath (pathValue: string) =
-    Path.resolve [| pathValue |] |> PathHelpers.normalizePath
-
 /// Delays of the ARC root folder rename, passed to FileSystemIO.renameWithRetriesAsync. Windows holds folders longer
 /// (for example while an antivirus scan reads them), so it waits up to 4 s between attempts and 7.4 s in total.
 let renameRetryDelaysMs (platform: string) : int[] =
@@ -50,7 +47,7 @@ let tryBuildOpenArcRootRenamePlan arcPath newName : Result<OpenArcRootRenamePlan
         then
             Error(exn "ARC folder name must be a single folder name without path separators or traversal segments.")
         else
-            let sourcePath = resolveAbsolutePath arcPath
+            let sourcePath = Path.resolve [| arcPath |] |> PathHelpers.normalizePath
             let parentPath = Path.dirname sourcePath
 
             let targetPath =

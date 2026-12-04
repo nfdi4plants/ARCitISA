@@ -119,10 +119,6 @@ type FileTreeService(window: BrowserWindow, vault: VaultContext, initialCaseInse
                 )
             | None -> promise { return () }
 
-    /// True when a directory may load. A root rename or a close replaces the tree anyway.
-    member private _.CanLoadDirectory =
-        (vault.GetPath()).IsSome && context.LifecycleAllowsDirectoryLoad()
-
     /// Queues one writer job over the given ARC-relative directories. Unloaded directories are skipped. After
     /// the job, a content check of the large objects in those directories runs without holding the writer.
     member _.RevalidateDirectories(relativeDirectories: string[]) : JS.Promise<unit> =
@@ -149,10 +145,11 @@ type FileTreeService(window: BrowserWindow, vault: VaultContext, initialCaseInse
     /// Reconciles one ARC-relative directory, loads it when it was not loaded and answers with its current
     /// children and the writer version after the job, also when nothing changed. A path outside the ARC and
     /// a missing directory are errors.
-    member this.LoadDirectory(relativeDirectory: string) : JS.Promise<Result<FileTreeDirectoryUpdateDto, exn>> = promise {
+    member _.LoadDirectory(relativeDirectory: string) : JS.Promise<Result<FileTreeDirectoryUpdateDto, exn>> = promise {
         match vault.GetPath() with
         | None -> return Error(arcNotOpenError ())
-        | Some _ when not this.CanLoadDirectory ->
+        // A root rename or a close replaces the tree anyway.
+        | Some _ when not (context.LifecycleAllowsDirectoryLoad()) ->
             return Error(exn "The ARC is renaming or closing. Try again in a moment.")
         | Some arcPath ->
             let absolute =
