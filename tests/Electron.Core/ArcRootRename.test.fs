@@ -1,6 +1,5 @@
 module ElectronCore.ArcRootRenameTests
 
-open Fable.Core.JsInterop
 open Main.Bindings.Path
 open Main.Services.FileSystem.ArcRootRename
 open Vitest
@@ -19,9 +18,7 @@ Vitest.describe (
         Vitest.test (
             "an EBUSY rename failure maps to a readable message with the code",
             fun () ->
-                let busy =
-                    emitJsExpr () "Object.assign(new Error('busy'), { code: 'EBUSY' })"
-                    |> unbox<exn>
+                let busy = TestHelpers.nodeError "busy" "EBUSY"
 
                 let mapped = mapArcRootRenameDiskError "/arcs/a" "/arcs/b" busy
 
@@ -32,9 +29,7 @@ Vitest.describe (
         Vitest.test (
             "an unknown rename failure keeps the code and the native message",
             fun () ->
-                let other =
-                    emitJsExpr () "Object.assign(new Error('cross-device link not permitted'), { code: 'EXDEV' })"
-                    |> unbox<exn>
+                let other = TestHelpers.nodeError "cross-device link not permitted" "EXDEV"
 
                 let mapped = mapArcRootRenameDiskError "/arcs/a" "/arcs/b" other
 
@@ -51,30 +46,27 @@ Vitest.describe (
 
         Vitest.test (
             "renameOpenArcRootDirectoryOnDisk rejects a source folder that no longer exists",
-            fun () -> promise {
-                let! root = TestHelpers.createTempDirectoryAsync "arcitisa-root-rename-missing-"
+            fun () ->
+                TestHelpers.withTempDirectory
+                    "arcitisa-root-rename-missing-"
+                    (fun root -> promise {
+                        let missingArcPath = join [| root; "missing-arc" |]
 
-                try
-                    let missingArcPath = join [| root; "missing-arc" |]
+                        let sourcePath =
+                            match tryBuildOpenArcRootRenamePlan missingArcPath "renamed-arc" with
+                            | Ok plan -> plan.SourcePath
+                            | Error error -> failwith error.Message
 
-                    let sourcePath =
-                        match tryBuildOpenArcRootRenamePlan missingArcPath "renamed-arc" with
-                        | Ok plan -> plan.SourcePath
-                        | Error error -> failwith error.Message
+                        let! result = renameOpenArcRootDirectoryOnDisk missingArcPath "renamed-arc"
 
-                    let! result = renameOpenArcRootDirectoryOnDisk missingArcPath "renamed-arc"
-
-                    match result with
-                    | Ok targetPath -> failwith $"Expected the rename to fail: {targetPath}"
-                    | Error error ->
-                        Vitest
-                            .expect(error.Message)
-                            .toBe ($"Cannot rename '{sourcePath}' because the source path no longer exists on disk.")
-
-                    do! TestHelpers.removeDirectoryAsync root
-                with error ->
-                    do! TestHelpers.removeDirectoryAsync root
-                    return raise error
-            }
+                        match result with
+                        | Ok targetPath -> failwith $"Expected the rename to fail: {targetPath}"
+                        | Error error ->
+                            Vitest
+                                .expect(error.Message)
+                                .toBe (
+                                    $"Cannot rename '{sourcePath}' because the source path no longer exists on disk."
+                                )
+                    })
         )
 )

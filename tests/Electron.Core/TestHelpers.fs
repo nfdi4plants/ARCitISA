@@ -211,6 +211,18 @@ let removeDirectoryAsync (path: string) : JS.Promise<unit> = promise {
     return ()
 }
 
+/// Runs the test body in a new temp folder and removes the folder afterwards, also when the body fails.
+let withTempDirectory (tempPrefix: string) (testBody: string -> JS.Promise<unit>) : JS.Promise<unit> = promise {
+    let! directoryPath = createTempDirectoryAsync tempPrefix
+
+    try
+        do! testBody directoryPath
+        do! removeDirectoryAsync directoryPath
+    with error ->
+        do! removeDirectoryAsync directoryPath
+        return raise error
+}
+
 [<Import("tmpdir", "os")>]
 let private tmpdir () : string = jsNative
 
@@ -370,6 +382,18 @@ let waitForCondition (description: string) (condition: unit -> bool) : JS.Promis
 
 [<Import("writeFile", "fs/promises")>]
 let writeBufferAsync (_path: string) (_data: obj) : JS.Promise<unit> = jsNative
+
+let utf8 (text: string) =
+    Main.Bindings.Filesystem.bufferFromString text "utf8"
+
+/// Reads a text file of the directory with readTextDocumentAsync and returns the document and its text file info. It
+/// fails for a file that comes back without info, such as a binary file or a file above the size limit.
+let readTextFileAsync (directory: string) (name: string) = promise {
+    let! dto, info =
+        Main.Services.TextDocument.TextDocumentReader.readTextDocumentAsync (join [| directory; name |]) name
+
+    return dto, info.Value
+}
 
 /// Runs the operation, then the cleanup, and reports the operation error first.
 let withAsyncCleanup cleanup operation = promise {
