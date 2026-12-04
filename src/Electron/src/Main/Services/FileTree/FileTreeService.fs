@@ -59,6 +59,11 @@ type FileTreeService(window: BrowserWindow, vault: VaultContext, initialCaseInse
             )
         )
 
+    /// The onError callback of the writer jobs that reconcile or revalidate a list of directories. action is the
+    /// verb in the log line.
+    let logDirectoryError (action: string) (directory: string) (error: exn) =
+        arcitisalogfn window.id "Unable to %s file tree directory '%s': %s" action directory error.Message
+
     /// Every change of the main-process file tree runs through this writer. After a job with changes it sends
     /// one fileTreeDirectoryUpdate that lists every changed directory, parents first, with the version of the job.
     member _.Writer: FileTreeWriter = writer
@@ -76,17 +81,7 @@ type FileTreeService(window: BrowserWindow, vault: VaultContext, initialCaseInse
         match vault.GetPath() with
         | Some arcPath ->
             writer.Enqueue(fun tree ->
-                reconcileDirtyDirectoriesAsync
-                    arcPath
-                    tree
-                    (fun directory error ->
-                        arcitisalogfn
-                            window.id
-                            "Unable to reconcile file tree directory '%s': %s"
-                            directory
-                            error.Message
-                    )
-                    directoryPaths
+                reconcileDirtyDirectoriesAsync arcPath tree (logDirectoryError "reconcile") directoryPaths
             )
         | None -> promise { return () }
 
@@ -99,18 +94,7 @@ type FileTreeService(window: BrowserWindow, vault: VaultContext, initialCaseInse
         writer.Enqueue(fun tree -> promise {
             match vault.GetPath() with
             | Some arcPath when rootToken = vault.GetRootToken() ->
-                return!
-                    reconcileDirtyDirectoriesAsync
-                        arcPath
-                        tree
-                        (fun directory error ->
-                            arcitisalogfn
-                                window.id
-                                "Unable to update file tree directory '%s': %s"
-                                directory
-                                error.Message
-                        )
-                        directoryPaths
+                return! reconcileDirtyDirectoriesAsync arcPath tree (logDirectoryError "update") directoryPaths
             | _ -> return [||]
         })
 
@@ -130,13 +114,7 @@ type FileTreeService(window: BrowserWindow, vault: VaultContext, initialCaseInse
                     reconcileLoadedDirectoriesAsync
                         arcPath
                         tree
-                        (fun directory error ->
-                            arcitisalogfn
-                                window.id
-                                "Unable to revalidate file tree directory '%s': %s"
-                                directory
-                                error.Message
-                        )
+                        (logDirectoryError "revalidate")
                         tree.LoadedDirectories
                 )
             | None -> promise { return () }
@@ -159,17 +137,7 @@ type FileTreeService(window: BrowserWindow, vault: VaultContext, initialCaseInse
             promise {
                 do!
                     writer.Enqueue(fun tree ->
-                        reconcileLoadedDirectoriesAsync
-                            arcPath
-                            tree
-                            (fun directory error ->
-                                arcitisalogfn
-                                    window.id
-                                    "Unable to revalidate file tree directory '%s': %s"
-                                    directory
-                                    error.Message
-                            )
-                            absolute
+                        reconcileLoadedDirectoriesAsync arcPath tree (logDirectoryError "revalidate") absolute
                     )
 
                 context.CheckLfsContentOf relativeDirectories

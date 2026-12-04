@@ -14,9 +14,6 @@ open Arcitisa.Electron.Shared.FileIOHelper
 open Arcitisa.Electron.Shared.FileIOTypes
 open Vitest
 
-[<Import("writeFile", "fs/promises")>]
-let private writeBytesAsync (path: string) (bytes: byte[]) : JS.Promise<unit> = jsNative
-
 [<Import("readFile", "fs/promises")>]
 let private readBytesAsync (path: string) : JS.Promise<byte[]> = jsNative
 
@@ -31,23 +28,7 @@ let private isWin32 () = TestHelpers.nodePlatform () = "win32"
 let private toArray (bytes: byte[]) =
     Array.init bytes.Length (fun i -> bytes[i])
 
-let private utf8 (text: string) = bufferFromString text "utf8"
-
-let private withDirectory (check: string -> JS.Promise<unit>) = promise {
-    let! directoryPath = TestHelpers.createTempDirectoryAsync "arcitisa-text-io-"
-
-    try
-        do! check directoryPath
-        do! TestHelpers.removeDirectoryAsync directoryPath
-    with error ->
-        do! TestHelpers.removeDirectoryAsync directoryPath
-        return raise error
-}
-
-let private readText (directory: string) (name: string) = promise {
-    let! dto, info = readTextDocumentAsync (join [| directory; name |]) name
-    return dto, info.Value
-}
+let private withDirectory = TestHelpers.withTempDirectory "arcitisa-text-io-"
 
 let private saveRequest
     (path: string)
@@ -123,14 +104,14 @@ Vitest.describe (
                             | Error message -> failwith message
 
                         // The file on disk has the encoding of the request, as when the editor opened it.
-                        do! writeBytesAsync path (encoded "old")
+                        do! TestHelpers.writeBufferAsync path (encoded "old")
                         let hash = sha256Hex (encoded "old")
                         let! outcome = saveOutcome dir (saveRequest "a.txt" "new ä" encoding (Some hash) false)
                         let expected = encoded "new ä"
 
                         let! onDisk = readBytesAsync path
                         Vitest.expect(sha256Hex onDisk).toBe (sha256Hex expected)
-                        let! dto, info = readText dir "a.txt"
+                        let! dto, info = TestHelpers.readTextFileAsync dir "a.txt"
                         Vitest.expect(dto.content).toBe "new ä"
                         Vitest.expect(info.encoding).toEqual encoding
 
@@ -145,17 +126,18 @@ Vitest.describe (
             fun () ->
                 withDirectory (fun dir -> promise {
                     let path = join [| dir; "a.txt" |]
-                    do! writeBytesAsync path (utf8 "disk")
+                    do! TestHelpers.writeBufferAsync path (TestHelpers.utf8 "disk")
 
                     let! outcome =
                         saveOutcome dir (saveRequest "a.txt" "mine" TextFileEncoding.Utf8 (Some "stale") false)
 
                     match outcome with
-                    | SaveTextFileOutcome.Conflict hash -> Vitest.expect(hash).toEqual (Some(sha256Hex (utf8 "disk")))
+                    | SaveTextFileOutcome.Conflict hash ->
+                        Vitest.expect(hash).toEqual (Some(sha256Hex (TestHelpers.utf8 "disk")))
                     | SaveTextFileOutcome.Saved _ -> failwith "Expected Conflict"
 
                     let! onDisk = readBytesAsync path
-                    Vitest.expect(sha256Hex onDisk).toBe (sha256Hex (utf8 "disk"))
+                    Vitest.expect(sha256Hex onDisk).toBe (sha256Hex (TestHelpers.utf8 "disk"))
                 })
         )
 
@@ -164,10 +146,10 @@ Vitest.describe (
             fun () ->
                 withDirectory (fun dir -> promise {
                     let path = join [| dir; "a.txt" |]
-                    do! writeBytesAsync path (utf8 "disk")
+                    do! TestHelpers.writeBufferAsync path (TestHelpers.utf8 "disk")
                     let! _ = saveOutcome dir (saveRequest "a.txt" "mine" TextFileEncoding.Utf8 (Some "stale") true)
                     let! onDisk = readBytesAsync path
-                    Vitest.expect(sha256Hex onDisk).toBe (sha256Hex (utf8 "mine"))
+                    Vitest.expect(sha256Hex onDisk).toBe (sha256Hex (TestHelpers.utf8 "mine"))
                 })
         )
 
@@ -189,7 +171,7 @@ Vitest.describe (
                 withDirectory (fun dir -> promise {
                     let! _ = saveOutcome dir (saveRequest "a.txt" "x" TextFileEncoding.Utf8 None true)
                     let! onDisk = readBytesAsync (join [| dir; "a.txt" |])
-                    Vitest.expect(sha256Hex onDisk).toBe (sha256Hex (utf8 "x"))
+                    Vitest.expect(sha256Hex onDisk).toBe (sha256Hex (TestHelpers.utf8 "x"))
                 })
         )
 
@@ -201,9 +183,9 @@ Vitest.describe (
                 else
                     withDirectory (fun dir -> promise {
                         let path = join [| dir; "run.sh" |]
-                        do! writeBytesAsync path (utf8 "old")
+                        do! TestHelpers.writeBufferAsync path (TestHelpers.utf8 "old")
                         do! TestHelpers.chmodAsync (path, 0o755)
-                        let hash = sha256Hex (utf8 "old")
+                        let hash = sha256Hex (TestHelpers.utf8 "old")
                         let! _ = saveOutcome dir (saveRequest "run.sh" "new" TextFileEncoding.Utf8 (Some hash) false)
                         let! stats = statAsync path
                         Vitest.expect(stats.mode &&& 0o777).toBe 0o755
@@ -223,8 +205,8 @@ Vitest.describe (
             "leaves no temporary file after a save and after a hash conflict",
             fun () ->
                 withDirectory (fun dir -> promise {
-                    do! writeBytesAsync (join [| dir; "a.txt" |]) (utf8 "old")
-                    let hash = sha256Hex (utf8 "old")
+                    do! TestHelpers.writeBufferAsync (join [| dir; "a.txt" |]) (TestHelpers.utf8 "old")
+                    let hash = sha256Hex (TestHelpers.utf8 "old")
                     let! _ = saveOutcome dir (saveRequest "a.txt" "new" TextFileEncoding.Utf8 (Some hash) false)
                     let! _ = saveOutcome dir (saveRequest "a.txt" "newer" TextFileEncoding.Utf8 (Some hash) false)
                     let! names = readdirAsync dir
@@ -262,11 +244,12 @@ Vitest.describe (
                     let! again = saveOutcome dir (saveRequest "a.txt" "second" TextFileEncoding.Utf8 None false)
 
                     match again with
-                    | SaveTextFileOutcome.Conflict hash -> Vitest.expect(hash).toEqual (Some(sha256Hex (utf8 "first")))
+                    | SaveTextFileOutcome.Conflict hash ->
+                        Vitest.expect(hash).toEqual (Some(sha256Hex (TestHelpers.utf8 "first")))
                     | SaveTextFileOutcome.Saved _ -> failwith "Expected Conflict"
 
                     let! onDisk = readBytesAsync path
-                    Vitest.expect(sha256Hex onDisk).toBe (sha256Hex (utf8 "first"))
+                    Vitest.expect(sha256Hex onDisk).toBe (sha256Hex (TestHelpers.utf8 "first"))
                 })
         )
 )
@@ -279,7 +262,7 @@ Vitest.describe (
             fun () ->
                 withDirectory (fun dir -> promise {
                     do!
-                        writeBytesAsync (join [| dir; "a.txt" |]) [|
+                        TestHelpers.writeBufferAsync (join [| dir; "a.txt" |]) [|
                             0xFFuy
                             0xFEuy
                             0x61uy
@@ -290,7 +273,7 @@ Vitest.describe (
                             0uy
                         |]
 
-                    let! _, info = readText dir "a.txt"
+                    let! _, info = TestHelpers.readTextFileAsync dir "a.txt"
                     Vitest.expect(info.encoding).toEqual TextFileEncoding.Utf16LE
                     Vitest.expect(info.readOnly).toEqual (Some TextReadOnlyReason.InvalidUtf16)
                 })
@@ -303,15 +286,19 @@ Vitest.describe (
                     [| 0xFFuy; 0xFEuy |]
                     bufferFromString "a\r\nb ä" "utf16le"
                 |]
-                "UTF-8 with BOM", bufferConcat [| [| 0xEFuy; 0xBBuy; 0xBFuy |]; utf8 "a\r\nb ä" |]
+                "UTF-8 with BOM",
+                bufferConcat [|
+                    [| 0xEFuy; 0xBBuy; 0xBFuy |]
+                    TestHelpers.utf8 "a\r\nb ä"
+                |]
             ] do
             Vitest.test (
                 $"saves a {name} file back to identical bytes",
                 fun () ->
                     withDirectory (fun dir -> promise {
                         let path = join [| dir; "a.txt" |]
-                        do! writeBytesAsync path original
-                        let! dto, info = readText dir "a.txt"
+                        do! TestHelpers.writeBufferAsync path original
+                        let! dto, info = TestHelpers.readTextFileAsync dir "a.txt"
 
                         let! _ =
                             saveOutcome
@@ -355,7 +342,7 @@ Vitest.describe (
                     promise { return () }
                 else
                     withDirectory (fun dir -> promise {
-                        do! writeBytesAsync (join [| dir; "real.txt" |]) (utf8 "real")
+                        do! TestHelpers.writeBufferAsync (join [| dir; "real.txt" |]) (TestHelpers.utf8 "real")
                         do! symlinkAsync (join [| dir; "real.txt" |]) (join [| dir; "link.txt" |]) "file"
 
                         let! result =
@@ -364,7 +351,7 @@ Vitest.describe (
                         // The save path has its own text for this case, so only the refusal and the untouched target are checked.
                         expectRefused result
                         let! onDisk = readBytesAsync (join [| dir; "real.txt" |])
-                        Vitest.expect(sha256Hex onDisk).toBe (sha256Hex (utf8 "real"))
+                        Vitest.expect(sha256Hex onDisk).toBe (sha256Hex (TestHelpers.utf8 "real"))
 
                         match! Main.Helper.ArcPathContainment.checkTargetAsync dir (join [| dir; "link.txt" |]) with
                         | Ok Main.Helper.ArcPathContainment.SymbolicLink -> ()
@@ -398,7 +385,7 @@ Vitest.describe (
             fun () ->
                 withDirectory (fun dir -> promise {
                     let path = join [| dir; "a.txt" |]
-                    do! writeBytesAsync path (utf8 "old")
+                    do! TestHelpers.writeBufferAsync path (TestHelpers.utf8 "old")
                     do! TestHelpers.chmodAsync (path, 0o444)
                     let! result = saveTextFileAsync dir (saveRequest "a.txt" "x" TextFileEncoding.Utf8 None true)
                     let! state = Main.Helper.ArcPathContainment.checkTargetAsync dir path
@@ -442,8 +429,8 @@ Vitest.describe (
                             ".arcitisa-save-0123456789abcdef0123456789abcdef.tmp"
                         |]
 
-                    do! writeBytesAsync stale (utf8 "x")
-                    do! writeBytesAsync (join [| dir; freshName |]) (utf8 "x")
+                    do! TestHelpers.writeBufferAsync stale (TestHelpers.utf8 "x")
+                    do! TestHelpers.writeBufferAsync (join [| dir; freshName |]) (TestHelpers.utf8 "x")
                     let anHourAgo = JS.Constructors.Date.now () / 1000.0 - 3600.0
                     do! utimesAsync stale anHourAgo anHourAgo
                     let! _ = saveOutcome dir (saveRequest "a.txt" "x" TextFileEncoding.Utf8 None false)
@@ -471,7 +458,7 @@ Vitest.describe (
                 TextFileEncoding.Utf16LE,
                 Some TextReadOnlyReason.InvalidUtf16
                 "a file larger than 5 MB",
-                utf8 (String.replicate (6 * 1024 * 1024) "a"),
+                TestHelpers.utf8 (String.replicate (6 * 1024 * 1024) "a"),
                 TextFileEncoding.Utf8,
                 Some TextReadOnlyReason.TooLargeToEdit
                 "a file with binary content", [| 0x61uy; 0uy; 0x62uy |], TextFileEncoding.Utf8, None
@@ -482,7 +469,7 @@ Vitest.describe (
                     fun () ->
                         withDirectory (fun dir -> promise {
                             let path = join [| dir; "a.txt" |]
-                            do! writeBytesAsync path bytes
+                            do! TestHelpers.writeBufferAsync path bytes
 
                             let! result =
                                 saveTextFileAsync
@@ -507,7 +494,7 @@ Vitest.describe (
                     let original =
                         bufferConcat [| [| 0xFFuy; 0xFEuy |]; bufferFromString "old" "utf16le" |]
 
-                    do! writeBytesAsync path original
+                    do! TestHelpers.writeBufferAsync path original
 
                     let request =
                         saveRequest "a.txt" "mine" TextFileEncoding.Utf8 (Some(sha256Hex original))
@@ -522,7 +509,7 @@ Vitest.describe (
                     | SaveTextFileOutcome.Conflict _ -> failwith "Expected Saved"
 
                     let! replaced = readBytesAsync path
-                    Vitest.expect(sha256Hex replaced).toBe (sha256Hex (utf8 "mine"))
+                    Vitest.expect(sha256Hex replaced).toBe (sha256Hex (TestHelpers.utf8 "mine"))
                 })
         )
 
@@ -533,8 +520,12 @@ Vitest.describe (
                     describeTextBytes bytes bytes.Length changed
                     |> Option.bind (fun (_, info) -> info.readOnly)
 
-                Vitest.expect(reasonOf (utf8 "abc") false).toEqual None
-                Vitest.expect(reasonOf (utf8 "abc") true).toEqual (Some TextReadOnlyReason.ChangedWhileReading)
+                Vitest.expect(reasonOf (TestHelpers.utf8 "abc") false).toEqual None
+
+                Vitest
+                    .expect(reasonOf (TestHelpers.utf8 "abc") true)
+                    .toEqual (Some TextReadOnlyReason.ChangedWhileReading)
+
                 Vitest.expect(reasonOf lowSurrogateFile false).toEqual (Some TextReadOnlyReason.InvalidUtf16)
                 Vitest.expect(reasonOf lowSurrogateFile true).toEqual (Some TextReadOnlyReason.ChangedWhileReading)
                 Vitest.expect(describeTextBytes [| 0x61uy; 0uy |] 2 true).toEqual None
@@ -580,7 +571,7 @@ Vitest.describe (
                     let vault = TestHelpers.registerVault windowId dir
 
                     try
-                        do! writeBytesAsync (join [| dir; "a.txt" |]) (utf8 "old")
+                        do! TestHelpers.writeBufferAsync (join [| dir; "a.txt" |]) (TestHelpers.utf8 "old")
                         let gate, release = TestHelpers.deferred ()
 
                         let hold =
@@ -597,7 +588,12 @@ Vitest.describe (
 
                         let save =
                             api.saveTextFile (
-                                saveRequest "a.txt" "new" TextFileEncoding.Utf8 (Some(sha256Hex (utf8 "old"))) false
+                                saveRequest
+                                    "a.txt"
+                                    "new"
+                                    TextFileEncoding.Utf8
+                                    (Some(sha256Hex (TestHelpers.utf8 "old")))
+                                    false
                             )
 
                         do! Promise.sleep 300

@@ -8,26 +8,7 @@ open Main.Bindings.Path
 open Arcitisa.Electron.Shared.FileIOTypes
 open Vitest
 
-[<Import("writeFile", "fs/promises")>]
-let private writeBytesAsync (path: string) (bytes: byte[]) : JS.Promise<unit> = jsNative
-
-let private utf8 (text: string) = bufferFromString text "utf8"
-
-let private withDirectory (check: string -> JS.Promise<unit>) = promise {
-    let! directoryPath = TestHelpers.createTempDirectoryAsync "arcitisa-text-io-"
-
-    try
-        do! check directoryPath
-        do! TestHelpers.removeDirectoryAsync directoryPath
-    with error ->
-        do! TestHelpers.removeDirectoryAsync directoryPath
-        return raise error
-}
-
-let private readText (directory: string) (name: string) = promise {
-    let! dto, info = readTextDocumentAsync (join [| directory; name |]) name
-    return dto, info.Value
-}
+let private withDirectory = TestHelpers.withTempDirectory "arcitisa-text-io-"
 
 Vitest.describe (
     "readTextDocumentAsync",
@@ -36,9 +17,9 @@ Vitest.describe (
             "reads plain UTF-8 with the hash of the file bytes",
             fun () ->
                 withDirectory (fun dir -> promise {
-                    let bytes = utf8 "héllo"
-                    do! writeBytesAsync (join [| dir; "a.txt" |]) bytes
-                    let! dto, info = readText dir "a.txt"
+                    let bytes = TestHelpers.utf8 "héllo"
+                    do! TestHelpers.writeBufferAsync (join [| dir; "a.txt" |]) bytes
+                    let! dto, info = TestHelpers.readTextFileAsync dir "a.txt"
                     Vitest.expect(dto.content).toBe "héllo"
                     Vitest.expect(info.encoding).toEqual TextFileEncoding.Utf8
                     Vitest.expect(info.readOnly).toEqual None
@@ -51,9 +32,9 @@ Vitest.describe (
             "reads UTF-8 with a BOM without the BOM in the content",
             fun () ->
                 withDirectory (fun dir -> promise {
-                    let bytes = bufferConcat [| [| 0xEFuy; 0xBBuy; 0xBFuy |]; utf8 "abc" |]
-                    do! writeBytesAsync (join [| dir; "a.txt" |]) bytes
-                    let! dto, info = readText dir "a.txt"
+                    let bytes = bufferConcat [| [| 0xEFuy; 0xBBuy; 0xBFuy |]; TestHelpers.utf8 "abc" |]
+                    do! TestHelpers.writeBufferAsync (join [| dir; "a.txt" |]) bytes
+                    let! dto, info = TestHelpers.readTextFileAsync dir "a.txt"
                     Vitest.expect(dto.content).toBe "abc"
                     Vitest.expect(info.encoding).toEqual TextFileEncoding.Utf8Bom
                     Vitest.expect(info.contentHash).toBe (sha256Hex bytes)
@@ -70,8 +51,8 @@ Vitest.describe (
                             bufferFromString "<a/>" "utf16le"
                         |]
 
-                    do! writeBytesAsync (join [| dir; "a.xml" |]) bytes
-                    let! dto, info = readText dir "a.xml"
+                    do! TestHelpers.writeBufferAsync (join [| dir; "a.xml" |]) bytes
+                    let! dto, info = TestHelpers.readTextFileAsync dir "a.xml"
                     Vitest.expect(dto.content).toBe "<a/>"
                     Vitest.expect(info.encoding).toEqual TextFileEncoding.Utf16LE
                 })
@@ -82,8 +63,13 @@ Vitest.describe (
             fun () ->
                 withDirectory (fun dir -> promise {
                     let swapped = bufferSwap16 (bufferFromString "<a/>" "utf16le")
-                    do! writeBytesAsync (join [| dir; "a.xml" |]) (bufferConcat [| [| 0xFEuy; 0xFFuy |]; swapped |])
-                    let! dto, info = readText dir "a.xml"
+
+                    do!
+                        TestHelpers.writeBufferAsync
+                            (join [| dir; "a.xml" |])
+                            (bufferConcat [| [| 0xFEuy; 0xFFuy |]; swapped |])
+
+                    let! dto, info = TestHelpers.readTextFileAsync dir "a.xml"
                     Vitest.expect(dto.content).toBe "<a/>"
                     Vitest.expect(info.encoding).toEqual TextFileEncoding.Utf16BE
                 })
@@ -93,8 +79,8 @@ Vitest.describe (
             "reads bytes that are not UTF-8 as read-only Windows-1252",
             fun () ->
                 withDirectory (fun dir -> promise {
-                    do! writeBytesAsync (join [| dir; "a.txt" |]) [| 0x63uy; 0x61uy; 0x66uy; 0xE9uy |]
-                    let! dto, info = readText dir "a.txt"
+                    do! TestHelpers.writeBufferAsync (join [| dir; "a.txt" |]) [| 0x63uy; 0x61uy; 0x66uy; 0xE9uy |]
+                    let! dto, info = TestHelpers.readTextFileAsync dir "a.txt"
                     Vitest.expect(dto.content).toBe "café"
                     Vitest.expect(info.encoding).toEqual TextFileEncoding.Windows1252
                     Vitest.expect(info.readOnly).toEqual (Some TextReadOnlyReason.NotUtf8)
@@ -105,8 +91,12 @@ Vitest.describe (
             "marks a 6 MiB file as too large to edit",
             fun () ->
                 withDirectory (fun dir -> promise {
-                    do! writeBytesAsync (join [| dir; "big.txt" |]) (utf8 (String.replicate (6 * 1024 * 1024) "a"))
-                    let! _, info = readText dir "big.txt"
+                    do!
+                        TestHelpers.writeBufferAsync
+                            (join [| dir; "big.txt" |])
+                            (TestHelpers.utf8 (String.replicate (6 * 1024 * 1024) "a"))
+
+                    let! _, info = TestHelpers.readTextFileAsync dir "big.txt"
                     Vitest.expect(info.readOnly).toEqual (Some TextReadOnlyReason.TooLargeToEdit)
                 })
         )
@@ -115,7 +105,16 @@ Vitest.describe (
             "reports a UTF-8 BOM file with a NUL byte as binary without info",
             fun () ->
                 withDirectory (fun dir -> promise {
-                    do! writeBytesAsync (join [| dir; "a.txt" |]) [| 0xEFuy; 0xBBuy; 0xBFuy; 0x61uy; 0uy; 0x62uy |]
+                    do!
+                        TestHelpers.writeBufferAsync (join [| dir; "a.txt" |]) [|
+                            0xEFuy
+                            0xBBuy
+                            0xBFuy
+                            0x61uy
+                            0uy
+                            0x62uy
+                        |]
+
                     let! dto, info = readTextDocumentAsync (join [| dir; "a.txt" |]) "a.txt"
                     Vitest.expect(dto.noPreview.Value.reason).toEqual NoPreviewReason.Binary
                     Vitest.expect(info).toEqual None
@@ -126,7 +125,7 @@ Vitest.describe (
             "reports a file with a NUL byte as binary without info",
             fun () ->
                 withDirectory (fun dir -> promise {
-                    do! writeBytesAsync (join [| dir; "a.bin" |]) [| 0x61uy; 0uy; 0x62uy |]
+                    do! TestHelpers.writeBufferAsync (join [| dir; "a.bin" |]) [| 0x61uy; 0uy; 0x62uy |]
                     let! dto, info = readTextDocumentAsync (join [| dir; "a.bin" |]) "a.bin"
                     Vitest.expect(dto.noPreview.Value.reason).toEqual NoPreviewReason.Binary
                     Vitest.expect(info).toEqual None
@@ -134,18 +133,14 @@ Vitest.describe (
         )
 )
 
-let private withPreviewFile (name: string) (content: string) (check: string -> JS.Promise<unit>) = promise {
-    let! directoryPath = TestHelpers.createTempDirectoryAsync "arcitisa-preview-"
-
-    try
-        let filePath = join [| directoryPath; name |]
-        do! writeFileAsync filePath content TextEncoding.Utf8
-        do! check filePath
-        do! TestHelpers.removeDirectoryAsync directoryPath
-    with error ->
-        do! TestHelpers.removeDirectoryAsync directoryPath
-        return raise error
-}
+let private withPreviewFile (name: string) (content: string) (check: string -> JS.Promise<unit>) =
+    TestHelpers.withTempDirectory
+        "arcitisa-preview-"
+        (fun directoryPath -> promise {
+            let filePath = join [| directoryPath; name |]
+            do! writeFileAsync filePath content TextEncoding.Utf8
+            do! check filePath
+        })
 
 [<Import("truncate", "fs/promises")>]
 let private truncateFileAsync (path: string) (length: float) : JS.Promise<unit> = jsNative
@@ -241,7 +236,7 @@ Vitest.describe (
                     ""
                     (fun path -> promise {
                         do!
-                            writeBytesAsync path [|
+                            TestHelpers.writeBufferAsync path [|
                                 0xFFuy
                                 0xFEuy
                                 0x3Cuy
@@ -299,19 +294,17 @@ Vitest.describe (
 
         Vitest.test (
             "reports a directory as binary without opening it",
-            fun () -> promise {
-                let! directoryPath = TestHelpers.createTempDirectoryAsync "arcitisa-preview-dir-"
+            fun () ->
+                TestHelpers.withTempDirectory
+                    "arcitisa-preview-dir-"
+                    (fun directoryPath -> promise {
+                        let! dto =
+                            Main.Services.TextDocument.TextDocumentReader.readFileForPreviewAsync
+                                directoryPath
+                                "folder"
 
-                try
-                    let! dto =
-                        Main.Services.TextDocument.TextDocumentReader.readFileForPreviewAsync directoryPath "folder"
-
-                    Vitest.expect(dto.fileType).toEqual FileContentType.NoPreview
-                    Vitest.expect(dto.noPreview.Value.reason).toEqual NoPreviewReason.Binary
-                    do! TestHelpers.removeDirectoryAsync directoryPath
-                with error ->
-                    do! TestHelpers.removeDirectoryAsync directoryPath
-                    return raise error
-            }
+                        Vitest.expect(dto.fileType).toEqual FileContentType.NoPreview
+                        Vitest.expect(dto.noPreview.Value.reason).toEqual NoPreviewReason.Binary
+                    })
         )
 )
