@@ -54,11 +54,7 @@ type ArcVault(window: BrowserWindow) as self =
                 GetArc = fun () -> self.arc
                 SetArc = fun arc -> self.SetArc arc
                 RefreshHasUnsavedArcChangesFlag = fun () -> self.RefreshHasUnsavedArcChangesFlag()
-                LifecycleAllowsFocusSync =
-                    fun () ->
-                        not self.isRenamingArcRoot
-                        && not self.isCloseRequestPending
-                        && not self.isCloseApproved
+                LifecycleAllowsFocusSync = fun () -> not self.IsRenamingRootOrClosing
             }
         )
 
@@ -72,8 +68,7 @@ type ArcVault(window: BrowserWindow) as self =
                 LifecycleAllowsFocusRestart =
                     fun () ->
                         not self.Sync.IsBusyWriting
-                        && not self.isRenamingArcRoot
-                        && not self.isCloseRequestPending
+                        && not self.IsRenamingRootOrClosing
                         && not self.isWaitingForImportCleanup
                         && not self.isWaitingForOperationsOnClose
                 RequestSync = fun announce -> self.Sync.RequestSync announce
@@ -95,12 +90,7 @@ type ArcVault(window: BrowserWindow) as self =
             vault,
             defaultCaseInsensitive,
             {
-                LifecycleAllowsDirectoryLoad =
-                    fun () ->
-                        not self.isRenamingArcRoot
-                        && not self.isCloseRequestPending
-                        && not self.isCloseApproved
-                        && not (window.isDestroyed ())
+                LifecycleAllowsDirectoryLoad = fun () -> not self.IsRenamingRootOrClosing && not (window.isDestroyed ())
                 CanRevalidateFileTree = fun () -> self.CanRevalidateFileTree
                 CheckLfsContentOf = fun directories -> self.LargeObjects.CheckLfsContentOf directories
                 GetFileWatcherStateDto = fun () -> fileWatcherStateToDto self.FileWatcher.FileWatcherState
@@ -143,6 +133,10 @@ type ArcVault(window: BrowserWindow) as self =
     member val isWaitingForOperationsOnClose = false with get, set
     member val isOperationCloseApproved = false with get, set
 
+    /// True while RenameOpenArcRoot runs or a close is pending or approved.
+    member this.IsRenamingRootOrClosing =
+        this.isRenamingArcRoot || this.isCloseRequestPending || this.isCloseApproved
+
     /// True when the renderer may ask for a revalidation. During a write, a root rename, an initialization or a
     /// pending close the tree is about to change anyway, so the request is skipped.
     /// The large object focus check and content check use it too, so a change here changes them.
@@ -150,9 +144,7 @@ type ArcVault(window: BrowserWindow) as self =
         this.path.IsSome
         && not this.isInitializingArc
         && not this.Sync.IsBusyWriting
-        && not this.isRenamingArcRoot
-        && not this.isCloseRequestPending
-        && not this.isCloseApproved
+        && not this.IsRenamingRootOrClosing
         && not (this.window.isDestroyed ())
 
     /// Moves when the pending watcher state is cleared, which a root rename and a close do. A running check or sync compares it after each await and discards its result if it moved.

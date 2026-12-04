@@ -9,7 +9,8 @@ open Main.Services.FileWatcher.FileWatcherTypes
 type FileWatcherContext = {
     AdvanceRootToken: unit -> unit
     IsCloseApproved: unit -> bool
-    /// The lifecycle checks of the focus restart that no other getter covers.
+    /// False while a write or a root rename runs, or while a close is pending or approved. Also false while a close
+    /// waits for an import or running operations to end. The service checks the rest of the focus condition itself.
     LifecycleAllowsFocusRestart: unit -> bool
     /// Asks the vault to check its files and load changes. While another operation owns the vault, it records the
     /// request and resolves at once. The flag announces the load to the renderer.
