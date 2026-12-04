@@ -10,8 +10,6 @@ open Main.Services.FileTree
 open Main.Services.Sync
 open Main.Services.FileImport.FileImportCoordinator
 open Main.Services.MarkdownResolverService
-open Arcitisa.Electron.Shared.IPCTypes
-open Arcitisa.Electron.Shared.IPCTypes.MainToRendererIpc
 open ARCtrl
 
 type ArcLoadCancelledException(targetWindowId: int) =
@@ -40,39 +38,34 @@ type ArcVault(window: BrowserWindow) as self =
 
     /// The service reads the vault through these closures. They run after construction, so `self` is set by then.
     let sync =
-        SyncService {
-            GetPath = fun () -> arcPath
-            GetCaseInsensitive = fun () -> self.isCaseInsensitive
-            GetRootToken = fun () -> self.RootToken
-            GetArc = fun () -> self.arc
-            SetArc = fun arc -> self.SetArc arc
-            RefreshHasUnsavedArcChangesFlag = fun () -> self.RefreshHasUnsavedArcChangesFlag()
-            IsInitializingArc = fun () -> self.isInitializingArc
-            IsWindowDestroyed = fun () -> window.isDestroyed ()
-            LifecycleAllowsFocusSync =
-                fun () ->
-                    not self.isRenamingArcRoot
-                    && not self.isCloseRequestPending
-                    && not self.isCloseApproved
-            PublishSyncStarted =
-                fun () -> WindowSend.send<IArcSyncRendererApi> window (fun api -> api.arcSyncStarted ())
-            PublishSyncFinished =
-                fun dto -> WindowSend.send<IArcSyncRendererApi> window (fun api -> api.arcSyncFinished dto)
-            PublishSyncFailed =
-                fun message -> WindowSend.send<IArcSyncRendererApi> window (fun api -> api.arcSyncFailed message)
-            Log = fun message -> arcitisalogfn window.id "%s" message
-        }
+        SyncService(
+            window,
+            {
+                GetPath = fun () -> arcPath
+                GetCaseInsensitive = fun () -> self.isCaseInsensitive
+                GetRootToken = fun () -> self.RootToken
+                GetArc = fun () -> self.arc
+                SetArc = fun arc -> self.SetArc arc
+                RefreshHasUnsavedArcChangesFlag = fun () -> self.RefreshHasUnsavedArcChangesFlag()
+                IsInitializingArc = fun () -> self.isInitializingArc
+                LifecycleAllowsFocusSync =
+                    fun () ->
+                        not self.isRenamingArcRoot
+                        && not self.isCloseRequestPending
+                        && not self.isCloseApproved
+            }
+        )
 
     /// The service reads the vault through these closures. They run after construction, so `self` is set by then.
     let fileWatcher =
         FileWatcherService(
+            window,
             {
                 GetPath = fun () -> arcPath
                 GetCaseInsensitive = fun () -> self.isCaseInsensitive
                 GetRootToken = fun () -> self.RootToken
                 AdvanceRootToken = fun () -> self.RootToken <- self.RootToken + 1
                 IsInitializingArc = fun () -> self.isInitializingArc
-                IsWindowDestroyed = fun () -> window.isDestroyed ()
                 IsCloseApproved = fun () -> self.isCloseApproved
                 LifecycleAllowsFocusRestart =
                     fun () ->
@@ -81,15 +74,6 @@ type ArcVault(window: BrowserWindow) as self =
                         && not self.isCloseRequestPending
                         && not self.isWaitingForImportCleanup
                         && not self.isWaitingForOperationsOnClose
-                PublishStateChanged =
-                    fun state ->
-                        if not (window.isDestroyed ()) then
-                            WindowSend.send<IFileTreeRendererApi> window (fun api -> api.fileWatcherStateChanged state)
-                CreateLoadingReporter =
-                    fun () ->
-                        let sendWatcherMessage = WindowSend.sender<IArcFileWatcherApi> window
-                        fun isLoading -> sendWatcherMessage (fun api -> api.IsLoadingChanges isLoading)
-                Log = fun message -> arcitisalogfn window.id "%s" message
                 RequestSync = fun announce -> self.Sync.RequestSync announce
                 ReconcileDirectoriesIfCurrent =
                     fun rootToken directoryPaths ->
@@ -102,20 +86,19 @@ type ArcVault(window: BrowserWindow) as self =
 
     /// The service reads the vault through these closures. They run after construction, so `self` is set by then.
     let largeObjects =
-        LargeObjectsService {
-            GetPath = fun () -> arcPath
-            GetCaseInsensitive = fun () -> self.isCaseInsensitive
-            IsWindowDestroyed = fun () -> window.isDestroyed ()
-            CanRevalidateFileTree = fun () -> self.CanRevalidateFileTree
-            PublishIndexSnapshot =
-                fun snapshot ->
-                    WindowSend.send<IFileTreeRendererApi> window (fun api -> api.largeObjectIndexUpdate snapshot)
-            Log = fun message -> arcitisalogfn window.id "%s" message
-        }
+        LargeObjectsService(
+            window,
+            {
+                GetPath = fun () -> arcPath
+                GetCaseInsensitive = fun () -> self.isCaseInsensitive
+                CanRevalidateFileTree = fun () -> self.CanRevalidateFileTree
+            }
+        )
 
     /// The service reads the vault through these closures. They run after construction, so `self` is set by then.
     let fileTree =
         FileTreeService(
+            window,
             defaultCaseInsensitive,
             {
                 GetPath = fun () -> arcPath
@@ -131,21 +114,6 @@ type ArcVault(window: BrowserWindow) as self =
                 CanRevalidateFileTree = fun () -> self.CanRevalidateFileTree
                 CheckLfsContentOf = fun directories -> self.LargeObjects.CheckLfsContentOf directories
                 GetFileWatcherStateDto = fun () -> fileWatcherStateToDto self.FileWatcher.FileWatcherState
-                PublishDirectoryUpdate =
-                    fun update ->
-                        WindowSend.send<IFileTreeRendererApi> window (fun api -> api.fileTreeDirectoryUpdate update)
-                PublishFileContentChanged =
-                    fun change ->
-                        WindowSend.send<IFileTreeRendererApi>
-                            window
-                            (fun api ->
-                                api.fileContentChanged {|
-                                    path = change.path
-                                    sizeBytes = change.sizeBytes
-                                    mtimeMs = change.mtimeMs
-                                |}
-                            )
-                Log = fun message -> arcitisalogfn window.id "%s" message
             }
         )
 

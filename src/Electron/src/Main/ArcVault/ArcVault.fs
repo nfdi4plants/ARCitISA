@@ -14,6 +14,7 @@ open Main.Bindings.Filesystem
 open Main.Bindings.Path
 open Main.ArcMerge
 open Main.ArcVaultHelper
+open Main.Helper.WindowLog
 open Main.Helper.ArcErrors
 open Main.Services.FileSystem.ArcRootRename
 open Main.Services.Window.WindowFactory

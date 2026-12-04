@@ -1,27 +1,31 @@
 namespace Main.Services.FileTree
 
 open Fable.Core
+open Fable.Electron.Main
+open Main
 open Main.Bindings
 open Main.IndexedFileTree
 open Main.FileTreeCreator
 open Main.Bindings.Filesystem
 open Main.Bindings.Path
 open Main.Helper.ArcErrors
+open Main.Helper.WindowLog
 open Main.Services.FileWatcher
 open Main.Services.FileTree.FileTreeContracts
 open Arcitisa.Components.Shared
 open Arcitisa.Electron.Shared.IPCTypes
+open Arcitisa.Electron.Shared.IPCTypes.MainToRendererIpc
 
 /// Owns the main-process file tree of one vault: the single writer with its queue, and the scans, reconciles,
 /// directory loads and file stats on top of it. The vault state comes in through the context. The constructor
-/// stores the context and builds the writer from the given case flag. It calls no callback, because the vault
-/// finishes its own setup afterwards.
-type FileTreeService(initialCaseInsensitive: bool, context: FileTreeContext) =
+/// stores the window and the context and builds the writer from the given case flag. It calls no callback, because
+/// the vault finishes its own setup afterwards.
+type FileTreeService(window: BrowserWindow, initialCaseInsensitive: bool, context: FileTreeContext) =
 
     let writer =
         FileTreeWriter(
             initialCaseInsensitive,
-            context.Log,
+            (fun message -> arcitisalogfn window.id "%s" message),
             (fun change ->
                 match context.GetPath() with
                 | Some root ->
@@ -49,7 +53,7 @@ type FileTreeService(initialCaseInsensitive: bool, context: FileTreeContext) =
                             directories = directories
                         |}
 
-                        context.PublishDirectoryUpdate update
+                        WindowSend.send<IFileTreeRendererApi> window (fun api -> api.fileTreeDirectoryUpdate update)
                 | None -> ()
             )
         )
@@ -75,9 +79,11 @@ type FileTreeService(initialCaseInsensitive: bool, context: FileTreeContext) =
                     arcPath
                     tree
                     (fun directory error ->
-                        context.Log(
-                            sprintf "Unable to reconcile file tree directory '%s': %s" directory error.Message
-                        )
+                        arcitisalogfn
+                            window.id
+                            "Unable to reconcile file tree directory '%s': %s"
+                            directory
+                            error.Message
                     )
                     directoryPaths
             )
@@ -97,9 +103,11 @@ type FileTreeService(initialCaseInsensitive: bool, context: FileTreeContext) =
                         arcPath
                         tree
                         (fun directory error ->
-                            context.Log(
-                                sprintf "Unable to update file tree directory '%s': %s" directory error.Message
-                            )
+                            arcitisalogfn
+                                window.id
+                                "Unable to update file tree directory '%s': %s"
+                                directory
+                                error.Message
                         )
                         directoryPaths
             | _ -> return [||]
@@ -122,9 +130,11 @@ type FileTreeService(initialCaseInsensitive: bool, context: FileTreeContext) =
                         arcPath
                         tree
                         (fun directory error ->
-                            context.Log(
-                                sprintf "Unable to revalidate file tree directory '%s': %s" directory error.Message
-                            )
+                            arcitisalogfn
+                                window.id
+                                "Unable to revalidate file tree directory '%s': %s"
+                                directory
+                                error.Message
                         )
                         tree.LoadedDirectories
                 )
@@ -152,18 +162,17 @@ type FileTreeService(initialCaseInsensitive: bool, context: FileTreeContext) =
                             arcPath
                             tree
                             (fun directory error ->
-                                context.Log(
-                                    sprintf
-                                        "Unable to revalidate file tree directory '%s': %s"
-                                        directory
-                                        error.Message
-                                )
+                                arcitisalogfn
+                                    window.id
+                                    "Unable to revalidate file tree directory '%s': %s"
+                                    directory
+                                    error.Message
                             )
                             absolute
                     )
 
                 context.CheckLfsContentOf relativeDirectories
-                |> Promise.catch (fun error -> context.Log(sprintf "The lfs content check failed: %s" error.Message))
+                |> Promise.catch (fun error -> arcitisalogfn window.id "The lfs content check failed: %s" error.Message)
                 |> Promise.start
             }
         | _ -> promise { return () }
@@ -264,11 +273,15 @@ type FileTreeService(initialCaseInsensitive: bool, context: FileTreeContext) =
                         |> Option.filter (fun relative -> relative <> "")
                     with
                     | Some relativePath when stats.isFile () ->
-                        context.PublishFileContentChanged {|
-                            path = relativePath
-                            sizeBytes = float stats.size
-                            mtimeMs = stats.mtimeMs
-                        |}
+                        WindowSend.send<IFileTreeRendererApi>
+                            window
+                            (fun api ->
+                                api.fileContentChanged {|
+                                    path = relativePath
+                                    sizeBytes = float stats.size
+                                    mtimeMs = stats.mtimeMs
+                                |}
+                            )
                     | _ -> ()
                 with _ ->
                     ()

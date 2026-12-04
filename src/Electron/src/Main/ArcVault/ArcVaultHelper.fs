@@ -120,12 +120,6 @@ let updateARCByFileContentDTO (oldArc: ARC) (dto: FileContentDTO) : Result<ARC, 
                 Ok oldArc
         | ArcFiles.Template _ -> Error(exn "Saving of template files is not supported.")
 
-let arcitisalogfn id fmt =
-    Printf.kprintf (fun s -> Browser.Dom.console.log ("[ARCitISA-" + string id + "] " + s)) fmt
-
-let arcitisafailfn id fmt =
-    Printf.kprintf (fun s -> failwith ("[ARCitISA-" + string id + "] " + s)) fmt
-
 let sendArcHasUnsavedChangesUpdate (hasUnsavedChanges: bool) (window: BrowserWindow) =
     WindowSend.send<Arcitisa.Electron.Shared.IPCTypes.MainToRendererIpc.IHasUnsavedArcChangesRendererApi>
         window
