@@ -459,9 +459,12 @@ Vitest.describe (
                         with
                         | Ok _ -> return failwith "Expected conflicting rename target to fail."
                         | Error renameError ->
-                            Vitest.expect(renameError.Message).toContain ("destination already exists")
-                            Vitest.expect(renameError.Message).toContain ("assays/OldAssay")
-                            Vitest.expect(renameError.Message).toContain ("assays/ExistingAssay")
+                            Vitest
+                                .expect(renameError.Message)
+                                .toBe (
+                                    "Cannot rename 'assays/OldAssay' to 'assays/ExistingAssay' because the destination already exists."
+                                )
+
                             Vitest.expect(loadedArc.ContainsAssay("OldAssay")).toBe (true)
                             Vitest.expect(loadedArc.ContainsAssay("ExistingAssay")).toBe (true)
 

@@ -916,11 +916,13 @@ type ArcVaults() =
         })
 
     member private this.ValidateArcRoot(path: string) = promise {
-        let! arcRootExists = ARCtrl.FileSystemHelper.directoryExistsAsync path
-
-        if not arcRootExists then
-            return Error(exn $"The ARC cannot be found at location: '{path}'.")
-        else
+        match!
+            Main.Services.FileSystem.FileSystemIO.requireDirectoryAsync
+                path
+                $"The ARC cannot be found at location: '{path}'."
+        with
+        | Error missingRootError -> return Error missingRootError
+        | Ok _ ->
             let investigationPath =
                 ARCtrl.ArcPathHelper.combine path ARCtrl.ArcPathHelper.InvestigationFileName
 

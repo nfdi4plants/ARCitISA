@@ -2636,6 +2636,41 @@ Vitest.describe (
         )
 
         Vitest.test (
+            "OpenOrFocusArc rejects a missing folder before creating a window",
+            fun () -> promise {
+                let! rootPath = TestHelpers.createTempDirectoryAsync "arcitisa-open-missing-"
+                let missingArcPath = join [| rootPath; "missing-arc" |] |> PathHelpers.normalizePath
+                let mutable createdWindowCount = 0
+
+                setBrowserWindowFactory (fun _ ->
+                    createdWindowCount <- createdWindowCount + 1
+                    (createTestWindow (testWindowOptions 44)).Window :> obj
+                )
+
+                let vaults = ArcVaults()
+
+                let cleanup () = promise {
+                    vaults.Vaults.Clear()
+                    do! TestHelpers.removeDirectoryAsync rootPath
+                }
+
+                let operation () = promise {
+                    let! result = vaults.OpenOrFocusArc(44, missingArcPath) |> Promise.result
+
+                    match result with
+                    | Error error ->
+                        Vitest.expect(error.Message).toBe ($"The ARC cannot be found at location: '{missingArcPath}'.")
+                    | Ok disposition -> failwithf "Expected a missing folder to be rejected, received %A." disposition
+
+                    Vitest.expect(createdWindowCount).toBe (0)
+                    Vitest.expect(vaults.Vaults.Count).toBe (0)
+                }
+
+                return! withAsyncCleanup cleanup operation
+            }
+        )
+
+        Vitest.test (
             "concurrent OpenOrFocusArc requests create exactly one owner for the same ARC",
             fun () ->
                 TestHelpers.withTempArcWith
