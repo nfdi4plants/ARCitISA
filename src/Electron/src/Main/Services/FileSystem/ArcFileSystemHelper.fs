@@ -27,9 +27,6 @@ type private ExternalFileImportPlan = {
     Entries: ExternalFileImportEntry[]
 }
 
-let private isTopLevelImportEntry (entry: ExternalFileImportEntry) =
-    PathHelpers.tryGetParentPath entry.RelativePath |> Option.isNone
-
 let createTemporaryImportDirectoryName () =
     let guid = Guid.NewGuid().ToString("N")
     $".arcitisa-import-{guid}"
@@ -42,29 +39,11 @@ let private resolveArcRootOrRelativePath arcPath relativePath =
     else
         tryResolveArcRelativePath arcPath normalizedPath
 
-let private ensureDirectory absolutePath errorMessage = promise {
-    let! isDirectory = ARCtrl.FileSystemHelper.directoryExistsAsync absolutePath
-
-    if isDirectory then
-        return Ok absolutePath
-    else
-        return Error(exn errorMessage)
-}
-
-let private ensureTargetDoesNotExist targetAbsolutePath errorMessage = promise {
-    let! targetExists = pathExistsAsync targetAbsolutePath
-
-    if targetExists then
-        return Error(exn errorMessage)
-    else
-        return Ok()
-}
-
 let private resolveImportTargetDirectory arcPath targetRelativePath = promise {
     match resolveArcRootOrRelativePath arcPath targetRelativePath with
     | Error pathError -> return Error pathError
     | Ok targetDirectory ->
-        return! ensureDirectory targetDirectory $"Cannot import because '{targetRelativePath}' is not a folder."
+        return! requireDirectoryAsync targetDirectory $"Cannot import because '{targetRelativePath}' is not a folder."
 }
 
 let private importEntry sourcePath relativePath isDirectory = {
@@ -92,19 +71,14 @@ let private resolveImportSourceAsync (displayPath: string) (operation: unit -> J
         return raise (toImportResolutionError displayPath error)
 }
 
-let private toNfc (name: string) =
-    name.Normalize(System.Text.NormalizationForm.FormC)
-
-let private whitespaceNameImportError (path: string) =
-    exn $"Cannot import '{path}' because its name starts or ends with a space."
-
 /// Picked items and the items inside picked folders pass the same name check.
 /// Items named ".git" fail too, ignoring case, because git records a folder that holds one as a nested
 /// repository without its files.
 let private validateImportedName (displayPath: string) (name: string) =
     match validateRenameName name with
     | Error validationError -> raise (exn $"Cannot import '{displayPath}': {validationError}")
-    | Ok trimmed when trimmed <> name -> raise (whitespaceNameImportError displayPath)
+    | Ok trimmed when trimmed <> name ->
+        raise (exn $"Cannot import '{displayPath}' because its name starts or ends with a space.")
     | Ok _ ->
         if ArcEntityPathRules.isDisallowedGenericPathSegment name then
             raise (exn $"Cannot import '{displayPath}' because '{name}' is not allowed inside an ARC.")
@@ -159,7 +133,7 @@ let rec private collectExternalFolderEntries
             let nameKey = PathHelpers.normalizeForUnicodeComparison dirent.name
 
             match seenNames.TryGetValue nameKey with
-            | true, seenName when toNfc seenName = toNfc dirent.name ->
+            | true, seenName when PathHelpers.normalizeToNfc seenName = PathHelpers.normalizeToNfc dirent.name ->
                 raise (
                     exn
                         $"Cannot import '{relativePath}' because its folder already contains an item with the same name."
@@ -250,7 +224,7 @@ let private inspectPickedItemAsync
         validateImportedName name name
 
         match existingNames.TryGetValue(PathHelpers.normalizeForUnicodeComparison name) with
-        | true, existingName when toNfc existingName = toNfc name ->
+        | true, existingName when PathHelpers.normalizeToNfc existingName = PathHelpers.normalizeToNfc name ->
             raise (exn $"Cannot import '{name}' because an item with that name already exists.")
         | true, existingName ->
             raise (
@@ -416,7 +390,7 @@ let private copyTemporaryFilesIntoTarget
                     // while preserving the no-overwrite contract if linking is unavailable or denied.
                     do! copyFileAsync temporaryPath destinationPath copyFileExclusiveFlag
 
-            if isTopLevelImportEntry entry then
+            if (PathHelpers.tryGetParentPath entry.RelativePath).IsNone then
                 createdTargetPaths.Add destinationPath
 
             // A fallback copy cannot be interrupted. Re-check immediately afterward so a
@@ -517,7 +491,9 @@ let importExternalFilesOnDiskWithTemporaryCleanup
 
                         let importedFolderPaths =
                             plan.Entries
-                            |> Array.filter (fun entry -> isTopLevelImportEntry entry && entry.IsDirectory)
+                            |> Array.filter (fun entry ->
+                                (PathHelpers.tryGetParentPath entry.RelativePath).IsNone && entry.IsDirectory
+                            )
                             |> Array.map (fun entry ->
                                 if String.IsNullOrWhiteSpace normalizedTarget then
                                     entry.RelativePath
@@ -571,16 +547,14 @@ let private createTargetAsync kind targetAbsolutePath =
     | FileSystemItemKind.File -> ARCtrl.FileSystemHelper.writeFileTextAsync targetAbsolutePath ""
     | FileSystemItemKind.Folder -> mkdirAsync targetAbsolutePath
 
-let private removeGenericFileSystemItemAsync absolutePath =
-    rmAsync absolutePath (RmOptions(recursive = true, force = false))
-
 let private renameResolvedPathOnDisk sourcePath targetPath sourceAbsolutePath targetAbsolutePath = promise {
     match! renameWithRetriesAsync defaultRetryDelaysMs sourceAbsolutePath targetAbsolutePath with
     | Ok() -> return Ok()
     | Error renameError -> return Error(mapRenameDiskError sourcePath targetPath renameError)
 }
 
-///WIP must be simplified in future pr
+/// Puts the file back after a failed move into a descendant path. It drops its own error, so the caller reports the
+/// error of the move.
 let private renameIgnoringErrorsAsync sourceAbsolutePath targetAbsolutePath = promise {
     try
         do! renameAsync sourceAbsolutePath targetAbsolutePath
@@ -688,7 +662,9 @@ let planCreateFileSystemItemAsync
             | Error pathError -> return Error pathError
             | Ok parentAbsolutePath ->
                 match!
-                    ensureDirectory parentAbsolutePath $"Cannot create item because '{parentPath}' is not a folder."
+                    requireDirectoryAsync
+                        parentAbsolutePath
+                        $"Cannot create item because '{parentPath}' is not a folder."
                 with
                 | Error directoryError -> return Error directoryError
                 | Ok _ ->
@@ -744,7 +720,7 @@ let createFileSystemItemOnDisk
                     let targetAbsolutePath = List.last absolutePaths
 
                     match!
-                        ensureTargetDoesNotExist
+                        requirePathAbsentAsync
                             targetAbsolutePath
                             $"A file or folder already exists at '{plan.TargetPath}'."
                     with
@@ -829,9 +805,6 @@ type DeletePathRoute =
     | DataMap of normalizedDataMapPath: string
     | Rejected of message: string
 
-let private genericDeleteRejected =
-    DeletePathRoute.Rejected "Deletion is only allowed for safe non-ARC filesystem items inside the ARC."
-
 /// Refines a path's role with its entry kind and the same structural metadata names used by ARC loading.
 /// An absent folder keeps its candidate role so the entity delete reports the missing entity as before.
 let private classifyDeleteTargetOnDiskAsync arcPath relativePath = promise {
@@ -888,7 +861,7 @@ let resolveDeletePathRouteAsync (arcPath: string) (relativePath: string) : JS.Pr
     | ArcEntityPathRules.DeletePathClassification.ProtectedTarget _ ->
         return
             DeletePathRoute.Rejected "Deleting ARC-managed folders (for example dataset or protocols) is not allowed."
-    | _ -> return genericDeleteRejected
+    | _ -> return DeletePathRoute.Rejected "Deletion is only allowed for safe non-ARC filesystem items inside the ARC."
 }
 
 /// True when `relativePath` is renamed with the generic rename instead of the ARC entity rename,
@@ -932,15 +905,13 @@ let renameGenericFileSystemItemOnDisk (arcPath: string) (request: RenamePathRequ
         match resolveArcRelativePathPair arcPath genericRenamePlan.SourcePath genericRenamePlan.TargetPath with
         | Error pathError -> return Error pathError
         | Ok(sourceAbsolutePath, targetAbsolutePath) ->
-            let! targetExists = pathExistsAsync targetAbsolutePath
-
-            if targetExists then
-                return
-                    Error(
-                        exn
-                            $"Cannot rename '{genericRenamePlan.SourcePath}' to '{genericRenamePlan.TargetPath}' because the destination already exists."
-                    )
-            else
+            match!
+                requirePathAbsentAsync
+                    targetAbsolutePath
+                    $"Cannot rename '{genericRenamePlan.SourcePath}' to '{genericRenamePlan.TargetPath}' because the destination already exists."
+            with
+            | Error targetError -> return Error targetError
+            | Ok() ->
                 return!
                     renameResolvedPathOnDisk
                         genericRenamePlan.SourcePath
@@ -1015,7 +986,11 @@ let moveGenericFileSystemItemOnDisk (arcPath: string) (request: MovePathRequest)
                                     $"Cannot move '{genericMovePlan.SourcePath}' to '{genericMovePlan.TargetPath}' because the destination already exists."
                             )
                     | true, true ->
-                        match! removePathWithRetriesAsync removeGenericFileSystemItemAsync targetAbsolutePath with
+                        match!
+                            removePathWithRetriesAsync
+                                (fun path -> rmAsync path (RmOptions(recursive = true, force = false)))
+                                targetAbsolutePath
+                        with
                         | Error removeError -> return Error removeError
                         | Ok() -> return! moveToTargetAsync ()
                     | false, _ when
@@ -1045,7 +1020,11 @@ let private deleteGenericRouteOnDisk (arcPath: string) (route: DeletePathRoute) 
     | Ok normalizedRelativePath ->
         match tryResolveArcRelativePath arcPath normalizedRelativePath with
         | Error pathError -> return Error pathError
-        | Ok absolutePath -> return! removePathWithRetriesAsync removeGenericFileSystemItemAsync absolutePath
+        | Ok absolutePath ->
+            return!
+                removePathWithRetriesAsync
+                    (fun path -> rmAsync path (RmOptions(recursive = true, force = false)))
+                    absolutePath
 }
 
 let deleteGenericFileSystemItemOnDisk (arcPath: string) (relativePath: string) : JS.Promise<Result<unit, exn>> = promise {

@@ -1,6 +1,7 @@
 module ElectronCore.FileSystemIOTests
 
 open Fable.Core
+open Main.Bindings.Path
 open Main.Services.FileSystem.FileSystemIO
 open Vitest
 
@@ -84,6 +85,69 @@ Vitest.describe (
                     Vitest.expect(attemptTimes.[2] - attemptTimes.[1]).toBeGreaterThan (58.0)
                     Vitest.expect(error.Message).toBe ("busy 3")
                     return ()
+            }
+        )
+)
+
+Vitest.describe (
+    "FileSystemIO path checks",
+    fun () ->
+
+        Vitest.test (
+            "requireDirectoryAsync accepts a folder and rejects a file or a missing path",
+            fun () -> promise {
+                let! directory = TestHelpers.createTempDirectoryAsync "arcitisa-require-directory-"
+
+                try
+                    let filePath = join [| directory; "note.txt" |]
+                    let missingPath = join [| directory; "missing" |]
+                    do! ARCtrl.FileSystemHelper.writeFileTextAsync filePath ""
+
+                    match! requireDirectoryAsync directory "Expected a folder to be accepted." with
+                    | Ok path -> Vitest.expect(path).toBe (directory)
+                    | Error error -> failwith error.Message
+
+                    match! requireDirectoryAsync filePath "file message" with
+                    | Ok _ -> failwith "Expected a file to be rejected."
+                    | Error error -> Vitest.expect(error.Message).toBe ("file message")
+
+                    match! requireDirectoryAsync missingPath "missing message" with
+                    | Ok _ -> failwith "Expected a missing path to be rejected."
+                    | Error error -> Vitest.expect(error.Message).toBe ("missing message")
+
+                    do! TestHelpers.removeDirectoryAsync directory
+                with error ->
+                    do! TestHelpers.removeDirectoryAsync directory
+                    return raise error
+            }
+        )
+
+        Vitest.test (
+            "requirePathAbsentAsync accepts a missing path and rejects a file or a folder",
+            fun () -> promise {
+                let! directory = TestHelpers.createTempDirectoryAsync "arcitisa-require-absent-"
+
+                try
+                    let filePath = join [| directory; "note.txt" |]
+                    let missingPath = join [| directory; "missing" |]
+                    do! ARCtrl.FileSystemHelper.writeFileTextAsync filePath ""
+
+                    match! requirePathAbsentAsync missingPath "Expected a missing path to be accepted." with
+                    | Ok() -> ()
+                    | Error error -> failwith error.Message
+
+                    match! requirePathAbsentAsync filePath "file exists" with
+                    | Ok() -> failwith "Expected an existing file to be rejected."
+                    | Error error -> Vitest.expect(error.Message).toBe ("file exists")
+
+                    match! requirePathAbsentAsync directory "folder exists" with
+                    | Ok() -> failwith "Expected an existing folder to be rejected."
+                    | Error error -> Vitest.expect(error.Message).toBe ("folder exists")
+
+                    do! TestHelpers.removeDirectoryAsync directory
+                with error ->
+                    do! TestHelpers.removeDirectoryAsync directory
+                    return raise error
             }
         )
 )

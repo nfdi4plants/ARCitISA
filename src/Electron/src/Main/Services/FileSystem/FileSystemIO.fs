@@ -21,6 +21,26 @@ let pathExistsAsync (absolutePath: string) : JS.Promise<bool> = promise {
         return! ARCtrl.FileSystemHelper.directoryExistsAsync absolutePath
 }
 
+/// Ok with the path when it is an existing folder. A file or a missing path gives Error with errorMessage.
+let requireDirectoryAsync (absolutePath: string) (errorMessage: string) : JS.Promise<Result<string, exn>> = promise {
+    let! isDirectory = ARCtrl.FileSystemHelper.directoryExistsAsync absolutePath
+
+    if isDirectory then
+        return Ok absolutePath
+    else
+        return Error(exn errorMessage)
+}
+
+/// Ok when neither a file nor a folder exists at the path, otherwise Error with errorMessage.
+let requirePathAbsentAsync (absolutePath: string) (errorMessage: string) : JS.Promise<Result<unit, exn>> = promise {
+    let! exists = pathExistsAsync absolutePath
+
+    if exists then
+        return Error(exn errorMessage)
+    else
+        return Ok()
+}
+
 let mkdirAsync (directoryPath: string) : JS.Promise<unit> =
     ARCtrl.FileSystemHelper.createDirectoryAsync directoryPath
 
@@ -35,12 +55,6 @@ let private isTransientRenameErrorCode =
     | Some "EACCES"
     | Some "EBUSY" -> true
     | _ -> false
-
-// Recursive directory deletion can briefly report non-empty or locked paths while Git/file watchers finish writes.
-let private isTransientRemoveErrorCode =
-    function
-    | Some "ENOTEMPTY" -> true
-    | code -> isTransientRenameErrorCode code
 
 /// Runs the operation up to delaysMs.Length times and stops at the first success or at the first error whose code
 /// isTransientErrorCode does not accept. Before attempt i > 0 it waits delaysMs.[i] ms. The first attempt runs at
@@ -83,7 +97,11 @@ let removePathWithRetriesAsync
     (removePathAsync: string -> JS.Promise<unit>)
     (absolutePath: string)
     : JS.Promise<Result<unit, exn>> =
-    retryWhileTransientAsync defaultRetryDelaysMs isTransientRemoveErrorCode (fun () -> removePathAsync absolutePath)
+    // Recursive directory deletion can briefly report non-empty or locked paths while Git/file watchers finish writes.
+    retryWhileTransientAsync
+        defaultRetryDelaysMs
+        (fun code -> code = Some "ENOTEMPTY" || isTransientRenameErrorCode code)
+        (fun () -> removePathAsync absolutePath)
 
 let mapRenameDiskError (sourcePath: string) (targetPath: string) (renameError: exn) =
     match tryGetNodeErrorCode renameError with
