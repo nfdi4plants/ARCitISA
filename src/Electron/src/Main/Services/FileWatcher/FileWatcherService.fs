@@ -2,16 +2,22 @@ namespace Main.Services.FileWatcher
 
 open System.Collections.Generic
 open Fable.Core
+open Fable.Electron.Main
+open Main
 open Main.Bindings
 open Main.Bindings.Filesystem
 open Main.Helper.ArcErrors
+open Main.Helper.WindowLog
 open Main.Services.FileWatcher.FileWatcherConfig
 open Main.Services.FileWatcher.FileWatcherContracts
 open Arcitisa.Components.Shared
+open Arcitisa.Electron.Shared.IPCTypes
+open Arcitisa.Electron.Shared.IPCTypes.MainToRendererIpc
 
 /// Owns the permanent structural file watcher of one vault and all of its state, including the restart backoff and
-/// the events buffered while an ARC opens. The vault state comes in through the context. The constructor only stores it.
-type FileWatcherService(context: FileWatcherContext) =
+/// the events buffered while an ARC opens. The vault state comes in through the context. The constructor only stores
+/// the window and the context.
+type FileWatcherService(window: BrowserWindow, context: FileWatcherContext) =
 
     let mutable fileWatcherStateValue = FileWatcherState.Stopped
 
@@ -23,7 +29,11 @@ type FileWatcherService(context: FileWatcherContext) =
         and set (value: FileWatcherState) =
             if value <> fileWatcherStateValue then
                 fileWatcherStateValue <- value
-                context.PublishStateChanged(fileWatcherStateToDto value)
+
+                if not (window.isDestroyed ()) then
+                    WindowSend.send<IFileTreeRendererApi>
+                        window
+                        (fun api -> api.fileWatcherStateChanged (fileWatcherStateToDto value))
 
     /// Identifies the current watcher instance. Listeners capture it and drop events once it has changed.
     member val private FileWatcherToken: int = 0 with get, set
@@ -113,7 +123,7 @@ type FileWatcherService(context: FileWatcherContext) =
 
             promise {
                 try
-                    context.Log "Scheduled ARC sync triggered by file watcher."
+                    arcitisalogfn window.id "Scheduled ARC sync triggered by file watcher."
                     // Resolves at once while a write runs, so the tree is published immediately then.
                     do! context.RequestSync true
 
@@ -124,14 +134,14 @@ type FileWatcherService(context: FileWatcherContext) =
                     if capturedRootToken = context.GetRootToken() then
                         do! this.ApplyWatcherFileTreeEvents(events)
                 with ex ->
-                    context.Log $"Scheduled ARC sync failed: {ex.Message}"
+                    arcitisalogfn window.id "Scheduled ARC sync failed: %s" ex.Message
 
                 finishFlush ()
             }
             |> Promise.start
 
         fun (eventName: string) (path: string) ->
-            context.Log $"File change detected: {eventName} on {path}"
+            arcitisalogfn window.id "File change detected: %s on %s" eventName path
 
             context.GetPath()
             |> Option.iter (fun rootPath ->
@@ -154,7 +164,7 @@ type FileWatcherService(context: FileWatcherContext) =
         | Some _, _ -> Fable.Core.JS.Constructors.Promise.resolve FileWatcherStartOutcome.Ready
         | None, None -> Fable.Core.JS.Constructors.Promise.resolve (FileWatcherStartOutcome.Failed(arcNotOpenError ()))
         // A rename or restart that outlives its window or a close must not leave a watcher behind.
-        | None, Some _ when context.IsWindowDestroyed() || context.IsCloseApproved() ->
+        | None, Some _ when window.isDestroyed () || context.IsCloseApproved() ->
             Fable.Core.JS.Constructors.Promise.resolve FileWatcherStartOutcome.Stopped
         | None, Some arcPath ->
             let previousState = this.FileWatcherState
@@ -173,8 +183,12 @@ type FileWatcherService(context: FileWatcherContext) =
                     let watcher = this.FileWatcherFactory arcPath usePolling
                     startedWatcher.Value <- Some watcher
                     this.Watcher <- Some watcher
-                    let reportLoading = context.CreateLoadingReporter()
-                    let handler = this.FileEventController(reportLoading)
+                    let sendWatcherMessage = WindowSend.sender<IArcFileWatcherApi> window
+
+                    let handler =
+                        this.FileEventController(fun isLoading ->
+                            sendWatcherMessage (fun api -> api.IsLoadingChanges isLoading)
+                        )
 
                     watcher.on (
                         Chokidar.Events.All,
@@ -274,7 +288,7 @@ type FileWatcherService(context: FileWatcherContext) =
                         match previousState with
                         | FileWatcherState.Unavailable _ -> this.FileWatcherState <- previousState
                         | _ ->
-                            context.Log $"Structural file watcher did not start: {reason}"
+                            arcitisalogfn window.id "Structural file watcher did not start: %s" reason
                             this.FileWatcherState <- FileWatcherState.Degraded reason
 
                 return result
@@ -285,7 +299,7 @@ type FileWatcherService(context: FileWatcherContext) =
         let key = code + "|" + (tryGetNodeErrorPath error |> Option.defaultValue "")
 
         if this.ReportedFileWatcherPermissionErrors.Add key then
-            context.Log $"Structural file watcher cannot read a path ({code}): {error.Message}"
+            arcitisalogfn window.id "Structural file watcher cannot read a path (%s): %s" code error.Message
 
     member internal this.CancelFileWatcherRestart() =
         this.FileWatcherRestartTimeout |> Option.iter Fable.Core.JS.clearTimeout
@@ -312,7 +326,7 @@ type FileWatcherService(context: FileWatcherContext) =
     /// earlier ready signal arrives here.
     member private this.OnFileWatcherError(token: int, error: exn) =
         if this.FileWatcherToken = token then
-            context.Log $"Structural file watcher error: {error.Message}"
+            arcitisalogfn window.id "Structural file watcher error: %s" error.Message
             this.FileWatcherToken <- token + 1
             this.CancelFileWatcherRestart()
             let failedWatcher = this.Watcher
@@ -342,7 +356,7 @@ type FileWatcherService(context: FileWatcherContext) =
 
         let isStopped =
             (context.GetPath()).IsNone
-            || context.IsWindowDestroyed()
+            || window.isDestroyed ()
             || (
                 match this.FileWatcherState with
                 | FileWatcherState.Stopped -> true
@@ -357,8 +371,10 @@ type FileWatcherService(context: FileWatcherContext) =
             match this.FileWatcherState with
             | FileWatcherState.Unavailable _ -> ()
             | _ ->
-                context.Log
-                    $"File watching is unavailable ({reason}). On Linux, raise fs.inotify.max_user_watches. On macOS, raise the open file limit."
+                arcitisalogfn
+                    window.id
+                    "File watching is unavailable (%s). On Linux, raise fs.inotify.max_user_watches. On macOS, raise the open file limit."
+                    reason
 
             this.FileWatcherState <- FileWatcherState.Unavailable reason
         else
@@ -387,11 +403,7 @@ type FileWatcherService(context: FileWatcherContext) =
     /// The backoff timer and a root rename that took over a pending restart both run it.
     member internal this.RunFileWatcherRestart() : unit =
         promise {
-            if
-                this.Watcher.IsNone
-                && (context.GetPath()).IsSome
-                && not (context.IsWindowDestroyed())
-            then
+            if this.Watcher.IsNone && (context.GetPath()).IsSome && not (window.isDestroyed ()) then
                 match! this.StartFileWatcherAsync() with
                 | FileWatcherStartOutcome.Ready -> do! this.EnqueueWatcherResync()
                 | FileWatcherStartOutcome.TimedOut -> this.ScheduleFileWatcherRestart(None)
@@ -399,7 +411,7 @@ type FileWatcherService(context: FileWatcherContext) =
                 | FileWatcherStartOutcome.Stopped -> ()
         }
         |> Promise.catch (fun restartError ->
-            context.Log $"Unable to restart the structural file watcher: {restartError.Message}"
+            arcitisalogfn window.id "Unable to restart the structural file watcher: %s" restartError.Message
         )
         |> Promise.start
 
@@ -421,7 +433,7 @@ type FileWatcherService(context: FileWatcherContext) =
         && not (context.IsInitializingArc())
         && context.LifecycleAllowsFocusRestart()
         && not (context.IsCloseApproved())
-        && not (context.IsWindowDestroyed())
+        && not (window.isDestroyed ())
 
     member this.RestartFileWatcherOnFocus() = promise {
         if this.CanRestartFileWatcherOnFocus then

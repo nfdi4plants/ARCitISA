@@ -20,6 +20,7 @@
     <Compile Include="Helper\WindowSend.fs" />
     <Compile Include="Helper\ArcPathContainment.fs" />
     <Compile Include="Helper\ArcErrors.fs" />
+    <Compile Include="Helper\WindowLog.fs" />
     <Compile Include="Services\FileSystem\FileSystemIO.fs" />
     <Compile Include="Services\FileSystem\ArcFileSystemHelper.fs" />
     <Compile Include="Services\FileSystem\ArcRootRename.fs" />

@@ -16,13 +16,4 @@ type FileTreeContext = {
     CanRevalidateFileTree: unit -> bool
     CheckLfsContentOf: string[] -> JS.Promise<unit>
     GetFileWatcherStateDto: unit -> FileWatcherStateDto
-    PublishDirectoryUpdate: FileTreeDirectoryUpdateDto -> unit
-    PublishFileContentChanged:
-        {|
-            path: string
-            sizeBytes: float
-            mtimeMs: float
-        |}
-            -> unit
-    Log: string -> unit
 }

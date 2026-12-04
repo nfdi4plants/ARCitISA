@@ -1,9 +1,12 @@
 namespace Main.Services.Sync
 
 open Fable.Core
+open Fable.Electron.Main
+open Main
 open Main.ARCtrlExtensions
 open Main.ArcMerge
 open Main.Helper.ArcErrors
+open Main.Helper.WindowLog
 open Main.Services.Sync.ArcDiskState
 open Main.Services.Sync.SyncContracts
 open Main.Services.Sync.SyncHelpers
@@ -13,9 +16,10 @@ open Arcitisa.Electron.Shared.FileIOHelper
 open ARCtrl
 
 /// Owns the sync of one vault between the in-memory ARC and the structural files on disk, and the ownership of the
-/// files while something writes. The vault state comes in through the context. The constructor only stores it.
+/// files while something writes. The vault state comes in through the context. The constructor only stores the window
+/// and the context.
 /// The ownership changes run synchronously on purpose, so no other caller can get in between.
-type SyncService(context: SyncContext) =
+type SyncService(window: BrowserWindow, context: SyncContext) =
 
     let mutable syncMode = ArcSyncMode.Idle
     let mutable arcRevision = 0
@@ -77,27 +81,31 @@ type SyncService(context: SyncContext) =
         (fun arcPath -> ARC.LoadAsyncArcitisa arcPath) with get, set
 
     member private this.ReportSyncStarted() =
-        if not (context.IsWindowDestroyed()) then
-            context.Log "Loading external changes to the ARC."
-            context.PublishSyncStarted()
+        if not (window.isDestroyed ()) then
+            arcitisalogfn window.id "Loading external changes to the ARC."
+            WindowSend.send<IArcSyncRendererApi> window (fun api -> api.arcSyncStarted ())
 
     member private this.ReportSyncFinished(changedPaths: string[], replacedUnsaved: string[]) =
         this.LastSyncFailed <- false
 
-        if not (context.IsWindowDestroyed()) then
-            context.Log "Loaded external changes to the ARC."
+        if not (window.isDestroyed ()) then
+            arcitisalogfn window.id "Loaded external changes to the ARC."
 
-            context.PublishSyncFinished {|
-                changedPaths = changedPaths
-                replacedUnsaved = replacedUnsaved
-            |}
+            WindowSend.send<IArcSyncRendererApi>
+                window
+                (fun api ->
+                    api.arcSyncFinished {|
+                        changedPaths = changedPaths
+                        replacedUnsaved = replacedUnsaved
+                    |}
+                )
 
     member private this.ReportSyncFailed(message: string) =
         this.LastSyncFailed <- true
 
-        if not (context.IsWindowDestroyed()) then
-            context.Log $"Unable to load external changes to the ARC: {message}"
-            context.PublishSyncFailed message
+        if not (window.isDestroyed ()) then
+            arcitisalogfn window.id "Unable to load external changes to the ARC: %s" message
+            WindowSend.send<IArcSyncRendererApi> window (fun api -> api.arcSyncFailed message)
 
     member private this.PublishSyncSnapshot(snapshot: ARC, events: FileEvent list) : Result<unit, exn> =
         match context.GetArc() with
@@ -153,11 +161,15 @@ type SyncService(context: SyncContext) =
     member internal this.PublishMemoryChange(removedPath: string, changedPaths: string[]) =
         this.RecordFileRevisions(Array.distinct (Array.append [| removedPath |] changedPaths))
 
-        if changedPaths.Length > 0 && not (context.IsWindowDestroyed()) then
-            context.PublishSyncFinished {|
-                changedPaths = changedPaths
-                replacedUnsaved = [||]
-            |}
+        if changedPaths.Length > 0 && not (window.isDestroyed ()) then
+            WindowSend.send<IArcSyncRendererApi>
+                window
+                (fun api ->
+                    api.arcSyncFinished {|
+                        changedPaths = changedPaths
+                        replacedUnsaved = [||]
+                    |}
+                )
 
     /// The load and merge of a sync. The caller owns the vault and has set the mode to Syncing.
     member private this.SyncFromDisk(before: ArcDiskSnapshot, announce: bool) : JS.Promise<ArcSyncOutcome> = promise {
@@ -543,4 +555,4 @@ type SyncService(context: SyncContext) =
         && (context.GetArc()).IsSome
         && not (context.IsInitializingArc())
         && context.LifecycleAllowsFocusSync()
-        && not (context.IsWindowDestroyed())
+        && not (window.isDestroyed ())

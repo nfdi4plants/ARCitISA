@@ -1,17 +1,21 @@
 namespace Main.Services.LargeObjects
 
 open Fable.Core
+open Fable.Electron.Main
+open Main
 open Main.Bindings.Filesystem
 open Main.Bindings.Path
 open Main.GitStateStamp
+open Main.Helper.WindowLog
 open Main.Services.LargeObjects.LargeObjectsContracts
 open Main.Services.LargeObjects.LargeObjectsHelpers
 open Arcitisa.Components.Shared
 open Arcitisa.Electron.Shared.IPCTypes
+open Arcitisa.Electron.Shared.IPCTypes.MainToRendererIpc
 
 /// Owns the large object index of one vault and the state around it, including the Git state baseline of the focus
-/// check. The vault state comes in through the context. The constructor only stores it.
-type LargeObjectsService(context: LargeObjectsContext) =
+/// check. The vault state comes in through the context. The constructor only stores the window and the context.
+type LargeObjectsService(window: BrowserWindow, context: LargeObjectsContext) =
 
     /// The size of a file, or None when it is gone or not a file.
     static let statFileSize (path: string) : JS.Promise<float option> = promise {
@@ -55,7 +59,7 @@ type LargeObjectsService(context: LargeObjectsContext) =
         match this.LargeObjectIndex with
         | Some current when obj.ReferenceEquals(current, index) ->
             let snapshot = index.Snapshot(context.GetCaseInsensitive())
-            context.PublishIndexSnapshot snapshot
+            WindowSend.send<IFileTreeRendererApi> window (fun api -> api.largeObjectIndexUpdate snapshot)
         | _ -> ()
 
     /// Answers the pull of the renderer. A vault without an index is not loaded.
@@ -110,12 +114,12 @@ type LargeObjectsService(context: LargeObjectsContext) =
         this.DisposeLargeObjectIndex()
 
         match context.GetPath() with
-        | Some root when not (context.IsWindowDestroyed()) ->
+        | Some root when not (window.isDestroyed ()) ->
             let index =
                 Main.LargeObjectIndex.LargeObjectIndex(
                     (fun listingContext -> this.LargeObjectListing root listingContext),
                     (fun () -> context.GetCaseInsensitive()),
-                    (fun message -> context.Log message),
+                    (fun message -> arcitisalogfn window.id "%s" message),
                     Main.LargeObjectIndex.DefaultTimeLimitMs,
                     (match seed with
                      | Some ready -> ready.Version
@@ -234,11 +238,10 @@ type LargeObjectsService(context: LargeObjectsContext) =
                                 ]
                                 |> String.concat " and "
 
-                            context.Log(
-                                sprintf
-                                    "The Git state changed after window focus (%s), so the large object index is rebuilt."
-                                    signals
-                            )
+                            arcitisalogfn
+                                window.id
+                                "The Git state changed after window focus (%s), so the large object index is rebuilt."
+                                signals
 
                             this.InvalidateLargeObjectIndex()
                         | _ -> ()
@@ -246,7 +249,7 @@ type LargeObjectsService(context: LargeObjectsContext) =
             with error ->
                 if not this.GitStateCheckErrorLogged then
                     this.GitStateCheckErrorLogged <- true
-                    context.Log(sprintf "Unable to check the Git state after window focus: %s" error.Message)
+                    arcitisalogfn window.id "Unable to check the Git state after window focus: %s" error.Message
         | _ -> ()
     }
 
@@ -314,7 +317,8 @@ type LargeObjectsService(context: LargeObjectsContext) =
                         | _ -> false
 
                     if mismatch && sameReadyState then
-                        context.Log
+                        arcitisalogfn
+                            window.id
                             "A Git LFS file no longer matches the large object index after window focus, so the index is rebuilt."
 
                         this.InvalidateLargeObjectIndex()
