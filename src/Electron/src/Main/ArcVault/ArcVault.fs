@@ -21,7 +21,6 @@ open Main.Services.Window.WindowFactory
 open Main.Services.FileWatcher
 open Main.Services.Sync
 open Main.Services.Sync.SyncHelpers
-open Main.Services.FileImport.FileImportCoordinator
 open Arcitisa.Components.Shared
 open Arcitisa.Electron.Shared.IPCTypes
 open Arcitisa.Electron.Shared.IPCTypes.IPCTypesHelper
@@ -212,7 +211,7 @@ module ArcVaultExtensions =
                     this.SetArc(arc)
                     this.RefreshHasUnsavedArcChangesFlag()
             else
-                arcitisafailfn this.window.id "No path set for StartFileWatcher."
+                arcitisafailfn this.window.id "No path set for LoadArc."
         }
 
         member internal this.RestoreEmptyVaultAfterFailedInitialization() = promise {

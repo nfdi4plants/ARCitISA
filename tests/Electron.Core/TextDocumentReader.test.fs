@@ -45,6 +45,7 @@ Vitest.describe (
             "reads UTF-16 LE with a BOM",
             fun () ->
                 withDirectory (fun dir -> promise {
+                    // Every second byte of "<a/>" in UTF-16 LE is NUL, and the file still reads as text.
                     let bytes =
                         bufferConcat [|
                             [| 0xFFuy; 0xFEuy |]
@@ -53,6 +54,7 @@ Vitest.describe (
 
                     do! TestHelpers.writeBufferAsync (join [| dir; "a.xml" |]) bytes
                     let! dto, info = TestHelpers.readTextFileAsync dir "a.xml"
+                    Vitest.expect(dto.noPreview).toEqual None
                     Vitest.expect(dto.content).toBe "<a/>"
                     Vitest.expect(info.encoding).toEqual TextFileEncoding.Utf16LE
                 })
@@ -127,7 +129,16 @@ Vitest.describe (
                 withDirectory (fun dir -> promise {
                     do! TestHelpers.writeBufferAsync (join [| dir; "a.bin" |]) [| 0x61uy; 0uy; 0x62uy |]
                     let! dto, info = readTextDocumentAsync (join [| dir; "a.bin" |]) "a.bin"
-                    Vitest.expect(dto.noPreview.Value.reason).toEqual NoPreviewReason.Binary
+
+                    Vitest
+                        .expect(dto.noPreview)
+                        .toEqual (
+                            Some {|
+                                sizeBytes = 3.0
+                                reason = NoPreviewReason.Binary
+                            |}
+                        )
+
                     Vitest.expect(info).toEqual None
                 })
         )
@@ -158,7 +169,7 @@ let private withSizedPreviewFile (name: string) (sizeBytes: float) (check: strin
 let private megabytes (count: int) = float count * 1024.0 * 1024.0
 
 Vitest.describe (
-    "readFileForPreviewAsync",
+    "readTextDocumentAsync for the preview",
     fun () ->
         Vitest.test (
             "reports a text file above 20 MB as too large",
@@ -167,7 +178,7 @@ Vitest.describe (
                     "big.txt"
                     (megabytes 21)
                     (fun path -> promise {
-                        let! dto = Main.Services.TextDocument.TextDocumentReader.readFileForPreviewAsync path "big.txt"
+                        let! dto, _ = readTextDocumentAsync path "big.txt"
 
                         Vitest
                             .expect(dto.noPreview)
@@ -181,34 +192,13 @@ Vitest.describe (
         )
 
         Vitest.test (
-            "reports a small file with a NUL byte as binary",
-            fun () ->
-                withPreviewFile
-                    "data.bin"
-                    ("ab" + string (char 0) + "cd")
-                    (fun path -> promise {
-                        let! dto =
-                            Main.Services.TextDocument.TextDocumentReader.readFileForPreviewAsync path "data.bin"
-
-                        Vitest
-                            .expect(dto.noPreview)
-                            .toEqual (
-                                Some {|
-                                    sizeBytes = 5.0
-                                    reason = NoPreviewReason.Binary
-                                |}
-                            )
-                    })
-        )
-
-        Vitest.test (
             "returns the content of a small markdown file",
             fun () ->
                 withPreviewFile
                     "note.md"
                     "# Title"
                     (fun path -> promise {
-                        let! dto = Main.Services.TextDocument.TextDocumentReader.readFileForPreviewAsync path "note.md"
+                        let! dto, _ = readTextDocumentAsync path "note.md"
                         Vitest.expect(dto.fileType).toEqual FileContentType.Markdown
                         Vitest.expect(dto.content).toBe "# Title"
                     })
@@ -221,39 +211,9 @@ Vitest.describe (
                     "doc.pdf"
                     ("%PDF" + string (char 0) + "-1")
                     (fun path -> promise {
-                        let! dto = Main.Services.TextDocument.TextDocumentReader.readFileForPreviewAsync path "doc.pdf"
+                        let! dto, _ = readTextDocumentAsync path "doc.pdf"
                         Vitest.expect(dto.fileType).toEqual FileContentType.PDF
                         Vitest.expect(dto.content).toBe "JVBERgAtMQ=="
-                    })
-        )
-
-        Vitest.test (
-            "previews a UTF-16 LE text file with a BOM as text",
-            fun () ->
-                // FF FE is the BOM, the rest is "<a/>" in UTF-16 LE, so every second byte is NUL.
-                withPreviewFile
-                    "info.xml"
-                    ""
-                    (fun path -> promise {
-                        do!
-                            TestHelpers.writeBufferAsync path [|
-                                0xFFuy
-                                0xFEuy
-                                0x3Cuy
-                                0uy
-                                0x61uy
-                                0uy
-                                0x2Fuy
-                                0uy
-                                0x3Euy
-                                0uy
-                            |]
-
-                        let! dto =
-                            Main.Services.TextDocument.TextDocumentReader.readFileForPreviewAsync path "info.xml"
-
-                        Vitest.expect(dto.noPreview).toEqual None
-                        Vitest.expect(dto.content).toBe "<a/>"
                     })
         )
 
@@ -264,8 +224,7 @@ Vitest.describe (
                     "empty.txt"
                     ""
                     (fun path -> promise {
-                        let! dto =
-                            Main.Services.TextDocument.TextDocumentReader.readFileForPreviewAsync path "empty.txt"
+                        let! dto, _ = readTextDocumentAsync path "empty.txt"
 
                         Vitest.expect(dto.noPreview).toEqual None
                         Vitest.expect(dto.content).toBe ""
@@ -279,7 +238,7 @@ Vitest.describe (
                     "big.pdf"
                     (megabytes 51)
                     (fun path -> promise {
-                        let! dto = Main.Services.TextDocument.TextDocumentReader.readFileForPreviewAsync path "big.pdf"
+                        let! dto, _ = readTextDocumentAsync path "big.pdf"
 
                         Vitest
                             .expect(dto.noPreview)
@@ -298,10 +257,7 @@ Vitest.describe (
                 TestHelpers.withTempDirectory
                     "arcitisa-preview-dir-"
                     (fun directoryPath -> promise {
-                        let! dto =
-                            Main.Services.TextDocument.TextDocumentReader.readFileForPreviewAsync
-                                directoryPath
-                                "folder"
+                        let! dto, _ = readTextDocumentAsync directoryPath "folder"
 
                         Vitest.expect(dto.fileType).toEqual FileContentType.NoPreview
                         Vitest.expect(dto.noPreview.Value.reason).toEqual NoPreviewReason.Binary

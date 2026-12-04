@@ -11,7 +11,6 @@ open Main.Bindings
 type OpenArcRootRenamePlan = {
     SourcePath: string
     TargetPath: string
-    NewName: string
 }
 
 let private resolveAbsolutePath (pathValue: string) =
@@ -69,7 +68,6 @@ let tryBuildOpenArcRootRenamePlan arcPath newName : Result<OpenArcRootRenamePlan
                 Ok {
                     SourcePath = sourcePath
                     TargetPath = targetPath
-                    NewName = normalizedName
                 }
 
 let renameOpenArcRootDirectoryOnDisk arcPath newName : JS.Promise<Result<string, exn>> = promise {

@@ -163,8 +163,3 @@ let readTextDocumentAsync
                 | None -> return noPreview NoPreviewReason.Binary
                 | Some(content, info) -> return FileContentDTO.create fileType content relativePath, Some info
     }
-
-/// Reads a file of an ARC for the preview. Files above the size limit and files without text content come
-/// back as a NoPreview DTO. Their content is not read.
-let readFileForPreviewAsync (absolutePath: string) (relativePath: string) : JS.Promise<FileContentDTO> =
-    readTextDocumentAsync absolutePath relativePath |> Promise.map fst

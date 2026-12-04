@@ -19,6 +19,9 @@ open Arcitisa.Electron.Shared.IPCTypes.MainToRendererIpc
 /// the events buffered while an ARC opens. The constructor only stores its arguments.
 type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: FileWatcherContext) =
 
+    /// A restarted watcher that stays error-free this long starts its backoff over.
+    static let fileWatcherStableAfterMs = 60000
+
     let mutable fileWatcherStateValue = FileWatcherState.Stopped
 
     member val Watcher: Chokidar.IWatcher option = None with get, set
@@ -47,8 +50,6 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
     member val internal ReportedFileWatcherPermissionErrors: HashSet<string> = HashSet() with get
     member val internal FileWatcherReadinessTimeoutMs: int = 10000 with get, set
     member val internal FileWatcherRestartBackoffMs: int[] = [| 1000; 5000; 30000 |] with get, set
-    /// A restarted watcher that stays error-free this long starts its backoff over.
-    member val private FileWatcherStableAfterMs: int = 60000 with get, set
     member val internal FileWatcherRestartAttempt: int = 0 with get, set
     member val internal FileWatcherRestartTimeout: int option = None with get, set
     member val private FileWatcherStableTimeout: int option = None with get, set
@@ -314,7 +315,7 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
                         if this.FileWatcherToken = token then
                             this.FileWatcherRestartAttempt <- 0
                     )
-                    this.FileWatcherStableAfterMs
+                    fileWatcherStableAfterMs
             )
 
     /// Retires the failing watcher and restarts it after the next backoff step. A watcher error that follows an
