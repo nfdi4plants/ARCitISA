@@ -431,7 +431,6 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
         && this.FileWatcherRestartTimeout.IsNone
         && not (vault.IsInitializingArc())
         && context.LifecycleAllowsFocusRestart()
-        && not (context.IsCloseApproved())
         && not (window.isDestroyed ())
 
     member this.RestartFileWatcherOnFocus() = promise {
