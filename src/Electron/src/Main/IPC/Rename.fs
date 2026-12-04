@@ -144,15 +144,13 @@ module ArcRenameHelper =
                 match tryResolveArcRelativePath arcPath targetPath with
                 | Error pathError -> return Error pathError
                 | Ok targetAbsolutePath ->
-                    let! targetExists = pathExistsAsync targetAbsolutePath
-
-                    if targetExists then
-                        return
-                            Error(
-                                exn
-                                    $"Cannot rename '{sourcePath}' to '{targetPath}' because the destination already exists."
-                            )
-                    else
+                    match!
+                        requirePathAbsentAsync
+                            targetAbsolutePath
+                            $"Cannot rename '{sourcePath}' to '{targetPath}' because the destination already exists."
+                    with
+                    | Error targetExistsError -> return Error targetExistsError
+                    | Ok() ->
                         match! ARC.LoadAsyncArcitisa arcPath with
                         | Error errors ->
                             return
