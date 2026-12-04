@@ -7,15 +7,16 @@ open Main.Bindings.Filesystem
 open Main.Bindings.Path
 open Main.GitStateStamp
 open Main.Helper.WindowLog
-open Main.Services.LargeObjects.LargeObjectsContracts
+open Main.Services.VaultContext
 open Main.Services.LargeObjects.LargeObjectsHelpers
 open Arcitisa.Components.Shared
 open Arcitisa.Electron.Shared.IPCTypes
 open Arcitisa.Electron.Shared.IPCTypes.MainToRendererIpc
 
 /// Owns the large object index of one vault and the state around it, including the Git state baseline of the focus
-/// check. The vault state comes in through the context. The constructor only stores the window and the context.
-type LargeObjectsService(window: BrowserWindow, context: LargeObjectsContext) =
+/// check. canRevalidateFileTree is the lifecycle check of the vault, which the content check and the focus check share.
+/// The constructor only stores its arguments.
+type LargeObjectsService(window: BrowserWindow, vault: VaultContext, canRevalidateFileTree: unit -> bool) =
 
     /// The size of a file, or None when it is gone or not a file.
     static let statFileSize (path: string) : JS.Promise<float option> = promise {
@@ -58,18 +59,18 @@ type LargeObjectsService(window: BrowserWindow, context: LargeObjectsContext) =
     member private this.PushLargeObjectIndex(index: Main.LargeObjectIndex.LargeObjectIndex) =
         match this.LargeObjectIndex with
         | Some current when obj.ReferenceEquals(current, index) ->
-            let snapshot = index.Snapshot(context.GetCaseInsensitive())
+            let snapshot = index.Snapshot(vault.GetCaseInsensitive())
             WindowSend.send<IFileTreeRendererApi> window (fun api -> api.largeObjectIndexUpdate snapshot)
         | _ -> ()
 
     /// Answers the pull of the renderer. A vault without an index is not loaded.
     member this.GetLargeObjectIndexSnapshot() : LargeObjectIndexSnapshot =
         match this.LargeObjectIndex with
-        | Some index -> index.Snapshot(context.GetCaseInsensitive())
+        | Some index -> index.Snapshot(vault.GetCaseInsensitive())
         | None -> {|
             version = 0
             state = LargeObjectIndexStatus.NotLoaded
-            caseInsensitive = context.GetCaseInsensitive()
+            caseInsensitive = vault.GetCaseInsensitive()
             entries = [||]
           |}
 
@@ -113,12 +114,12 @@ type LargeObjectsService(window: BrowserWindow, context: LargeObjectsContext) =
     member internal this.StartLargeObjectIndex(?seed: Main.LargeObjectIndex.ReadyIndex) =
         this.DisposeLargeObjectIndex()
 
-        match context.GetPath() with
+        match vault.GetPath() with
         | Some root when not (window.isDestroyed ()) ->
             let index =
                 Main.LargeObjectIndex.LargeObjectIndex(
                     (fun listingContext -> this.LargeObjectListing root listingContext),
-                    (fun () -> context.GetCaseInsensitive()),
+                    vault.GetCaseInsensitive,
                     (fun message -> arcitisalogfn window.id "%s" message),
                     Main.LargeObjectIndex.DefaultTimeLimitMs,
                     (match seed with
@@ -161,7 +162,7 @@ type LargeObjectsService(window: BrowserWindow, context: LargeObjectsContext) =
     /// leaves no baseline, so the first focus check records one.
     member private this.RecordGitStateStamp(index: Main.LargeObjectIndex.LargeObjectIndex) : JS.Promise<unit> = promise {
         let! stamp = promise {
-            match context.GetPath() with
+            match vault.GetPath() with
             | Some root ->
                 try
                     match! this.ResolveGitDirAsync root with
@@ -206,12 +207,12 @@ type LargeObjectsService(window: BrowserWindow, context: LargeObjectsContext) =
 
     /// True when a window focus should compare the Git state with the previous check.
     member this.CanCheckGitStateOnFocus =
-        this.LargeObjectIndex.IsSome && context.CanRevalidateFileTree()
+        this.LargeObjectIndex.IsSome && canRevalidateFileTree ()
 
     /// Invalidates the index when HEAD or the index file of the repository changed since the previous check.
     /// Without a baseline from the start of the last listing, the check only records the state. Errors are logged once.
     member this.CheckGitStateOnFocus() : JS.Promise<unit> = promise {
-        match context.GetPath(), this.LargeObjectIndex with
+        match vault.GetPath(), this.LargeObjectIndex with
         | Some root, Some index ->
             try
                 let! gitDir = this.ResolveGitDirAsync root
@@ -261,14 +262,14 @@ type LargeObjectsService(window: BrowserWindow, context: LargeObjectsContext) =
         let isRebuildUnderWay (index: Main.LargeObjectIndex.LargeObjectIndex) =
             this.LargeObjectInvalidationTimeout.IsSome || index.IsListing
 
-        match context.GetPath(), this.LargeObjectIndex with
+        match vault.GetPath(), this.LargeObjectIndex with
         | Some root, Some index when not this.LfsContentCheckRunning && not (isRebuildUnderWay index) ->
             match index.State with
             | Main.LargeObjectIndex.LargeObjectIndexState.Ready ready ->
                 this.LfsContentCheckRunning <- true
 
                 try
-                    let caseInsensitive = context.GetCaseInsensitive()
+                    let caseInsensitive = vault.GetCaseInsensitive()
 
                     let directoryKeys =
                         relativeDirectories |> Array.map (PathKey.ofPath caseInsensitive) |> Set.ofArray
@@ -285,7 +286,7 @@ type LargeObjectsService(window: BrowserWindow, context: LargeObjectsContext) =
                     let mutable mismatch = false
                     let mutable position = 0
 
-                    while not mismatch && position < candidates.Length && context.CanRevalidateFileTree() do
+                    while not mismatch && position < candidates.Length && canRevalidateFileTree () do
                         let group =
                             candidates |> Array.skip position |> Array.truncate lfsContentStatConcurrency
 

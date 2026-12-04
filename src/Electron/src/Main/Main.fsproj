@@ -25,6 +25,7 @@
     <Compile Include="Services\FileSystem\ArcFileSystemHelper.fs" />
     <Compile Include="Services\FileSystem\ArcRootRename.fs" />
     <Compile Include="Services\TextDocument\TextDocumentReader.fs" />
+    <Compile Include="Services\VaultContext.fs" />
     <Compile Include="Services\FileWatcher\FileWatcherTypes.fs" />
     <Compile Include="Services\FileWatcher\FileWatcherConfig.fs" />
     <Compile Include="Services\FileWatcher\WatcherHelpers.fs" />
@@ -82,7 +83,6 @@
     <Compile Include="Services\Sync\SyncContracts.fs" />
     <Compile Include="Services\Sync\SyncHelpers.fs" />
     <Compile Include="Services\Sync\SyncService.fs" />
-    <Compile Include="Services\LargeObjects\LargeObjectsContracts.fs" />
     <Compile Include="Services\LargeObjects\LargeObjectsHelpers.fs" />
     <Compile Include="Services\LargeObjects\LargeObjectsService.fs" />
     <Compile Include="Services\FileTree\FileTreeContracts.fs" />

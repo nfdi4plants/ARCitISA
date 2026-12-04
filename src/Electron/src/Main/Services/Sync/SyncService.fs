@@ -7,6 +7,7 @@ open Main.ARCtrlExtensions
 open Main.ArcMerge
 open Main.Helper.ArcErrors
 open Main.Helper.WindowLog
+open Main.Services.VaultContext
 open Main.Services.Sync.ArcDiskState
 open Main.Services.Sync.SyncContracts
 open Main.Services.Sync.SyncHelpers
@@ -16,10 +17,9 @@ open Arcitisa.Electron.Shared.FileIOHelper
 open ARCtrl
 
 /// Owns the sync of one vault between the in-memory ARC and the structural files on disk, and the ownership of the
-/// files while something writes. The vault state comes in through the context. The constructor only stores the window
-/// and the context.
-/// The ownership changes run synchronously on purpose, so no other caller can get in between.
-type SyncService(window: BrowserWindow, context: SyncContext) =
+/// files while something writes. The constructor only stores its arguments. The ownership changes run synchronously
+/// on purpose, so no other caller can get in between.
+type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContext) =
 
     let mutable syncMode = ArcSyncMode.Idle
     let mutable arcRevision = 0
@@ -132,12 +132,12 @@ type SyncService(window: BrowserWindow, context: SyncContext) =
             match! this.SnapshotLoad arcPath with
             | Error errors -> return Error(exn (PathHelpers.formatContractErrors errors))
             | Ok snapshot ->
-                if token <> context.GetRootToken() then
+                if token <> vault.GetRootToken() then
                     return Ok None
                 else
-                    let! after = this.DiskScan (context.GetCaseInsensitive()) arcPath
+                    let! after = this.DiskScan (vault.GetCaseInsensitive()) arcPath
 
-                    if token <> context.GetRootToken() then
+                    if token <> vault.GetRootToken() then
                         return Ok None
                     elif (diff before after).IsEmpty then
                         return Ok(Some(snapshot, after))
@@ -150,7 +150,7 @@ type SyncService(window: BrowserWindow, context: SyncContext) =
     /// Bumps the revision once and stamps the given ARC-relative paths with it.
     member private this.RecordFileRevisions(paths: string[]) =
         arcRevision <- arcRevision + 1
-        let caseInsensitive = context.GetCaseInsensitive()
+        let caseInsensitive = vault.GetCaseInsensitive()
 
         for path in paths do
             let key = PathKey.ofPath caseInsensitive (resolveArcPreviewPath path)
@@ -173,9 +173,9 @@ type SyncService(window: BrowserWindow, context: SyncContext) =
 
     /// The load and merge of a sync. The caller owns the vault and has set the mode to Syncing.
     member private this.SyncFromDisk(before: ArcDiskSnapshot, announce: bool) : JS.Promise<ArcSyncOutcome> = promise {
-        let token = context.GetRootToken()
+        let token = vault.GetRootToken()
 
-        match context.GetPath() with
+        match vault.GetPath() with
         | None -> return Discarded
         | Some arcPath ->
             let fail (error: exn) =
@@ -195,7 +195,7 @@ type SyncService(window: BrowserWindow, context: SyncContext) =
 
                 match! this.LoadStableSnapshot(arcPath, token, before, 1) with
                 // A vault that closed during a failing load has no ARC left to report on.
-                | Error _ when token <> context.GetRootToken() -> return discard ()
+                | Error _ when token <> vault.GetRootToken() -> return discard ()
                 | Error error -> return fail error
                 | Ok None -> return discard ()
                 | Ok(Some(snapshot, after)) ->
@@ -227,11 +227,7 @@ type SyncService(window: BrowserWindow, context: SyncContext) =
     /// Checks the structural files against the known versions and loads them when they differ. It never rejects.
     /// While something else owns the vault it only records the request, which runs when that owner ends.
     member this.RequestSync(announce: bool) : JS.Promise<unit> =
-        if
-            context.GetPath().IsNone
-            || context.GetArc().IsNone
-            || context.IsInitializingArc()
-        then
+        if vault.GetPath().IsNone || context.GetArc().IsNone || vault.IsInitializingArc() then
             this.SyncRequested <- false
             this.SyncRequestAnnounces <- false
             resolvedUnit ()
@@ -242,16 +238,16 @@ type SyncService(window: BrowserWindow, context: SyncContext) =
                 let shouldAnnounce = announce || this.SyncRequestAnnounces
                 this.SyncRequested <- false
                 this.SyncRequestAnnounces <- false
-                let token = context.GetRootToken()
+                let token = vault.GetRootToken()
 
                 promise {
                     try
-                        match context.GetPath() with
+                        match vault.GetPath() with
                         | None -> ()
                         | Some arcPath ->
-                            let! before = this.DiskScan (context.GetCaseInsensitive()) arcPath
+                            let! before = this.DiskScan (vault.GetCaseInsensitive()) arcPath
 
-                            if token = context.GetRootToken() then
+                            if token = vault.GetRootToken() then
                                 match this.KnownDisk with
                                 | None -> this.KnownDisk <- Some before
                                 | Some known when (diff known before).IsEmpty ->
@@ -263,7 +259,7 @@ type SyncService(window: BrowserWindow, context: SyncContext) =
                                     let! _ = this.SyncFromDisk(before, shouldAnnounce)
                                     ()
                     with error ->
-                        if token = context.GetRootToken() then
+                        if token = vault.GetRootToken() then
                             this.ReportSyncFailed error.Message
 
                     this.ReleaseOwnership()
@@ -323,14 +319,14 @@ type SyncService(window: BrowserWindow, context: SyncContext) =
             match! this.AcquireOwnWrite exclusive with
             | Error error -> return Error error
             | Ok() ->
-                match context.GetPath() with
+                match vault.GetPath() with
                 | None ->
                     this.ReleaseOwnership()
                     return Error(arcNotOpenError ())
                 | Some arcPath ->
                     let! preScan = promise {
                         try
-                            let! scanned = this.DiskScan (context.GetCaseInsensitive()) arcPath
+                            let! scanned = this.DiskScan (vault.GetCaseInsensitive()) arcPath
                             return Ok scanned
                         with error ->
                             return Error error
@@ -352,7 +348,7 @@ type SyncService(window: BrowserWindow, context: SyncContext) =
                                 // The load can take seconds, so the files are compared again after it failed.
                                 let failedSync (syncError: exn) = promise {
                                     try
-                                        let! rescan = this.DiskScan (context.GetCaseInsensitive()) arcPath
+                                        let! rescan = this.DiskScan (vault.GetCaseInsensitive()) arcPath
                                         return Ok(UnsyncedFiles(diff known rescan, syncError), rescan)
                                     with scanError ->
                                         return Error(exn $"Could not read the ARC folder: {scanError.Message}")
@@ -361,7 +357,7 @@ type SyncService(window: BrowserWindow, context: SyncContext) =
                                 match outcome with
                                 | Synced final -> return Ok(NoUnsyncedFiles, final)
                                 | SyncFailed error -> return! failedSync error
-                                | Discarded when context.GetPath() = Some arcPath ->
+                                | Discarded when vault.GetPath() = Some arcPath ->
                                     return! failedSync (exn "The load was interrupted.")
                                 | Discarded -> return Error(arcNotOpenError ())
                             | _ -> return Ok(NoUnsyncedFiles, pre)
@@ -377,9 +373,9 @@ type SyncService(window: BrowserWindow, context: SyncContext) =
 
                             match result with
                             | Ok _ ->
-                                if context.GetPath() = Some arcPath then
+                                if vault.GetPath() = Some arcPath then
                                     try
-                                        let! post = this.DiskScan (context.GetCaseInsensitive()) arcPath
+                                        let! post = this.DiskScan (vault.GetCaseInsensitive()) arcPath
 
                                         this.KnownDisk <- Some(acknowledge (defaultArg this.KnownDisk pre) pre post)
                                     with _ ->
@@ -520,10 +516,10 @@ type SyncService(window: BrowserWindow, context: SyncContext) =
 
     /// Loads changes while an import owns the vault, so the import can act on a failed load. The scope is exclusive, so no other operation can end during the load and release the vault.
     member internal this.SyncWithinExternalOperation(announce: bool) : JS.Promise<Result<unit, exn>> = promise {
-        match this.SyncMode, context.GetPath() with
+        match this.SyncMode, vault.GetPath() with
         | ArcSyncMode.ExternalOperation 1, Some arcPath when this.ExclusiveExternalOperation ->
             try
-                let! before = this.DiskScan (context.GetCaseInsensitive()) arcPath
+                let! before = this.DiskScan (vault.GetCaseInsensitive()) arcPath
 
                 match this.KnownDisk with
                 | None ->
@@ -551,8 +547,8 @@ type SyncService(window: BrowserWindow, context: SyncContext) =
     }
 
     member this.CanRequestSyncOnFocus =
-        (context.GetPath()).IsSome
+        (vault.GetPath()).IsSome
         && (context.GetArc()).IsSome
-        && not (context.IsInitializingArc())
+        && not (vault.IsInitializingArc())
         && context.LifecycleAllowsFocusSync()
         && not (window.isDestroyed ())

@@ -11,23 +11,24 @@ open Main.Bindings.Path
 open Main.Helper.ArcErrors
 open Main.Helper.WindowLog
 open Main.Services.FileWatcher
+open Main.Services.VaultContext
 open Main.Services.FileTree.FileTreeContracts
 open Arcitisa.Components.Shared
 open Arcitisa.Electron.Shared.IPCTypes
 open Arcitisa.Electron.Shared.IPCTypes.MainToRendererIpc
 
 /// Owns the main-process file tree of one vault: the single writer with its queue, and the scans, reconciles,
-/// directory loads and file stats on top of it. The vault state comes in through the context. The constructor
-/// stores the window and the context and builds the writer from the given case flag. It calls no callback, because
-/// the vault finishes its own setup afterwards.
-type FileTreeService(window: BrowserWindow, initialCaseInsensitive: bool, context: FileTreeContext) =
+/// directory loads and file stats on top of it. The constructor stores its arguments and builds the writer from the
+/// given case flag. It calls no callback, because the vault finishes its own setup afterwards.
+type FileTreeService(window: BrowserWindow, vault: VaultContext, initialCaseInsensitive: bool, context: FileTreeContext)
+    =
 
     let writer =
         FileTreeWriter(
             initialCaseInsensitive,
             (fun message -> arcitisalogfn window.id "%s" message),
             (fun change ->
-                match context.GetPath() with
+                match vault.GetPath() with
                 | Some root ->
                     // A directory that left the tree has nothing to send. Its parent is in the same change.
                     let directories =
@@ -64,15 +65,15 @@ type FileTreeService(window: BrowserWindow, initialCaseInsensitive: bool, contex
 
     /// Queues a structural scan of the ARC folder. The scanned tree replaces the current one.
     member _.EnqueueFileTreeScan() : JS.Promise<unit> =
-        match context.GetPath() with
+        match vault.GetPath() with
         | Some arcPath ->
-            let caseInsensitive = context.GetCaseInsensitive()
+            let caseInsensitive = vault.GetCaseInsensitive()
             writer.EnqueueReplace(fun () -> scanStructuralFileTreeAsync arcPath caseInsensitive)
         | None -> promise { return () }
 
     /// Queues one writer job that reconciles several directories, each through its nearest loaded ancestor.
     member _.EnqueueFileTreeDirectoriesReconcile(directoryPaths: string[]) : JS.Promise<unit> =
-        match context.GetPath() with
+        match vault.GetPath() with
         | Some arcPath ->
             writer.Enqueue(fun tree ->
                 reconcileDirtyDirectoriesAsync
@@ -96,8 +97,8 @@ type FileTreeService(window: BrowserWindow, initialCaseInsensitive: bool, contex
         (rootToken: int, directoryPaths: string[])
         : JS.Promise<unit> =
         writer.Enqueue(fun tree -> promise {
-            match context.GetPath() with
-            | Some arcPath when rootToken = context.GetRootToken() ->
+            match vault.GetPath() with
+            | Some arcPath when rootToken = vault.GetRootToken() ->
                 return!
                     reconcileDirtyDirectoriesAsync
                         arcPath
@@ -123,7 +124,7 @@ type FileTreeService(window: BrowserWindow, initialCaseInsensitive: bool, contex
         if writer.Tree.Count = 0 then
             this.EnqueueFileTreeScan()
         else
-            match context.GetPath() with
+            match vault.GetPath() with
             | Some arcPath ->
                 writer.Enqueue(fun tree ->
                     reconcileLoadedDirectoriesAsync
@@ -142,12 +143,12 @@ type FileTreeService(window: BrowserWindow, initialCaseInsensitive: bool, contex
 
     /// True when a directory may load. A root rename or a close replaces the tree anyway.
     member private _.CanLoadDirectory =
-        (context.GetPath()).IsSome && context.LifecycleAllowsDirectoryLoad()
+        (vault.GetPath()).IsSome && context.LifecycleAllowsDirectoryLoad()
 
     /// Queues one writer job over the given ARC-relative directories. Unloaded directories are skipped. After
     /// the job, a content check of the large objects in those directories runs without holding the writer.
     member _.RevalidateDirectories(relativeDirectories: string[]) : JS.Promise<unit> =
-        match context.GetPath() with
+        match vault.GetPath() with
         | Some arcPath when context.CanRevalidateFileTree() ->
             let absolute =
                 relativeDirectories
@@ -181,7 +182,7 @@ type FileTreeService(window: BrowserWindow, initialCaseInsensitive: bool, contex
     /// children and the writer version after the job, also when nothing changed. A path outside the ARC and
     /// a missing directory are errors.
     member this.LoadDirectory(relativeDirectory: string) : JS.Promise<Result<FileTreeDirectoryUpdateDto, exn>> = promise {
-        match context.GetPath() with
+        match vault.GetPath() with
         | None -> return Error(arcNotOpenError ())
         | Some _ when not this.CanLoadDirectory ->
             return Error(exn "The ARC is renaming or closing. Try again in a moment.")
@@ -190,7 +191,7 @@ type FileTreeService(window: BrowserWindow, initialCaseInsensitive: bool, contex
                 join [| arcPath; relativeDirectory |]
                 |> PathHelpers.normalizePathKeepingWhitespace
 
-            match toTreeRelativePath (context.GetCaseInsensitive()) arcPath absolute with
+            match toTreeRelativePath (vault.GetCaseInsensitive()) arcPath absolute with
             | None -> return Error(exn $"The path '{relativeDirectory}' is outside the ARC.")
             | Some relativePath ->
                 let! outcome =
@@ -220,14 +221,14 @@ type FileTreeService(window: BrowserWindow, initialCaseInsensitive: bool, contex
 
     /// Stats one ARC-relative file. None when it is missing or not a file.
     member _.StatFile(relativePath: string) : JS.Promise<Result<FileStatDto option, exn>> = promise {
-        match context.GetPath() with
+        match vault.GetPath() with
         | None -> return Error(arcNotOpenError ())
         | Some arcPath ->
             let absolute =
                 join [| arcPath; relativePath |] |> PathHelpers.normalizePathKeepingWhitespace
 
             match
-                toTreeRelativePath (context.GetCaseInsensitive()) arcPath absolute
+                toTreeRelativePath (vault.GetCaseInsensitive()) arcPath absolute
                 |> Option.filter (fun relative -> relative <> "")
             with
             | None -> return Error(exn $"The path '{relativePath}' is outside the ARC.")
@@ -255,21 +256,21 @@ type FileTreeService(window: BrowserWindow, initialCaseInsensitive: bool, contex
     /// Tells the renderer about files that changed in place. The watcher only sees ARC structure files, so
     /// payload files never come through here. A file that cannot be stat-ed is skipped.
     member internal _.PublishFileContentChanges(events: ArcVaultFileSystemEvent list) = promise {
-        match context.GetPath() with
+        match vault.GetPath() with
         | None -> ()
         | Some root ->
             let changedFiles =
                 events
                 |> List.filter (fun event -> WatcherHelpers.eventNameEquals Chokidar.Events.Change event.EventName)
                 |> List.map _.AbsolutePath
-                |> List.distinctBy (PathKey.ofPath (context.GetCaseInsensitive()))
+                |> List.distinctBy (PathKey.ofPath (vault.GetCaseInsensitive()))
 
             for absolutePath in changedFiles do
                 try
                     let! stats = statAsync absolutePath
 
                     match
-                        toTreeRelativePath (context.GetCaseInsensitive()) root absolutePath
+                        toTreeRelativePath (vault.GetCaseInsensitive()) root absolutePath
                         |> Option.filter (fun relative -> relative <> "")
                     with
                     | Some relativePath when stats.isFile () ->
@@ -290,8 +291,8 @@ type FileTreeService(window: BrowserWindow, initialCaseInsensitive: bool, contex
     /// The structural file tree for the renderer pull. While the ARC initializes the snapshot is empty. The
     /// renderer pulls again when pathChange announces the installed tree.
     member this.GetFileTreeSnapshot() : JS.Promise<FileTreeSnapshotDto> = promise {
-        match context.GetPath() with
-        | Some arcPath when not (context.IsInitializingArc()) ->
+        match vault.GetPath() with
+        | Some arcPath when not (vault.IsInitializingArc()) ->
             if writer.Tree.Count = 0 then
                 do! this.EnqueueFileTreeScan()
 
@@ -313,7 +314,7 @@ type FileTreeService(window: BrowserWindow, initialCaseInsensitive: bool, contex
                     treeVersion = treeVersion
                     entries = entries
                     loadedDirectories = loaded
-                    caseInsensitive = context.GetCaseInsensitive()
+                    caseInsensitive = vault.GetCaseInsensitive()
                     fileWatcher = context.GetFileWatcherStateDto()
                 |}
             | Error _ ->
@@ -322,7 +323,7 @@ type FileTreeService(window: BrowserWindow, initialCaseInsensitive: bool, contex
                     treeVersion = writer.TreeVersion
                     entries = [||]
                     loadedDirectories = [||]
-                    caseInsensitive = context.GetCaseInsensitive()
+                    caseInsensitive = vault.GetCaseInsensitive()
                     fileWatcher = context.GetFileWatcherStateDto()
                 |}
         | _ ->
@@ -330,7 +331,7 @@ type FileTreeService(window: BrowserWindow, initialCaseInsensitive: bool, contex
                 treeVersion = writer.TreeVersion
                 entries = [||]
                 loadedDirectories = [||]
-                caseInsensitive = context.GetCaseInsensitive()
+                caseInsensitive = vault.GetCaseInsensitive()
                 fileWatcher = context.GetFileWatcherStateDto()
             |}
     }

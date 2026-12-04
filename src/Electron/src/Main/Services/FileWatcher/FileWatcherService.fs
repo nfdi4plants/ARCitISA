@@ -8,6 +8,7 @@ open Main.Bindings
 open Main.Bindings.Filesystem
 open Main.Helper.ArcErrors
 open Main.Helper.WindowLog
+open Main.Services.VaultContext
 open Main.Services.FileWatcher.FileWatcherConfig
 open Main.Services.FileWatcher.FileWatcherContracts
 open Arcitisa.Components.Shared
@@ -15,9 +16,8 @@ open Arcitisa.Electron.Shared.IPCTypes
 open Arcitisa.Electron.Shared.IPCTypes.MainToRendererIpc
 
 /// Owns the permanent structural file watcher of one vault and all of its state, including the restart backoff and
-/// the events buffered while an ARC opens. The vault state comes in through the context. The constructor only stores
-/// the window and the context.
-type FileWatcherService(window: BrowserWindow, context: FileWatcherContext) =
+/// the events buffered while an ARC opens. The constructor only stores its arguments.
+type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: FileWatcherContext) =
 
     let mutable fileWatcherStateValue = FileWatcherState.Stopped
 
@@ -74,19 +74,18 @@ type FileWatcherService(window: BrowserWindow, context: FileWatcherContext) =
     /// Marks the directories of a watcher batch dirty and reconciles them in one writer job.
     /// A pending-state reset after the call drops the job, so an update queued before it cannot publish the old root.
     member internal this.ApplyWatcherFileTreeEvents(events: ArcVaultFileSystemEvent list) =
-        let capturedRootToken = context.GetRootToken()
+        let capturedRootToken = vault.GetRootToken()
 
         let dirtyDirectories =
-            WatcherHelpers.dirtyDirectoriesOfEvents (context.GetCaseInsensitive()) events
+            WatcherHelpers.dirtyDirectoriesOfEvents (vault.GetCaseInsensitive()) events
 
         // A changed .gitattributes can change which files are LFS pointers.
-        let gitAttributesKey =
-            PathKey.ofPath (context.GetCaseInsensitive()) ".gitattributes"
+        let gitAttributesKey = PathKey.ofPath (vault.GetCaseInsensitive()) ".gitattributes"
 
         if
             events
             |> List.exists (fun event ->
-                PathKey.ofPath (context.GetCaseInsensitive()) event.RelativePath = gitAttributesKey
+                PathKey.ofPath (vault.GetCaseInsensitive()) event.RelativePath = gitAttributesKey
             )
         then
             context.InvalidateLargeObjectIndex()
@@ -94,7 +93,7 @@ type FileWatcherService(window: BrowserWindow, context: FileWatcherContext) =
         promise {
             do! context.ReconcileDirectoriesIfCurrent capturedRootToken dirtyDirectories
 
-            if capturedRootToken = context.GetRootToken() then
+            if capturedRootToken = vault.GetRootToken() then
                 do! context.PublishFileContentChanges events
         }
 
@@ -116,7 +115,7 @@ type FileWatcherService(window: BrowserWindow, context: FileWatcherContext) =
 
         let flush () =
             this.FileWatcherReloadArcTimeout <- None
-            let capturedRootToken = context.GetRootToken()
+            let capturedRootToken = vault.GetRootToken()
             let events = this.FileWatcherPendingEvents |> Seq.toList
             this.FileWatcherPendingEvents.Clear()
             runningFlushes.Value <- runningFlushes.Value + 1
@@ -131,7 +130,7 @@ type FileWatcherService(window: BrowserWindow, context: FileWatcherContext) =
                     // After a sync that call reads the state the tree shows. During a write it reads the
                     // disk fallback of openFile, which is better than a tree that hides external changes
                     // for the whole write. A batch from before a root change carries paths of the old root.
-                    if capturedRootToken = context.GetRootToken() then
+                    if capturedRootToken = vault.GetRootToken() then
                         do! this.ApplyWatcherFileTreeEvents(events)
                 with ex ->
                     arcitisalogfn window.id "Scheduled ARC sync failed: %s" ex.Message
@@ -143,7 +142,7 @@ type FileWatcherService(window: BrowserWindow, context: FileWatcherContext) =
         fun (eventName: string) (path: string) ->
             arcitisalogfn window.id "File change detected: %s on %s" eventName path
 
-            context.GetPath()
+            vault.GetPath()
             |> Option.iter (fun rootPath ->
                 this.FileWatcherPendingEvents.Add(WatcherHelpers.buildWatcherEvent rootPath eventName path)
             )
@@ -160,7 +159,7 @@ type FileWatcherService(window: BrowserWindow, context: FileWatcherContext) =
     /// Starts the watcher and resolves when chokidar reports ready, or after FileWatcherReadinessTimeoutMs.
     /// It never raises. A failed start closes the watcher and leaves the vault degraded, so a readable ARC still opens.
     member internal this.StartFileWatcherAsync(?usePolling: bool) : Fable.Core.JS.Promise<FileWatcherStartOutcome> =
-        match this.Watcher, context.GetPath() with
+        match this.Watcher, vault.GetPath() with
         | Some _, _ -> Fable.Core.JS.Constructors.Promise.resolve FileWatcherStartOutcome.Ready
         | None, None -> Fable.Core.JS.Constructors.Promise.resolve (FileWatcherStartOutcome.Failed(arcNotOpenError ()))
         // A rename or restart that outlives its window or a close must not leave a watcher behind.
@@ -194,7 +193,7 @@ type FileWatcherService(window: BrowserWindow, context: FileWatcherContext) =
                         Chokidar.Events.All,
                         fun (eventName: string) (changedPath: string) ->
                             if isCurrent () then
-                                if context.IsInitializingArc() || this.IsFlushingBufferedFileWatcherEvents then
+                                if vault.IsInitializingArc() || this.IsFlushingBufferedFileWatcherEvents then
                                     this.BufferedFileWatcherEvents.Add(fun () ->
                                         if isCurrent () then
                                             handler eventName changedPath
@@ -355,7 +354,7 @@ type FileWatcherService(window: BrowserWindow, context: FileWatcherContext) =
             |> Option.exists (fun code -> code = "ENOSPC" || code = "EMFILE")
 
         let isStopped =
-            (context.GetPath()).IsNone
+            (vault.GetPath()).IsNone
             || window.isDestroyed ()
             || (
                 match this.FileWatcherState with
@@ -389,7 +388,7 @@ type FileWatcherService(window: BrowserWindow, context: FileWatcherContext) =
 
                             if this.FileWatcherToken <> scheduledToken then
                                 ()
-                            elif context.IsInitializingArc() then
+                            elif vault.IsInitializingArc() then
                                 // The initial snapshot is not installed yet. Wait the same step again.
                                 this.FileWatcherRestartAttempt <- attempt
                                 this.ScheduleFileWatcherRestart(error)
@@ -403,7 +402,7 @@ type FileWatcherService(window: BrowserWindow, context: FileWatcherContext) =
     /// The backoff timer and a root rename that took over a pending restart both run it.
     member internal this.RunFileWatcherRestart() : unit =
         promise {
-            if this.Watcher.IsNone && (context.GetPath()).IsSome && not (window.isDestroyed ()) then
+            if this.Watcher.IsNone && (vault.GetPath()).IsSome && not (window.isDestroyed ()) then
                 match! this.StartFileWatcherAsync() with
                 | FileWatcherStartOutcome.Ready -> do! this.EnqueueWatcherResync()
                 | FileWatcherStartOutcome.TimedOut -> this.ScheduleFileWatcherRestart(None)
@@ -418,7 +417,7 @@ type FileWatcherService(window: BrowserWindow, context: FileWatcherContext) =
     /// Catches up on changes that the watcher missed while it was down. The files are compared with the known
     /// versions and the loaded directories of the file tree are revalidated.
     member private this.EnqueueWatcherResync() : Fable.Core.JS.Promise<unit> = promise {
-        match context.GetPath() with
+        match vault.GetPath() with
         | Some _ ->
             do! context.RequestSync true
             do! context.RevalidateLoadedDirectories()
@@ -427,10 +426,10 @@ type FileWatcherService(window: BrowserWindow, context: FileWatcherContext) =
 
     /// True when the window gaining focus should try to bring a missing watcher back.
     member this.CanRestartFileWatcherOnFocus =
-        (context.GetPath()).IsSome
+        (vault.GetPath()).IsSome
         && this.Watcher.IsNone
         && this.FileWatcherRestartTimeout.IsNone
-        && not (context.IsInitializingArc())
+        && not (vault.IsInitializingArc())
         && context.LifecycleAllowsFocusRestart()
         && not (context.IsCloseApproved())
         && not (window.isDestroyed ())
