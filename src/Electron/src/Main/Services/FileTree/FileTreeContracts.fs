@@ -4,12 +4,9 @@ module Main.Services.FileTree.FileTreeContracts
 open Fable.Core
 open Arcitisa.Electron.Shared.IPCTypes
 
-/// The vault state the service reads. Every getter returns the current value, so the service never holds a stale one.
+/// The vault state the service reads, besides the shared getters of the VaultContext. Every getter returns the current
+/// value, so the service never holds a stale one.
 type FileTreeContext = {
-    GetPath: unit -> string option
-    GetCaseInsensitive: unit -> bool
-    GetRootToken: unit -> int
-    IsInitializingArc: unit -> bool
     /// False while a root rename or a close is under way, or when the window is gone.
     LifecycleAllowsDirectoryLoad: unit -> bool
     /// The vault lifecycle check that the revalidation of loaded directories shares with the large objects.

@@ -4,6 +4,7 @@ module Main.ArcVaultState
 open Fable.Electron.Main
 open Main.ARCtrlExtensions
 open Main.ArcVaultHelper
+open Main.Services.VaultContext
 open Main.Services.FileWatcher
 open Main.Services.LargeObjects
 open Main.Services.FileTree
@@ -36,18 +37,23 @@ type ArcVault(window: BrowserWindow) as self =
         | VersionControlService.Abstractions.CaseInsensitive -> true
         | VersionControlService.Abstractions.CaseSensitive -> false
 
-    /// The service reads the vault through these closures. They run after construction, so `self` is set by then.
+    /// Every closure passed to the services below reads or calls the vault. The closures run only after construction,
+    /// so `self` is set by then.
+    let vault: VaultContext = {
+        GetPath = fun () -> arcPath
+        GetCaseInsensitive = fun () -> self.isCaseInsensitive
+        GetRootToken = fun () -> self.RootToken
+        IsInitializingArc = fun () -> self.isInitializingArc
+    }
+
     let sync =
         SyncService(
             window,
+            vault,
             {
-                GetPath = fun () -> arcPath
-                GetCaseInsensitive = fun () -> self.isCaseInsensitive
-                GetRootToken = fun () -> self.RootToken
                 GetArc = fun () -> self.arc
                 SetArc = fun arc -> self.SetArc arc
                 RefreshHasUnsavedArcChangesFlag = fun () -> self.RefreshHasUnsavedArcChangesFlag()
-                IsInitializingArc = fun () -> self.isInitializingArc
                 LifecycleAllowsFocusSync =
                     fun () ->
                         not self.isRenamingArcRoot
@@ -56,16 +62,12 @@ type ArcVault(window: BrowserWindow) as self =
             }
         )
 
-    /// The service reads the vault through these closures. They run after construction, so `self` is set by then.
     let fileWatcher =
         FileWatcherService(
             window,
+            vault,
             {
-                GetPath = fun () -> arcPath
-                GetCaseInsensitive = fun () -> self.isCaseInsensitive
-                GetRootToken = fun () -> self.RootToken
                 AdvanceRootToken = fun () -> self.RootToken <- self.RootToken + 1
-                IsInitializingArc = fun () -> self.isInitializingArc
                 IsCloseApproved = fun () -> self.isCloseApproved
                 LifecycleAllowsFocusRestart =
                     fun () ->
@@ -84,27 +86,15 @@ type ArcVault(window: BrowserWindow) as self =
             }
         )
 
-    /// The service reads the vault through these closures. They run after construction, so `self` is set by then.
     let largeObjects =
-        LargeObjectsService(
-            window,
-            {
-                GetPath = fun () -> arcPath
-                GetCaseInsensitive = fun () -> self.isCaseInsensitive
-                CanRevalidateFileTree = fun () -> self.CanRevalidateFileTree
-            }
-        )
+        LargeObjectsService(window, vault, (fun () -> self.CanRevalidateFileTree))
 
-    /// The service reads the vault through these closures. They run after construction, so `self` is set by then.
     let fileTree =
         FileTreeService(
             window,
+            vault,
             defaultCaseInsensitive,
             {
-                GetPath = fun () -> arcPath
-                GetCaseInsensitive = fun () -> self.isCaseInsensitive
-                GetRootToken = fun () -> self.RootToken
-                IsInitializingArc = fun () -> self.isInitializingArc
                 LifecycleAllowsDirectoryLoad =
                     fun () ->
                         not self.isRenamingArcRoot
