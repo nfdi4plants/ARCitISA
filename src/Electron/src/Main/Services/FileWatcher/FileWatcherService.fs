@@ -40,7 +40,7 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
     /// Events that arrive while the ARC is initializing. They run after the initial tree snapshot is installed.
     member val internal BufferedFileWatcherEvents: ResizeArray<unit -> unit> = ResizeArray() with get
     /// True from the end of initialization until the buffered events are flushed. Events keep buffering meanwhile.
-    member val private IsFlushingBufferedFileWatcherEvents: bool = false with get, set
+    member val internal IsFlushingBufferedFileWatcherEvents: bool = false with get, set
     /// Settles the start that still waits for the watcher to become ready. StopFileWatcher calls it.
     member val private PendingFileWatcherStart: (FileWatcherStartOutcome -> unit) option = None with get, set
     /// Permission errors already logged, as code and path. A repeated error stays quiet.
@@ -59,10 +59,6 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
 
     member val FileWatcherReloadArcTimeout: int option = None with get, set
     member val FileWatcherPendingEvents: ResizeArray<ArcVaultFileSystemEvent> = ResizeArray() with get
-
-    /// From here on, events keep buffering until FlushBufferedEvents runs, also after the initialization ended.
-    member internal this.BeginBufferedEventFlush() =
-        this.IsFlushingBufferedFileWatcherEvents <- true
 
     /// Runs the buffered events in order and lets later events through.
     member internal this.FlushBufferedEvents() =

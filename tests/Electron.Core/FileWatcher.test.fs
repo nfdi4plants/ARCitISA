@@ -16,8 +16,6 @@ open Arcitisa.Electron.Shared.IPCTypes
 open Arcitisa.Electron.Shared.IPCTypes.MainToRendererIpc
 open Vitest
 
-module WatcherHelpers = Main.Services.FileWatcher.WatcherHelpers
-
 /// A chokidar stand-in that tests drive by hand.
 [<Emit("(() => { const handlers = {}; const w = { closed: false, on(e, cb) { (handlers[e] = handlers[e] || []).push(cb); return w; }, emit(e, ...a) { for (const cb of handlers[e] || []) cb(...a); }, close() { w.closed = true; return Promise.resolve(); }, add() { return w; }, unwatch() { return w; }, getWatched() { return {}; } }; return w; })()")>]
 let private createFakeWatcher () : obj = jsNative

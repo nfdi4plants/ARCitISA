@@ -292,7 +292,7 @@ module ArcVaultExtensions =
             | false, Some normalizedPath ->
                 // Events keep buffering until the tree is installed and the buffer is flushed, so none of them
                 // is applied to the old tree or overtakes an earlier one.
-                this.FileWatcher.BeginBufferedEventFlush()
+                this.FileWatcher.IsFlushingBufferedFileWatcherEvents <- true
                 this.isInitializingArc <- false
 
                 // The renderer learns the path only once the tree is installed, so a pull on pathChange sees it.

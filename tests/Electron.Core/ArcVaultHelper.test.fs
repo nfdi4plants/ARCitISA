@@ -13,6 +13,7 @@ open Main.ArcVault
 open Main.ArcVaultState
 open Main.Services.Sync
 open Main.Services.FileWatcher
+open Main.Services.FileImport
 open Main.IPC.Delete
 open Main.Bindings.Filesystem
 open Main.Bindings.Path
@@ -24,7 +25,6 @@ open Arcitisa.Electron.Shared.IPCTypes
 open Arcitisa.Electron.Shared.IPCTypes.IPCTypesHelper
 open Vitest
 
-module FileImportCoordinator = Main.Services.FileImport.FileImportCoordinator
 module Abort = Main.Bindings.Abort
 
 let private electronMock: obj = import "__electronMock" "electron"

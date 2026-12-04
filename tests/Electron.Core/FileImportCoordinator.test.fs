@@ -1,9 +1,8 @@
 module ElectronCore.FileImportCoordinatorTests
 
 open Arcitisa.Electron.Shared.FileIOTypes
+open Main.Services.FileImport
 open Vitest
-
-module FileImportCoordinator = Main.Services.FileImport.FileImportCoordinator
 
 Vitest.describe (
     "File import progress publisher",

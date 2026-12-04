@@ -23,8 +23,7 @@ let renameRetryDelaysMs (platform: string) : int[] =
     if String.Equals(platform, "win32", StringComparison.OrdinalIgnoreCase) then
         [| 0; 100; 300; 1000; 2000; 4000 |]
     else
-        // A copy, so a caller that changes the returned array cannot change FileSystemIO.defaultRetryDelaysMs.
-        Array.copy FileSystemIO.defaultRetryDelaysMs
+        FileSystemIO.defaultRetryDelaysMs
 
 /// Maps a failed rename to an exception with a readable message that includes the error code.
 /// The message of a raw Node error does not survive the IPC bridge, so the result is always a plain exn.
@@ -77,20 +76,20 @@ let renameOpenArcRootDirectoryOnDisk arcPath newName : JS.Promise<Result<string,
     match tryBuildOpenArcRootRenamePlan arcPath newName with
     | Error validationError -> return Error validationError
     | Ok plan ->
-        let! sourceExists = ARCtrl.FileSystemHelper.directoryExistsAsync plan.SourcePath
-
-        if not sourceExists then
-            return Error(exn $"Cannot rename '{plan.SourcePath}' because the source path no longer exists on disk.")
-        else
-            let! targetExists = FileSystemIO.pathExistsAsync plan.TargetPath
-
-            if targetExists then
-                return
-                    Error(
-                        exn
-                            $"Cannot rename '{plan.SourcePath}' to '{plan.TargetPath}' because the destination already exists."
-                    )
-            else
+        match!
+            FileSystemIO.requireDirectoryAsync
+                plan.SourcePath
+                $"Cannot rename '{plan.SourcePath}' because the source path no longer exists on disk."
+        with
+        | Error sourceError -> return Error sourceError
+        | Ok _ ->
+            match!
+                FileSystemIO.requirePathAbsentAsync
+                    plan.TargetPath
+                    $"Cannot rename '{plan.SourcePath}' to '{plan.TargetPath}' because the destination already exists."
+            with
+            | Error targetError -> return Error targetError
+            | Ok() ->
                 let! renameResult =
                     FileSystemIO.renameWithRetriesAsync
                         (renameRetryDelaysMs (Main.Bindings.Node.processPlatform ()))

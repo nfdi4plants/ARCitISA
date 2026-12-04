@@ -420,6 +420,18 @@ Vitest.describe (
         )
 
         Vitest.test (
+            "rejects creating an item inside a file",
+            fun () ->
+                withAssayArc (fun arcPath -> promise {
+                    do! writeRelativeFileAsync arcPath "notes.txt" "notes"
+                    let! result = createItem arcPath (createItemRequest "notes.txt" "inner.md" FileSystemItemKind.File)
+
+                    result
+                    |> expectErrorContaining "Cannot create item because 'notes.txt' is not a folder."
+                })
+        )
+
+        Vitest.test (
             "createdPathChain lists the paths from below the parent down to the target",
             fun () ->
                 Vitest.expect(ArcFileSystemHelper.createdPathChain "" "docs/howto/setup.md").toEqual [
@@ -1798,6 +1810,19 @@ Vitest.describe (
                         do! expectNoTemporaryImportDirectory arcPath rejected.TargetRelativePath
                     })
             )
+
+        Vitest.test (
+            "rejects importing into a target that is a file",
+            fun () ->
+                withAssayArc (fun arcPath -> promise {
+                    do! writeRelativeFileAsync arcPath "assays/AssayA/notes.txt" "notes"
+                    let! sourcePath = createExternalRunFolderAsync arcPath
+                    let! result = importWithoutCancellation arcPath "assays/AssayA/notes.txt" [| sourcePath |]
+
+                    result
+                    |> expectErrorContaining "Cannot import because 'assays/AssayA/notes.txt' is not a folder."
+                })
+        )
 
         Vitest.test (
             "rolls back every imported folder when post-import validation fails",
