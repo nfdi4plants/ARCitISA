@@ -518,7 +518,6 @@ let importExternalFilesOnDisk =
         (fun cleanupError -> printfn $"Unable to remove completed import staging directory: {cleanupError.Message}")
 
 type CreateFileSystemItemPlan = {
-    ParentPath: string
     /// The folders the create makes above the target, outermost first. Folders that exist are not in it.
     NewFolders: string list
     TargetPath: string
@@ -681,7 +680,6 @@ let planCreateFileSystemItemAsync
                         | Ok targetPath ->
                             return
                                 Ok {
-                                    ParentPath = parentPath
                                     NewFolders = newFolders
                                     TargetPath = targetPath
                                     Kind = request.kind

@@ -4,8 +4,6 @@ open Main.Bindings.Path
 open Main.Bindings.Filesystem
 open Main.ArcVault
 open Main.ArcVaultState
-open Main.Services.Sync
-open Main.Services.FileWatcher
 open Main.Helper.ArcPathContainment
 open Main.IPC.Rename
 open Main.ARCtrlExtensions

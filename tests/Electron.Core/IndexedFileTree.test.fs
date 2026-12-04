@@ -5,7 +5,6 @@ open Main
 open Main.ARCtrlExtensions
 open Main.ArcVault
 open Main.ArcVaultState
-open Main.Services.Sync
 open Main.Services.FileWatcher
 open Main.Bindings.Filesystem
 open Main.Bindings.Path
