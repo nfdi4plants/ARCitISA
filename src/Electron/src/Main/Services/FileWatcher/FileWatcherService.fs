@@ -58,7 +58,7 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
 
     /// Creates the file watcher. Tests replace it to observe or fake the watcher.
     member val internal FileWatcherFactory: (string -> bool option -> Chokidar.IWatcher) =
-        (fun path usePolling -> createFileWatcher path usePolling) with get, set
+        createFileWatcherWith defaultFileWatcherTuning with get, set
 
     member val internal FileWatcherReloadArcTimeout: int option = None with get, set
     member val internal FileWatcherPendingEvents: ResizeArray<ArcVaultFileSystemEvent> = ResizeArray() with get
@@ -267,9 +267,9 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
                         | _ -> $"The watcher was not ready after {this.FileWatcherReadinessTimeoutMs} ms."
 
                     match startedWatcher.Value with
-                    | Some watcher ->
+                    | Some notReadyWatcher ->
                         try
-                            do! watcher.close ()
+                            do! notReadyWatcher.close ()
                         with _ ->
                             ()
                     | None -> ()
@@ -332,9 +332,9 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
             this.FileWatcherState <- FileWatcherState.Degraded error.Message
 
             failedWatcher
-            |> Option.iter (fun watcher ->
+            |> Option.iter (fun closingWatcher ->
                 try
-                    watcher.close () |> Promise.iter ignore
+                    closingWatcher.close () |> Promise.iter ignore
                 with _ ->
                     ()
             )
@@ -466,9 +466,9 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
 
         match stoppedWatcher with
         | None -> ()
-        | Some watcher ->
+        | Some closingWatcher ->
             try
-                do! watcher.close ()
+                do! closingWatcher.close ()
             with _ ->
                 ()
 

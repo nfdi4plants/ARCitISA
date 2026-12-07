@@ -104,6 +104,3 @@ let createFileWatcherWith (tuning: FileWatcherTuning) (path: string) (usePolling
             usePolling
 
     Chokidar.Chokidar.watch (path, createWatchOptions path usePolling tuning)
-
-let createFileWatcher (path: string) (usePolling: bool option) =
-    createFileWatcherWith defaultFileWatcherTuning path usePolling

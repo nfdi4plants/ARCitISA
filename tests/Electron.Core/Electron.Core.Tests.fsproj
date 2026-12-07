@@ -29,7 +29,7 @@
     <Compile Include="IndexedFileTree.test.fs" />
     <Compile Include="ArcFileMutationHelper.test.fs" />
     <Compile Include="ArcDiskState.test.fs" />
-    <Compile Include="ArcVaultHelper.test.fs" />
+    <Compile Include="ArcVault.test.fs" />
     <Compile Include="FileWatcher.test.fs" />
     <Compile Include="ArcPersonsReader.test.fs" />
     <Compile Include="ArcNodesReader.test.fs" />
