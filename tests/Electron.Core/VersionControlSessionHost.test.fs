@@ -32,16 +32,14 @@ let private largeObjectTestOptions = TestOptions(timeout = 40000)
 let private waitUntilIndexReady (vault: ArcVault) = promise {
     let mutable waited = 0
 
-    while vault.LargeObjects.GetLargeObjectIndexSnapshot().state
-          <> LargeObjectIndexStatus.Ready
-          && waited < 30000 do
+    let isReady () =
+        vault.LargeObjects.GetLargeObjectIndexSnapshot().state = LargeObjectIndexStatus.Ready
+
+    while not (isReady ()) && waited < 30000 do
         do! Promise.sleep 50
         waited <- waited + 50
 
-    if
-        vault.LargeObjects.GetLargeObjectIndexSnapshot().state
-        <> LargeObjectIndexStatus.Ready
-    then
+    if not (isReady ()) then
         failwith "The large object index did not become ready."
 }
 

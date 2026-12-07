@@ -761,8 +761,7 @@ Vitest.describe (
 
                         let loadingChanges = ResizeArray<bool>()
 
-                        let handleFileEvent =
-                            vault.FileWatcher.FileEventController(fun isLoading -> loadingChanges.Add isLoading)
+                        let handleFileEvent = vault.FileWatcher.FileEventController loadingChanges.Add
 
                         handleFileEvent "change" (join [| arcPath; "assays/SavedAssay/isa.assay.xlsx" |])
                         do! waitForWatcherIdle loadingChanges
@@ -843,8 +842,7 @@ Vitest.describe (
 
                         let loadingChanges = ResizeArray<bool>()
 
-                        let handleFileEvent =
-                            vault.FileWatcher.FileEventController(fun isLoading -> loadingChanges.Add isLoading)
+                        let handleFileEvent = vault.FileWatcher.FileEventController loadingChanges.Add
 
                         handleFileEvent "add" (join [| arcPath; "assays/AddedAssay/isa.assay.xlsx" |])
                         do! waitForWatcherIdle loadingChanges
@@ -926,8 +924,7 @@ Vitest.describe (
 
                         let loadingChanges = ResizeArray<bool>()
 
-                        let handleFileEvent =
-                            vault.FileWatcher.FileEventController(fun isLoading -> loadingChanges.Add isLoading)
+                        let handleFileEvent = vault.FileWatcher.FileEventController loadingChanges.Add
 
                         handleFileEvent "change" (join [| arcPath; "assays/DiskAssay/isa.assay.xlsx" |])
 
@@ -2147,8 +2144,7 @@ Vitest.describe (
 
                         let loadingChanges = ResizeArray<bool>()
 
-                        let handleFileEvent =
-                            vault.FileWatcher.FileEventController(fun isLoading -> loadingChanges.Add isLoading)
+                        let handleFileEvent = vault.FileWatcher.FileEventController loadingChanges.Add
 
                         handleFileEvent "change" (join [| arcPath; "assays/DiskAssay/isa.assay.xlsx" |])
 
@@ -2187,8 +2183,7 @@ Vitest.describe (
 
                         let loadingChanges = ResizeArray<bool>()
 
-                        let handleFileEvent =
-                            vault.FileWatcher.FileEventController(fun isLoading -> loadingChanges.Add isLoading)
+                        let handleFileEvent = vault.FileWatcher.FileEventController loadingChanges.Add
 
                         handleFileEvent "change" (join [| arcPath; "assays/DiskAssay/isa.assay.xlsx" |])
                         handleFileEvent "add" treeEntryPath
@@ -2637,37 +2632,32 @@ Vitest.describe (
 
         Vitest.test (
             "OpenOrFocusArc rejects a missing folder before creating a window",
-            fun () -> promise {
-                let! rootPath = TestHelpers.createTempDirectoryAsync "arcitisa-open-missing-"
-                let missingArcPath = join [| rootPath; "missing-arc" |] |> PathHelpers.normalizePath
-                let mutable createdWindowCount = 0
+            fun () ->
+                TestHelpers.withTempDirectory
+                    "arcitisa-open-missing-"
+                    (fun rootPath -> promise {
+                        let missingArcPath = join [| rootPath; "missing-arc" |] |> PathHelpers.normalizePath
+                        let mutable createdWindowCount = 0
 
-                setBrowserWindowFactory (fun _ ->
-                    createdWindowCount <- createdWindowCount + 1
-                    (createTestWindow (testWindowOptions 44)).Window :> obj
-                )
+                        setBrowserWindowFactory (fun _ ->
+                            createdWindowCount <- createdWindowCount + 1
+                            (createTestWindow (testWindowOptions 44)).Window :> obj
+                        )
 
-                let vaults = ArcVaults()
+                        let vaults = ArcVaults()
+                        let! result = vaults.OpenOrFocusArc(44, missingArcPath) |> Promise.result
 
-                let cleanup () = promise {
-                    vaults.Vaults.Clear()
-                    do! TestHelpers.removeDirectoryAsync rootPath
-                }
+                        match result with
+                        | Error error ->
+                            Vitest
+                                .expect(error.Message)
+                                .toBe ($"The ARC cannot be found at location: '{missingArcPath}'.")
+                        | Ok disposition ->
+                            failwithf "Expected a missing folder to be rejected, received %A." disposition
 
-                let operation () = promise {
-                    let! result = vaults.OpenOrFocusArc(44, missingArcPath) |> Promise.result
-
-                    match result with
-                    | Error error ->
-                        Vitest.expect(error.Message).toBe ($"The ARC cannot be found at location: '{missingArcPath}'.")
-                    | Ok disposition -> failwithf "Expected a missing folder to be rejected, received %A." disposition
-
-                    Vitest.expect(createdWindowCount).toBe (0)
-                    Vitest.expect(vaults.Vaults.Count).toBe (0)
-                }
-
-                return! withAsyncCleanup cleanup operation
-            }
+                        Vitest.expect(createdWindowCount).toBe (0)
+                        Vitest.expect(vaults.Vaults.Count).toBe (0)
+                    })
         )
 
         Vitest.test (
@@ -6284,8 +6274,7 @@ Vitest.describe (
 
                         let loadingChanges = ResizeArray<bool>()
 
-                        let handleFileEvent =
-                            vault.FileWatcher.FileEventController(fun isLoading -> loadingChanges.Add isLoading)
+                        let handleFileEvent = vault.FileWatcher.FileEventController loadingChanges.Add
 
                         handleFileEvent "addDir" (join [| arcPath; "assays"; "Run1" |])
                         handleFileEvent "add" (join [| arcPath; "assays"; "Run1"; "isa.assay.xlsx" |])
@@ -6609,8 +6598,7 @@ Vitest.describe (
 
                         let loadingChanges = ResizeArray<bool>()
 
-                        let handleFileEvent =
-                            vault.FileWatcher.FileEventController(fun isLoading -> loadingChanges.Add isLoading)
+                        let handleFileEvent = vault.FileWatcher.FileEventController loadingChanges.Add
 
                         handleFileEvent "change" (join [| arcPath; "assays/SavedAssay/isa.assay.xlsx" |])
                         do! waitForWatcherIdle loadingChanges
@@ -7178,8 +7166,7 @@ Vitest.describe (
                         let loadCalls = countLoads vault
                         let loadingChanges = ResizeArray<bool>()
 
-                        let handleFileEvent =
-                            vault.FileWatcher.FileEventController(fun isLoading -> loadingChanges.Add isLoading)
+                        let handleFileEvent = vault.FileWatcher.FileEventController loadingChanges.Add
 
                         handleFileEvent "change" (join [| arcPath; "assays/MapAssay/isa.datamap.xlsx" |])
                         handleFileEvent "change" (join [| arcPath; "assays/MapAssay/isa.assay.xlsx" |])

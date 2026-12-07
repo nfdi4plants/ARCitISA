@@ -7,6 +7,7 @@ open Main
 open Arcitisa.Components.Shared
 open Main.Bindings.Path
 open Main.VersionControl
+open Main.Services.FileWatcher
 open Arcitisa.Components.Composite.Authentication.Types
 open Arcitisa.Electron.Shared.FileIOTypes
 open Arcitisa.Electron.Shared.VersionControlTypes
@@ -97,10 +98,7 @@ Vitest.describe (
                     let name = PathHelpers.getNameFromPath relativePath
                     Vitest.expect(ignored name relativePath false).toBe expectedIgnored
 
-                    Vitest
-                        .expect(Main.Services.FileWatcher.FileWatcherConfig.isFileWatcherPathIgnored relativePath)
-                        .toBe
-                        expectedIgnored
+                    Vitest.expect(FileWatcherConfig.isFileWatcherPathIgnored relativePath).toBe expectedIgnored
         )
 
         Vitest.test (

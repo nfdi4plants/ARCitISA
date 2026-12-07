@@ -145,13 +145,11 @@ Vitest.describe (
 )
 
 let private withPreviewFile (name: string) (content: string) (check: string -> JS.Promise<unit>) =
-    TestHelpers.withTempDirectory
-        "arcitisa-preview-"
-        (fun directoryPath -> promise {
-            let filePath = join [| directoryPath; name |]
-            do! writeFileAsync filePath content TextEncoding.Utf8
-            do! check filePath
-        })
+    withDirectory (fun directoryPath -> promise {
+        let filePath = join [| directoryPath; name |]
+        do! writeFileAsync filePath content TextEncoding.Utf8
+        do! check filePath
+    })
 
 /// A sparse file of the given size. The bytes are zeros and the test never reads them.
 let private withSizedPreviewFile (name: string) (sizeBytes: float) (check: string -> JS.Promise<unit>) =
@@ -218,13 +216,11 @@ Vitest.describe (
         Vitest.test (
             "reports a directory as binary without opening it",
             fun () ->
-                TestHelpers.withTempDirectory
-                    "arcitisa-preview-dir-"
-                    (fun directoryPath -> promise {
-                        let! dto, _ = readTextDocumentAsync directoryPath "folder"
+                withDirectory (fun directoryPath -> promise {
+                    let! dto, _ = readTextDocumentAsync directoryPath "folder"
 
-                        Vitest.expect(dto.fileType).toEqual FileContentType.NoPreview
-                        Vitest.expect(dto.noPreview.Value.reason).toEqual NoPreviewReason.Binary
-                    })
+                    Vitest.expect(dto.fileType).toEqual FileContentType.NoPreview
+                    Vitest.expect(dto.noPreview.Value.reason).toEqual NoPreviewReason.Binary
+                })
         )
 )

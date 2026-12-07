@@ -6,6 +6,7 @@ open Fable.Core.JsInterop
 open Main.Bindings.Path
 open Main.Services.FileSystem
 open Main.Services.FileSystem.FileSystemIO
+open Main.Services.FileWatcher
 open Main.Helper.ArcPathContainment
 open Arcitisa.Components.Shared
 open Arcitisa.Electron.Shared.FileIOTypes
@@ -245,12 +246,7 @@ Vitest.describe (
 
                 Vitest.expect(System.Text.RegularExpressions.Regex.IsMatch(directoryName, exactPattern)).toBe (true)
 
-                Vitest
-                    .expect(
-                        Main.Services.FileWatcher.FileWatcherConfig.isFileWatcherPathIgnored
-                            $"C:/arc/{directoryName}/file.txt"
-                    )
-                    .toBe (true)
+                Vitest.expect(FileWatcherConfig.isFileWatcherPathIgnored $"C:/arc/{directoryName}/file.txt").toBe (true)
         )
 
         Vitest.test (

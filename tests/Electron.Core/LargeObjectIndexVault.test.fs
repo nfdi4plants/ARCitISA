@@ -7,6 +7,7 @@ open Fable.Electron.Main
 open Main.ArcVault
 open Main.ArcVaultState
 open Main.Services.LargeObjects.LargeObjectsHelpers
+open Main.Services.FileWatcher.FileWatcherTypes
 open Fable.Electron
 open Main.Bindings.Filesystem
 open Main.Bindings.Path
@@ -124,15 +125,11 @@ let private writeGitDir (gitDir: string) =
     TestHelpers.writeText (join [| gitDir; "HEAD" |]) "ref: refs/heads/main\n"
     TestHelpers.writeText (join [| gitDir; "index" |]) "index"
 
-let private watcherEvent
-    (root: string)
-    (relativePath: string)
-    : Main.Services.FileWatcher.FileWatcherTypes.ArcVaultFileSystemEvent =
-    {
-        EventName = "change"
-        RelativePath = relativePath
-        AbsolutePath = join [| root; relativePath |]
-    }
+let private watcherEvent (root: string) (relativePath: string) : ArcVaultFileSystemEvent = {
+    EventName = "change"
+    RelativePath = relativePath
+    AbsolutePath = join [| root; relativePath |]
+}
 
 Vitest.describe (
     "ArcVault large object index",

@@ -609,6 +609,17 @@ Vitest.describe (
         )
 )
 
+/// Registers the vault for the window and removes it again, so a failing test does not leave it registered.
+let private withRegisteredVault (windowId: int) (dir: string) (body: ArcVault -> JS.Promise<unit>) = promise {
+    let vault = TestHelpers.registerVault windowId dir
+
+    try
+        do! body vault
+    finally
+        ARC_VAULTS.Vaults.Remove windowId |> ignore
+        TestHelpers.electronMock?reset () |> ignore
+}
+
 Vitest.describe (
     "openFile",
     fun () ->
@@ -624,28 +635,29 @@ Vitest.describe (
                 fun () ->
                     withDirectory (fun dir -> promise {
                         let windowId = 9741
-                        let vault = TestHelpers.registerVault windowId dir
 
-                        try
-                            vault.SetArc(ARCtrl.ARC("OpenFileArc"))
+                        do!
+                            withRegisteredVault
+                                windowId
+                                dir
+                                (fun vault -> promise {
+                                    vault.SetArc(ARCtrl.ARC("OpenFileArc"))
 
-                            do!
-                                TestHelpers.writeBufferAsync
-                                    (join [| dir; fileName |])
-                                    (TestHelpers.utf8 ("img" + string (char 0) + "1"))
+                                    do!
+                                        TestHelpers.writeBufferAsync
+                                            (join [| dir; fileName |])
+                                            (TestHelpers.utf8 ("img" + string (char 0) + "1"))
 
-                            let api = Main.IPC.ArcVaultsApi.api (TestHelpers.ipcEvent windowId)
+                                    let api = Main.IPC.ArcVaultsApi.api (TestHelpers.ipcEvent windowId)
 
-                            match! api.openFile fileName with
-                            | Ok result ->
-                                Vitest.expect(result.content.fileType).toEqual fileType
-                                Vitest.expect(result.content.content).toBe "aW1nADE="
-                                Vitest.expect(result.content.noPreview).toEqual None
-                                Vitest.expect(result.text).toEqual None
-                            | Error e -> failwith e.Message
-                        finally
-                            ARC_VAULTS.Vaults.Remove windowId |> ignore
-                            TestHelpers.electronMock?reset () |> ignore
+                                    match! api.openFile fileName with
+                                    | Ok result ->
+                                        Vitest.expect(result.content.fileType).toEqual fileType
+                                        Vitest.expect(result.content.content).toBe "aW1nADE="
+                                        Vitest.expect(result.content.noPreview).toEqual None
+                                        Vitest.expect(result.text).toEqual None
+                                    | Error e -> failwith e.Message
+                                })
                     })
             )
 
@@ -654,26 +666,27 @@ Vitest.describe (
             fun () ->
                 withDirectory (fun dir -> promise {
                     let windowId = 9742
-                    let vault = TestHelpers.registerVault windowId dir
 
-                    try
-                        vault.SetArc(ARCtrl.ARC("OpenFileArc"))
-                        let size = maxTextPreviewBytes + 1024.0
-                        let path = join [| dir; "big.pdf" |]
-                        do! TestHelpers.writeBufferAsync path (TestHelpers.utf8 "")
-                        do! TestHelpers.truncateFileAsync path size
-                        let api = Main.IPC.ArcVaultsApi.api (TestHelpers.ipcEvent windowId)
+                    do!
+                        withRegisteredVault
+                            windowId
+                            dir
+                            (fun vault -> promise {
+                                vault.SetArc(ARCtrl.ARC("OpenFileArc"))
+                                let size = maxTextPreviewBytes + 1024.0
+                                let path = join [| dir; "big.pdf" |]
+                                do! TestHelpers.writeBufferAsync path (TestHelpers.utf8 "")
+                                do! TestHelpers.truncateFileAsync path size
+                                let api = Main.IPC.ArcVaultsApi.api (TestHelpers.ipcEvent windowId)
 
-                        match! api.openFile "big.pdf" with
-                        | Ok result ->
-                            Vitest.expect(result.content.fileType).toEqual FileContentType.PDF
-                            Vitest.expect(result.content.noPreview).toEqual None
-                            Vitest.expect(result.text).toEqual None
-                            Vitest.expect(result.content.content.Length).toBe (int (ceil (size / 3.0)) * 4)
-                        | Error e -> failwith e.Message
-                    finally
-                        ARC_VAULTS.Vaults.Remove windowId |> ignore
-                        TestHelpers.electronMock?reset () |> ignore
+                                match! api.openFile "big.pdf" with
+                                | Ok result ->
+                                    Vitest.expect(result.content.fileType).toEqual FileContentType.PDF
+                                    Vitest.expect(result.content.noPreview).toEqual None
+                                    Vitest.expect(result.text).toEqual None
+                                    Vitest.expect(result.content.content.Length).toBe (int (ceil (size / 3.0)) * 4)
+                                | Error e -> failwith e.Message
+                            })
                 })
         )
 )
