@@ -7,7 +7,7 @@ open Fable.Core
 open Main.Bindings
 
 /// Text files above this size get no preview.
-let maxTextPreviewBytes = 20.0 * 1024.0 * 1024.0
+let internal maxTextPreviewBytes = 20.0 * 1024.0 * 1024.0
 
 let private binarySniffBytes = 8192
 

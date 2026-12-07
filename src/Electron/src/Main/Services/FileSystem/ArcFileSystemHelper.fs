@@ -27,7 +27,7 @@ type private ExternalFileImportPlan = {
     Entries: ExternalFileImportEntry[]
 }
 
-let createTemporaryImportDirectoryName () =
+let internal createTemporaryImportDirectoryName () =
     let guid = Guid.NewGuid().ToString("N")
     $".arcitisa-import-{guid}"
 
@@ -447,7 +447,7 @@ let private externalFileImportFailureResult
             return Error importError
     }
 
-let importExternalFilesOnDiskWithTemporaryCleanup
+let internal importExternalFilesOnDiskWithTemporaryCleanup
     (removeTemporaryDirectory: string -> JS.Promise<unit>)
     (logTemporaryCleanupError: exn -> unit)
     (arcPath: string)
@@ -518,19 +518,19 @@ let importExternalFilesOnDisk =
         (fun temporaryDirectory -> rmAsync temporaryDirectory (RmOptions(recursive = true, force = true)))
         (fun cleanupError -> printfn $"Unable to remove completed import staging directory: {cleanupError.Message}")
 
-type CreateFileSystemItemPlan = {
+type private CreateFileSystemItemPlan = {
     /// The folders the create makes above the target, outermost first. Folders that exist are not in it.
     NewFolders: string list
     TargetPath: string
     Kind: FileSystemItemKind
 }
 
-type GenericRenamePlan = {
+type private GenericRenamePlan = {
     SourcePath: string
     TargetPath: string
 }
 
-type GenericMovePlan = {
+type private GenericMovePlan = {
     SourcePath: string
     TargetPath: string
     Overwrite: bool
@@ -588,7 +588,7 @@ let private moveFileIntoDescendantPathOnDisk sourcePath targetPath sourceAbsolut
 }
 
 /// The entry that differs from name only in case, or None when an entry has exactly that name.
-let tryFindOtherCaseEntry (entryNames: string[]) (name: string) : string option =
+let internal tryFindOtherCaseEntry (entryNames: string[]) (name: string) : string option =
     if entryNames |> Array.contains name then
         None
     else
@@ -647,7 +647,7 @@ let rec private planFoldersAsync
 
 /// Plans a create without writing anything. The name may put the item in folders below the parent, such as
 /// "docs/guide.md", and the create makes the folders that are missing.
-let planCreateFileSystemItemAsync
+let private planCreateFileSystemItemAsync
     (arcPath: string)
     (request: CreateFileSystemItemRequest)
     : JS.Promise<Result<CreateFileSystemItemPlan, exn>> =
@@ -772,7 +772,7 @@ let createdPathChain (parentPath: string) (targetPath: string) : string list =
 /// True when `relativePath` names a file directly inside an add zone (for example `studies/notes.md`
 /// or `studies/.DS_Store`). Most such paths have the shape of entity folders, so the IPC layer routes
 /// them to generic file operations, and renames of them are checked with the file rules.
-let isAddZoneRootFileAsync (arcPath: string) (relativePath: string) : JS.Promise<bool> = promise {
+let internal isAddZoneRootFileAsync (arcPath: string) (relativePath: string) : JS.Promise<bool> = promise {
     let normalizedRelativePath =
         relativePath |> PathHelpers.normalizeCanonicalRelativePath
 
@@ -875,7 +875,7 @@ let isGenericRenamePathAsync (arcPath: string) (relativePath: string) : JS.Promi
     | _ -> return false
 }
 
-let tryBuildGenericRenamePlan
+let private tryBuildGenericRenamePlan
     (isFile: bool)
     (isAddZoneRootFile: bool)
     (request: RenamePathRequest)
@@ -921,7 +921,7 @@ let renameGenericFileSystemItemOnDisk (arcPath: string) (request: RenamePathRequ
                         targetAbsolutePath
 }
 
-let tryBuildGenericMovePlan (request: MovePathRequest) : Result<GenericMovePlan, exn> =
+let private tryBuildGenericMovePlan (request: MovePathRequest) : Result<GenericMovePlan, exn> =
     let sourcePath =
         ArcEntityPathRules.tryNormalizeGenericFileSystemTarget
             "Generic filesystem move is only supported for safe non-entity source paths."

@@ -8,14 +8,14 @@ open Arcitisa.Electron.Shared.RenamePathRules
 open Fable.Core
 open Main.Bindings
 
-type OpenArcRootRenamePlan = {
+type internal OpenArcRootRenamePlan = {
     SourcePath: string
     TargetPath: string
 }
 
 /// Delays of the ARC root folder rename, passed to FileSystemIO.renameWithRetriesAsync. Windows holds folders longer
 /// (for example while an antivirus scan reads them), so it waits up to 4 s between attempts and 7.4 s in total.
-let renameRetryDelaysMs (platform: string) : int[] =
+let internal renameRetryDelaysMs (platform: string) : int[] =
     if String.Equals(platform, "win32", StringComparison.OrdinalIgnoreCase) then
         [| 0; 100; 300; 1000; 2000; 4000 |]
     else
@@ -23,7 +23,7 @@ let renameRetryDelaysMs (platform: string) : int[] =
 
 /// Maps a failed rename to an exception with a readable message that includes the error code.
 /// The message of a raw Node error does not survive the IPC bridge, so the result is always a plain exn.
-let mapArcRootRenameDiskError (sourcePath: string) (targetPath: string) (renameError: exn) =
+let internal mapArcRootRenameDiskError (sourcePath: string) (targetPath: string) (renameError: exn) =
     match Filesystem.tryGetNodeErrorCode renameError with
     | Some code when code = "EPERM" || code = "EACCES" || code = "EBUSY" ->
         exn
@@ -35,7 +35,7 @@ let mapArcRootRenameDiskError (sourcePath: string) (targetPath: string) (renameE
         let codeText = code |> Option.defaultValue "no error code"
         exn $"Cannot rename '{sourcePath}' to '{targetPath}': {renameError.Message} ({codeText})."
 
-let tryBuildOpenArcRootRenamePlan arcPath newName : Result<OpenArcRootRenamePlan, exn> =
+let internal tryBuildOpenArcRootRenamePlan arcPath newName : Result<OpenArcRootRenamePlan, exn> =
     let candidateName = newName |> Option.ofObj |> Option.defaultValue String.Empty
 
     match validateRenameName candidateName with

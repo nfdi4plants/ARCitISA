@@ -94,7 +94,7 @@ type LargeObjectsService(window: BrowserWindow, vault: VaultContext, canRevalida
 
     /// Disposes the index for a root rename and waits up to 3 s until a running listing has returned, because a
     /// running git ls-files can hold the ARC folder on Windows. Returns the ready state to seed the next index with.
-    member this.SuspendForRootRename() : JS.Promise<Main.LargeObjectIndex.ReadyIndex option> =
+    member internal this.SuspendForRootRename() : JS.Promise<Main.LargeObjectIndex.ReadyIndex option> =
         let previousIndex = this.LargeObjectIndex
 
         let previousReady =
