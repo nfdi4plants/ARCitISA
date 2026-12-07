@@ -211,16 +211,21 @@ let removeDirectoryAsync (path: string) : JS.Promise<unit> = promise {
     return ()
 }
 
+/// Runs the operation, then the cleanup. When both fail, it raises the operation error and drops the cleanup error.
+let withAsyncCleanup cleanup operation = promise {
+    let! operationResult = operation () |> Promise.result
+    let! cleanupResult = cleanup () |> Promise.result
+
+    match operationResult, cleanupResult with
+    | Ok value, Ok() -> return value
+    | Error operationError, _ -> return raise operationError
+    | Ok _, Error cleanupError -> return raise cleanupError
+}
+
 /// Runs the test body in a new temp folder and removes the folder afterwards, also when the body fails.
 let withTempDirectory (tempPrefix: string) (testBody: string -> JS.Promise<unit>) : JS.Promise<unit> = promise {
     let! directoryPath = createTempDirectoryAsync tempPrefix
-
-    try
-        do! testBody directoryPath
-        do! removeDirectoryAsync directoryPath
-    with error ->
-        do! removeDirectoryAsync directoryPath
-        return raise error
+    return! withAsyncCleanup (fun () -> removeDirectoryAsync directoryPath) (fun () -> testBody directoryPath)
 }
 
 [<Import("tmpdir", "os")>]
@@ -396,17 +401,6 @@ let readTextFileAsync (directory: string) (name: string) = promise {
         Main.Services.TextDocument.TextDocumentReader.readTextDocumentAsync (join [| directory; name |]) name
 
     return dto, info.Value
-}
-
-/// Runs the operation, then the cleanup, and reports the operation error first.
-let withAsyncCleanup cleanup operation = promise {
-    let! operationResult = operation () |> Promise.result
-    let! cleanupResult = cleanup () |> Promise.result
-
-    match operationResult, cleanupResult with
-    | Ok value, Ok() -> return value
-    | Error operationError, _ -> return raise operationError
-    | Ok _, Error cleanupError -> return raise cleanupError
 }
 
 [<Emit("Object.assign(new Error($0), { code: $1 })")>]
