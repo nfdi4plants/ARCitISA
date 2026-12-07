@@ -153,16 +153,13 @@ let private withPreviewFile (name: string) (content: string) (check: string -> J
             do! check filePath
         })
 
-[<Import("truncate", "fs/promises")>]
-let private truncateFileAsync (path: string) (length: float) : JS.Promise<unit> = jsNative
-
 /// A sparse file of the given size. The bytes are zeros and the test never reads them.
 let private withSizedPreviewFile (name: string) (sizeBytes: float) (check: string -> JS.Promise<unit>) =
     withPreviewFile
         name
         ""
         (fun path -> promise {
-            do! truncateFileAsync path sizeBytes
+            do! TestHelpers.truncateFileAsync path sizeBytes
             do! check path
         })
 

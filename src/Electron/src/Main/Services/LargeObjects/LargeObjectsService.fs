@@ -30,8 +30,10 @@ type LargeObjectsService(window: BrowserWindow, vault: VaultContext, canRevalida
     /// Files are stat-ed in groups of this size.
     static let lfsContentStatConcurrency = 8
 
+    let mutable largeObjectIndex: Main.LargeObjectIndex.LargeObjectIndex option = None
+
     /// Memoized LFS state of the open ARC. None while no ARC is open.
-    member val LargeObjectIndex: Main.LargeObjectIndex.LargeObjectIndex option = None with get, private set
+    member internal _.LargeObjectIndex = largeObjectIndex
 
     /// Lists the LFS objects of a repository. Tests replace it to avoid a real session.
     member val internal LargeObjectListing: string
@@ -85,7 +87,7 @@ type LargeObjectsService(window: BrowserWindow, vault: VaultContext, canRevalida
             index.Dispose()
         )
 
-        this.LargeObjectIndex <- None
+        largeObjectIndex <- None
         this.GitStateStamp <- None
         this.ResolvedGitDir <- None
         this.GitStateCheckErrorLogged <- false
@@ -128,7 +130,7 @@ type LargeObjectsService(window: BrowserWindow, vault: VaultContext, canRevalida
                     seed
                 )
 
-            this.LargeObjectIndex <- Some index
+            largeObjectIndex <- Some index
 
             index.Subscribe(fun () -> this.PushLargeObjectIndex index) |> ignore
 

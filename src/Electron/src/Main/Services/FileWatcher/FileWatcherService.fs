@@ -23,13 +23,14 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
     static let fileWatcherStableAfterMs = 60000
 
     let mutable fileWatcherStateValue = FileWatcherState.Stopped
+    let mutable watcher: Chokidar.IWatcher option = None
 
-    member val Watcher: Chokidar.IWatcher option = None with get, private set
+    member internal _.Watcher = watcher
 
     /// What the watcher is doing. Unavailable is the "file watching unavailable" state.
-    member this.FileWatcherState
+    member internal this.FileWatcherState
         with get () = fileWatcherStateValue
-        and internal set (value: FileWatcherState) =
+        and set (value: FileWatcherState) =
             if value <> fileWatcherStateValue then
                 fileWatcherStateValue <- value
 
@@ -176,9 +177,9 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
 
             let startup =
                 try
-                    let watcher = this.FileWatcherFactory arcPath usePolling
-                    startedWatcher.Value <- Some watcher
-                    this.Watcher <- Some watcher
+                    let createdWatcher = this.FileWatcherFactory arcPath usePolling
+                    startedWatcher.Value <- Some createdWatcher
+                    watcher <- Some createdWatcher
                     let sendWatcherMessage = WindowSend.sender<IArcFileWatcherApi> window
 
                     let handler =
@@ -186,7 +187,7 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
                             sendWatcherMessage (fun api -> api.IsLoadingChanges isLoading)
                         )
 
-                    watcher.on (
+                    createdWatcher.on (
                         Chokidar.Events.All,
                         fun (eventName: string) (changedPath: string) ->
                             if isCurrent () then
@@ -225,10 +226,10 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
 
                         this.PendingFileWatcherStart <- Some finish
 
-                        watcher.on (Chokidar.Events.Ready, (fun () -> finish FileWatcherStartOutcome.Ready))
+                        createdWatcher.on (Chokidar.Events.Ready, (fun () -> finish FileWatcherStartOutcome.Ready))
                         |> ignore
 
-                        watcher.on (
+                        createdWatcher.on (
                             Chokidar.Events.Error,
                             fun (error: exn) ->
                                 if isCurrent () then
@@ -278,7 +279,7 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
 
                     if this.FileWatcherToken = token then
                         this.FileWatcherToken <- token + 1
-                        this.Watcher <- None
+                        watcher <- None
                         this.BufferedFileWatcherEvents.Clear()
 
                         match previousState with
@@ -326,7 +327,7 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
             this.FileWatcherToken <- token + 1
             this.CancelFileWatcherRestart()
             let failedWatcher = this.Watcher
-            this.Watcher <- None
+            watcher <- None
             this.FileWatcherState <- FileWatcherState.Degraded error.Message
 
             failedWatcher
@@ -459,7 +460,7 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
 
         this.PendingFileWatcherStart <- None
         let stoppedWatcher = this.Watcher
-        this.Watcher <- None
+        watcher <- None
         this.FileWatcherState <- FileWatcherState.Stopped
 
         match stoppedWatcher with
