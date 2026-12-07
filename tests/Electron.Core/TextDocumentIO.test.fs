@@ -5,7 +5,6 @@ open Fable.Core.JsInterop
 open Main.Services.TextDocument.TextDocumentReader
 open Main.ArcVault
 open Main.ArcVaultState
-open Main.Services.Sync
 open Main.Bindings.Crypto
 open Main.Bindings.Filesystem
 open Main.Bindings.Path

@@ -1,4 +1,4 @@
-module ElectronCore.ArcVaultHelperTests
+module ElectronCore.ArcVaultTests
 
 open ARCtrl
 open ARCtrl.Contract
@@ -2468,7 +2468,7 @@ let private isFileTreeMessage (args: obj array) =
     args.Length > 0 && (string args.[0]).Contains("fileTreeDirectoryUpdate")
 
 Vitest.describe (
-    "ArcVaultHelper",
+    "ArcVault",
     fun () ->
         Vitest.afterEach (fun () -> resetElectronMock ())
 

@@ -7,7 +7,6 @@ open Fable.Electron.Main
 open Main.ArcVault
 open Main.ArcVaultState
 open Main.Services.LargeObjects.LargeObjectsHelpers
-open Main.Services.Sync
 open Fable.Electron
 open Main.Bindings.Filesystem
 open Main.Bindings.Path
