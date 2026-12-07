@@ -24,12 +24,12 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
 
     let mutable fileWatcherStateValue = FileWatcherState.Stopped
 
-    member val Watcher: Chokidar.IWatcher option = None with get, set
+    member val Watcher: Chokidar.IWatcher option = None with get, private set
 
     /// What the watcher is doing. Unavailable is the "file watching unavailable" state.
     member this.FileWatcherState
         with get () = fileWatcherStateValue
-        and set (value: FileWatcherState) =
+        and internal set (value: FileWatcherState) =
             if value <> fileWatcherStateValue then
                 fileWatcherStateValue <- value
 
@@ -58,8 +58,8 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
     member val internal FileWatcherFactory: (string -> bool option -> Chokidar.IWatcher) =
         (fun path usePolling -> createFileWatcher path usePolling) with get, set
 
-    member val FileWatcherReloadArcTimeout: int option = None with get, set
-    member val FileWatcherPendingEvents: ResizeArray<ArcVaultFileSystemEvent> = ResizeArray() with get
+    member val internal FileWatcherReloadArcTimeout: int option = None with get, set
+    member val internal FileWatcherPendingEvents: ResizeArray<ArcVaultFileSystemEvent> = ResizeArray() with get
 
     /// Runs the buffered events in order and lets later events through.
     member internal this.FlushBufferedEvents() =

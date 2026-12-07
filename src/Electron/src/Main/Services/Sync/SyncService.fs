@@ -10,7 +10,6 @@ open Main.Helper.WindowLog
 open Main.Services.VaultContext
 open Main.Services.Sync.ArcDiskState
 open Main.Services.Sync.SyncContracts
-open Main.Services.Sync.SyncHelpers
 open Arcitisa.Components.Shared
 open Arcitisa.Electron.Shared.IPCTypes
 open Arcitisa.Electron.Shared.FileIOHelper
@@ -20,6 +19,12 @@ open ARCtrl
 /// files while something writes. The constructor only stores its arguments. The ownership changes run synchronously
 /// on purpose, so no other caller can get in between.
 type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContext) =
+
+    static let writeBusyError () : exn =
+        VaultBusyError "ARCitISA is still saving another change. Please wait a moment and try again." :> exn
+
+    static let loadingBusyError () : exn =
+        VaultBusyError "ARCitISA is still loading external changes. Please wait a moment and try again." :> exn
 
     let mutable syncMode = ArcSyncMode.Idle
     let mutable arcRevision = 0
@@ -189,6 +194,24 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
 
                 Discarded
 
+            let toFileEvents (changes: ArcDiskChange list) : FileEvent list =
+                changes
+                |> List.map (fun change ->
+                    match change with
+                    | Added path -> {
+                        EventName = EventName.Add
+                        Path = path
+                      }
+                    | Changed path -> {
+                        EventName = EventName.Change
+                        Path = path
+                      }
+                    | Removed path -> {
+                        EventName = EventName.Unlink
+                        Path = path
+                      }
+                )
+
             try
                 if announce then
                     this.ReportSyncStarted()
@@ -230,7 +253,7 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
         if vault.GetPath().IsNone || context.GetArc().IsNone || vault.IsInitializingArc() then
             this.SyncRequested <- false
             this.SyncRequestAnnounces <- false
-            resolvedUnit ()
+            Promise.lift ()
         else
             match this.SyncMode with
             | ArcSyncMode.Idle ->
@@ -268,12 +291,12 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
             | _ ->
                 this.SyncRequested <- true
                 this.SyncRequestAnnounces <- this.SyncRequestAnnounces || announce
-                resolvedUnit ()
+                Promise.lift ()
 
     member private this.RunRequestedSync() : JS.Promise<unit> =
         match this.SyncMode with
         | ArcSyncMode.Idle when this.SyncRequested -> this.RequestSync false
-        | _ -> resolvedUnit ()
+        | _ -> Promise.lift ()
 
     /// Takes the vault for an own write. Save and add (exclusive) are refused while another owner runs, except a running check, which they wait for. Rename and DataMap delete wait, and never run nested in an external operation, because a nested write is not scanned and its files would load as external changes.
     member private this.AcquireOwnWrite(exclusive: bool) : JS.Promise<Result<unit, exn>> =
@@ -299,7 +322,7 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
         match this.SyncMode with
         | ArcSyncMode.ExternalOperation depth when depth > 1 ->
             this.SyncMode <- ArcSyncMode.ExternalOperation(depth - 1)
-            resolvedUnit ()
+            Promise.lift ()
         | _ ->
             this.ExclusiveExternalOperation <- false
             this.ReleaseOwnership()
@@ -431,7 +454,12 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
                 | ArcSyncMode.RootRename
                 | ArcSyncMode.Syncing
                 | ArcSyncMode.OwnWrite -> this.WaitForOwnerRelease tryAcquire
-                | ArcSyncMode.ExternalOperation _ when exclusive -> resolve (Error(externalOperationBusyError ()))
+                | ArcSyncMode.ExternalOperation _ when exclusive ->
+                    let busy =
+                        VaultBusyError
+                            "Another operation, such as a Git pull or a file download, is still running. Please try again when it has finished."
+
+                    resolve (Error(busy :> exn))
                 | ArcSyncMode.ExternalOperation _ when this.ExclusiveExternalOperation ->
                     this.WaitForOwnerRelease tryAcquire
                 | ArcSyncMode.ExternalOperation depth ->

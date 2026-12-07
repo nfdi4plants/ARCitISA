@@ -32,6 +32,9 @@ type ArcVault(window: BrowserWindow) as self =
 
     let mutable arcPath: string option = None
 
+    /// Moves when the pending watcher state is cleared, which a root rename and a close do. A running check or sync compares it after each await and discards its result if it moved.
+    let mutable rootToken = 0
+
     let defaultCaseInsensitive =
         match Main.VersionControl.ProviderComposition.currentPathCaseSensitivity () with
         | VersionControlService.Abstractions.CaseInsensitive -> true
@@ -42,7 +45,7 @@ type ArcVault(window: BrowserWindow) as self =
     let vault: VaultContext = {
         GetPath = fun () -> arcPath
         GetCaseInsensitive = fun () -> self.isCaseInsensitive
-        GetRootToken = fun () -> self.RootToken
+        GetRootToken = fun () -> rootToken
         IsInitializingArc = fun () -> self.isInitializingArc
     }
 
@@ -63,7 +66,7 @@ type ArcVault(window: BrowserWindow) as self =
             window,
             vault,
             {
-                AdvanceRootToken = fun () -> self.RootToken <- self.RootToken + 1
+                AdvanceRootToken = fun () -> rootToken <- rootToken + 1
                 IsCloseApproved = fun () -> self.isCloseApproved
                 LifecycleAllowsFocusRestart =
                     fun () ->
@@ -73,8 +76,8 @@ type ArcVault(window: BrowserWindow) as self =
                         && not self.isWaitingForOperationsOnClose
                 RequestSync = fun announce -> self.Sync.RequestSync announce
                 ReconcileDirectoriesIfCurrent =
-                    fun rootToken directoryPaths ->
-                        self.FileTree.EnqueueFileTreeDirectoriesReconcileIfCurrent(rootToken, directoryPaths)
+                    fun capturedRootToken directoryPaths ->
+                        self.FileTree.EnqueueFileTreeDirectoriesReconcileIfCurrent(capturedRootToken, directoryPaths)
                 PublishFileContentChanges = fun events -> self.FileTree.PublishFileContentChanges events
                 RevalidateLoadedDirectories = fun () -> self.FileTree.EnqueueFileTreeRevalidateLoaded()
                 InvalidateLargeObjectIndex = fun () -> self.LargeObjects.InvalidateLargeObjectIndex()
@@ -134,21 +137,18 @@ type ArcVault(window: BrowserWindow) as self =
     member val isOperationCloseApproved = false with get, set
 
     /// True while RenameOpenArcRoot runs or a close is pending or approved.
-    member this.IsRenamingRootOrClosing =
+    member private this.IsRenamingRootOrClosing =
         this.isRenamingArcRoot || this.isCloseRequestPending || this.isCloseApproved
 
     /// True when the renderer may ask for a revalidation. During a write, a root rename, an initialization or a
     /// pending close the tree is about to change anyway, so the request is skipped.
     /// The large object focus check and content check use it too, so a change here changes them.
-    member this.CanRevalidateFileTree =
+    member private this.CanRevalidateFileTree =
         this.path.IsSome
         && not this.isInitializingArc
         && not this.Sync.IsBusyWriting
         && not this.IsRenamingRootOrClosing
         && not (this.window.isDestroyed ())
-
-    /// Moves when the pending watcher state is cleared, which a root rename and a close do. A running check or sync compares it after each await and discards its result if it moved.
-    member val internal RootToken = 0 with get, set
 
     /// The text editor of the window has unsaved edits, as the renderer last reported. A reload resets it.
     member val hasUnsavedTextChanges: bool = false with get, set
