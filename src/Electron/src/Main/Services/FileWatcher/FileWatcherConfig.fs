@@ -6,9 +6,6 @@ open Arcitisa.Electron.Shared.FileIOHelper
 open Fable.Core.JsInterop
 open Main.Bindings
 
-let shouldUsePollingByDefault (platform: string) =
-    System.String.Equals(platform, "win32", System.StringComparison.OrdinalIgnoreCase)
-
 /// Chokidar passes cwd-relative paths without telling files from directories, so the shared rule runs as for a file.
 /// Import staging folders stay hidden here only, because they exist for the length of an import.
 let isFileWatcherPathIgnored (path: string) =
@@ -27,7 +24,9 @@ let watchPollingEnvironmentVariable = "ARCITISA_WATCH_POLLING"
 let resolveFileWatcherPolling (platform: string) (environmentFlag: string option) (explicitChoice: bool option) =
     match explicitChoice with
     | Some choice -> choice
-    | None -> environmentFlag = Some "1" || shouldUsePollingByDefault platform
+    | None ->
+        environmentFlag = Some "1"
+        || System.String.Equals(platform, "win32", System.StringComparison.OrdinalIgnoreCase)
 
 /// Timings of the watcher in milliseconds. Tests shorten them. The write values are chokidar's defaults.
 type FileWatcherTuning = {
@@ -45,8 +44,8 @@ let defaultFileWatcherTuning = {
 }
 
 /// Keeps the permanent watcher on ARC structure. Chokidar often asks before it has stat data, so the path shape
-/// decides first and the stats only separate files from folders where the shape allows both.
-let isStructuralWatcherPathOfKind (arcPath: string) (candidatePath: string) (isDirectory: bool option) =
+/// decides first, and chokidar's stats (when present) only separate files from folders where the shape allows both.
+let isStructuralFileWatcherPath (arcPath: string) (candidatePath: string) (stats: Chokidar.IWatchedStats option) =
     let absolutePath =
         if Path.isAbsolute candidatePath then
             candidatePath
@@ -59,11 +58,9 @@ let isStructuralWatcherPathOfKind (arcPath: string) (candidatePath: string) (isD
         // Import staging folders and git metadata are checked on the relative path, so a parent folder of the ARC
         // with such a name cannot hide the whole ARC.
         (relativePath = "" || not (isFileWatcherPathIgnored relativePath))
-        && ArcEntityPathRules.isStructuralWatcherPath relativePath isDirectory
-
-/// The watcher's own decision, where chokidar's stats (when present) tell files from folders.
-let isStructuralFileWatcherPath (arcPath: string) (candidatePath: string) (stats: Chokidar.IWatchedStats option) =
-    isStructuralWatcherPathOfKind arcPath candidatePath (stats |> Option.map (fun value -> value.isDirectory ()))
+        && ArcEntityPathRules.isStructuralWatcherPath
+            relativePath
+            (stats |> Option.map (fun value -> value.isDirectory ()))
 
 let createWatchOptions (path: string) (usePolling: bool) (tuning: FileWatcherTuning) =
     let ignored =

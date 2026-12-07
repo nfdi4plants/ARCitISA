@@ -33,13 +33,15 @@ let private emitErrorAt (fake: obj) (message: string) (code: string) (path: stri
 [<Emit("$0.closed")>]
 let private isClosed (fake: obj) : bool = jsNative
 
+/// Makes the fake's close fail the way a watcher can fail while it shuts down.
+[<Emit("$0.close = () => { $0.closed = true; return Promise.reject(new Error($1)); }")>]
+let private failCloseWith (fake: obj) (message: string) : unit = jsNative
+
 /// Returns a factory that hands out the fake and reports it ready a moment later, after the start has attached its listeners.
 let private readyShortlyFactory (fake: obj) =
     fun (_: string) (_: bool option) ->
         JS.setTimeout (fun () -> emitSignal fake "ready") 1 |> ignore
         unbox<Chokidar.IWatcher> fake
-
-let private noopSink = fun (_: bool) -> ()
 
 let private withTempArc =
     TestHelpers.withTempArcWith "arcitisa-structural-watcher-" "StructuralWatcherArc"
@@ -377,6 +379,47 @@ Vitest.describe (
                                 )
 
                         Vitest.expect(vault.FileTree.Writer.TreeVersion).toBe (scanCountBefore + 1)
+                        do! waitUntil "the reload to settle" 10000 (fun () -> isWatcherQuiet vault)
+                        do! vault.FileWatcher.StopFileWatcher()
+                    })
+        )
+
+        Vitest.test (
+            "a watcher whose close fails after an error is still replaced, and the failed close stays handled",
+            fun () ->
+                withTempArc
+                    seedEntities
+                    (fun arcPath -> promise {
+                        let vault = newVault arcPath
+                        do! vault.FileTree.EnqueueFileTreeScan()
+                        vault.FileWatcher.FileWatcherRestartBackoffMs <- [| 20; 40; 60 |]
+                        let created = ResizeArray<obj>()
+
+                        vault.FileWatcher.FileWatcherFactory <-
+                            fun _ _ ->
+                                let fake = createFakeWatcher ()
+
+                                if created.Count = 0 then
+                                    failCloseWith fake "close failed"
+
+                                created.Add fake
+                                JS.setTimeout (fun () -> emitSignal fake "ready") 1 |> ignore
+                                unbox<Chokidar.IWatcher> fake
+
+                        let! _ = vault.FileWatcher.StartFileWatcherAsync()
+                        Vitest.expect(vault.FileWatcher.FileWatcherState).toEqual FileWatcherState.Running
+
+                        // No assertion checks the failed close. Vitest fails the whole run when its rejection goes unhandled.
+                        emitError created.[0] "watch failed" "EIO"
+                        do! waitUntil "the replacement watcher" 5000 (fun () -> created.Count = 2)
+                        Vitest.expect(isClosed created.[0]).toBe true
+
+                        do!
+                            waitUntil
+                                "the running state"
+                                5000
+                                (fun () -> vault.FileWatcher.FileWatcherState = FileWatcherState.Running)
+
                         do! waitUntil "the reload to settle" 10000 (fun () -> isWatcherQuiet vault)
                         do! vault.FileWatcher.StopFileWatcher()
                     })
@@ -783,7 +826,7 @@ Vitest.describe (
                     (fun arcPath -> promise {
                         let vault = newVault arcPath
 
-                        let handleFileEvent = vault.FileWatcher.FileEventController noopSink
+                        let handleFileEvent = vault.FileWatcher.FileEventController ignore
 
                         handleFileEvent "addDir" (join [| arcPath; "assays/NewAssay" |])
                         handleFileEvent "addDir" (join [| arcPath; "assays/NewAssay/dataset" |])

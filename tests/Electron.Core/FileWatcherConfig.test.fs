@@ -7,15 +7,6 @@ Vitest.describe (
     "FileWatcherConfig",
     fun () ->
         Vitest.test (
-            "file watcher polling defaults to Windows only",
-            fun () ->
-                Vitest.expect(shouldUsePollingByDefault "win32").toBe (true)
-                Vitest.expect(shouldUsePollingByDefault "WIN32").toBe (true)
-                Vitest.expect(shouldUsePollingByDefault "linux").toBe (false)
-                Vitest.expect(shouldUsePollingByDefault "darwin").toBe (false)
-        )
-
-        Vitest.test (
             "a candidate path relative to the watch root is judged like an absolute one",
             fun () ->
                 let root = Main.FileTreeCreator.normalizeRootPath "/arc"
@@ -55,11 +46,12 @@ Vitest.describe (
         )
 
         Vitest.test (
-            "ARCITISA_WATCH_POLLING forces polling on any platform",
+            "polling is the default on Windows in any letter case, and ARCITISA_WATCH_POLLING forces it elsewhere",
             fun () ->
                 Vitest.expect(resolveFileWatcherPolling "linux" None None).toBe false
                 Vitest.expect(resolveFileWatcherPolling "darwin" None None).toBe false
                 Vitest.expect(resolveFileWatcherPolling "win32" None None).toBe true
+                Vitest.expect(resolveFileWatcherPolling "WIN32" None None).toBe true
                 Vitest.expect(resolveFileWatcherPolling "linux" (Some "1") None).toBe true
                 Vitest.expect(resolveFileWatcherPolling "darwin" (Some "1") None).toBe true
                 Vitest.expect(resolveFileWatcherPolling "linux" (Some "0") None).toBe false

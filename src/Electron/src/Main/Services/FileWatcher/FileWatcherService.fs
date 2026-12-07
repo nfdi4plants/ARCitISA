@@ -22,6 +22,14 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
     /// A restarted watcher that stays error-free this long starts its backoff over.
     static let fileWatcherStableAfterMs = 60000
 
+    /// Closes a retired watcher. A close error changes nothing at that point, so the helper drops it.
+    static let closeIgnoringErrorsAsync (retired: Chokidar.IWatcher) = promise {
+        try
+            do! retired.close ()
+        with _ ->
+            ()
+    }
+
     let mutable fileWatcherStateValue = FileWatcherState.Stopped
     let mutable watcher: Chokidar.IWatcher option = None
     let mutable fileWatcherRestartAttempt = 0
@@ -267,11 +275,7 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
                         | _ -> $"The watcher was not ready after {this.FileWatcherReadinessTimeoutMs} ms."
 
                     match startedWatcher.Value with
-                    | Some notReadyWatcher ->
-                        try
-                            do! notReadyWatcher.close ()
-                        with _ ->
-                            ()
+                    | Some notReadyWatcher -> do! closeIgnoringErrorsAsync notReadyWatcher
                     | None -> ()
 
                     // A stop that ran in the meantime owns the state.
@@ -332,12 +336,7 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
             this.FileWatcherState <- FileWatcherState.Degraded error.Message
 
             failedWatcher
-            |> Option.iter (fun closingWatcher ->
-                try
-                    closingWatcher.close () |> Promise.iter ignore
-                with _ ->
-                    ()
-            )
+            |> Option.iter (fun closingWatcher -> closeIgnoringErrorsAsync closingWatcher |> Promise.start)
 
             this.ScheduleFileWatcherRestart(Some error)
 
@@ -466,11 +465,7 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
 
         match stoppedWatcher with
         | None -> ()
-        | Some closingWatcher ->
-            try
-                do! closingWatcher.close ()
-            with _ ->
-                ()
+        | Some closingWatcher -> do! closeIgnoringErrorsAsync closingWatcher
 
         this.ClearPendingFileWatcherState()
     }

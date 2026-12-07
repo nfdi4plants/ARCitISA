@@ -406,23 +406,19 @@ let private copyTemporaryFilesIntoTarget
             }
     }
 
+/// Removes a file or a folder with its content. With force, a missing path counts as removed.
+let private removeRecursiveAsync (force: bool) (path: string) =
+    rmAsync path (RmOptions(recursive = true, force = force))
+
 let private cleanupExternalFileImport temporaryDirectory (createdTargetPaths: ResizeArray<string>) = promise {
     let cleanupErrors = ResizeArray<string>()
 
     for createdTargetPath in createdTargetPaths |> Seq.rev do
-        match!
-            removePathWithRetriesAsync
-                (fun path -> rmAsync path (RmOptions(recursive = true, force = true)))
-                createdTargetPath
-        with
+        match! removePathWithRetriesAsync (removeRecursiveAsync true) createdTargetPath with
         | Ok() -> ()
         | Error cleanupError -> cleanupErrors.Add($"Could not remove '{createdTargetPath}': {cleanupError.Message}")
 
-    match!
-        removePathWithRetriesAsync
-            (fun path -> rmAsync path (RmOptions(recursive = true, force = true)))
-            temporaryDirectory
-    with
+    match! removePathWithRetriesAsync (removeRecursiveAsync true) temporaryDirectory with
     | Ok() -> ()
     | Error cleanupError ->
         cleanupErrors.Add($"Could not remove temporary import directory '{temporaryDirectory}': {cleanupError.Message}")
@@ -515,7 +511,7 @@ let internal importExternalFilesOnDiskWithTemporaryCleanup
 
 let importExternalFilesOnDisk =
     importExternalFilesOnDiskWithTemporaryCleanup
-        (fun temporaryDirectory -> rmAsync temporaryDirectory (RmOptions(recursive = true, force = true)))
+        (removeRecursiveAsync true)
         (fun cleanupError -> printfn $"Unable to remove completed import staging directory: {cleanupError.Message}")
 
 type private CreateFileSystemItemPlan = {
@@ -987,11 +983,7 @@ let moveGenericFileSystemItemOnDisk (arcPath: string) (request: MovePathRequest)
                                     $"Cannot move '{genericMovePlan.SourcePath}' to '{genericMovePlan.TargetPath}' because the destination already exists."
                             )
                     | true, true ->
-                        match!
-                            removePathWithRetriesAsync
-                                (fun path -> rmAsync path (RmOptions(recursive = true, force = false)))
-                                targetAbsolutePath
-                        with
+                        match! removePathWithRetriesAsync (removeRecursiveAsync false) targetAbsolutePath with
                         | Error removeError -> return Error removeError
                         | Ok() -> return! moveToTargetAsync ()
                     | false, _ when
@@ -1006,29 +998,15 @@ let moveGenericFileSystemItemOnDisk (arcPath: string) (request: MovePathRequest)
                     | false, _ -> return! moveToTargetAsync ()
 }
 
-/// Removes the item of a delete route from disk. Only routes built by `resolveDeletePathRouteAsync`
-/// are safe here, so this stays private and `deleteGenericFileSystemItemOnDisk` is the entry point.
-let private deleteGenericRouteOnDisk (arcPath: string) (route: DeletePathRoute) : JS.Promise<Result<unit, exn>> = promise {
-    let genericDeletePath =
-        match route with
-        | DeletePathRoute.GenericItem normalizedRelativePath
-        | DeletePathRoute.DataMap normalizedRelativePath -> Ok normalizedRelativePath
-        | DeletePathRoute.Rejected message -> Error message
-        | DeletePathRoute.ArcEntity _ -> Error "Generic filesystem delete is only supported for safe non-entity paths."
-
-    match genericDeletePath with
-    | Error message -> return Error(exn message)
-    | Ok normalizedRelativePath ->
+/// Removes a file or folder that the delete route allows. ARC entities and rejected paths return an error.
+let deleteGenericFileSystemItemOnDisk (arcPath: string) (relativePath: string) : JS.Promise<Result<unit, exn>> = promise {
+    match! resolveDeletePathRouteAsync arcPath relativePath with
+    | DeletePathRoute.GenericItem normalizedRelativePath
+    | DeletePathRoute.DataMap normalizedRelativePath ->
         match tryResolveArcRelativePath arcPath normalizedRelativePath with
         | Error pathError -> return Error pathError
-        | Ok absolutePath ->
-            return!
-                removePathWithRetriesAsync
-                    (fun path -> rmAsync path (RmOptions(recursive = true, force = false)))
-                    absolutePath
-}
-
-let deleteGenericFileSystemItemOnDisk (arcPath: string) (relativePath: string) : JS.Promise<Result<unit, exn>> = promise {
-    let! route = resolveDeletePathRouteAsync arcPath relativePath
-    return! deleteGenericRouteOnDisk arcPath route
+        | Ok absolutePath -> return! removePathWithRetriesAsync (removeRecursiveAsync false) absolutePath
+    | DeletePathRoute.Rejected message -> return Error(exn message)
+    | DeletePathRoute.ArcEntity _ ->
+        return Error(exn "Generic filesystem delete is only supported for safe non-entity paths.")
 }

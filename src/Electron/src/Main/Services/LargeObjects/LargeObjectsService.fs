@@ -32,6 +32,11 @@ type LargeObjectsService(window: BrowserWindow, vault: VaultContext, canRevalida
 
     let mutable largeObjectIndex: Main.LargeObjectIndex.LargeObjectIndex option = None
 
+    /// True while the index is still the one this service holds. Work that ends late checks it before it changes state.
+    let isCurrent (index: Main.LargeObjectIndex.LargeObjectIndex) =
+        largeObjectIndex
+        |> Option.exists (fun current -> obj.ReferenceEquals(current, index))
+
     /// Memoized LFS state of the open ARC. None while no ARC is open.
     member internal _.LargeObjectIndex = largeObjectIndex
 
@@ -59,11 +64,9 @@ type LargeObjectsService(window: BrowserWindow, vault: VaultContext, canRevalida
     member val private GitStateCheckErrorLogged: bool = false with get, set
 
     member private this.PushLargeObjectIndex(index: Main.LargeObjectIndex.LargeObjectIndex) =
-        match this.LargeObjectIndex with
-        | Some current when obj.ReferenceEquals(current, index) ->
+        if isCurrent index then
             let snapshot = index.Snapshot(vault.GetCaseInsensitive())
             WindowSend.send<IFileTreeRendererApi> window (fun api -> api.largeObjectIndexUpdate snapshot)
-        | _ -> ()
 
     /// Answers the pull of the renderer. A vault without an index is not loaded.
     member this.GetLargeObjectIndexSnapshot() : LargeObjectIndexSnapshot =
@@ -138,13 +141,11 @@ type LargeObjectsService(window: BrowserWindow, vault: VaultContext, canRevalida
             promise {
                 do! this.RecordGitStateStamp index
 
-                match this.LargeObjectIndex with
-                | Some current when obj.ReferenceEquals(current, index) ->
+                if isCurrent index then
                     if seed.IsSome then
                         index.Invalidate()
                     else
                         index.EnsureBuilt()
-                | _ -> ()
             }
             |> Promise.start
         | _ -> ()
@@ -177,9 +178,8 @@ type LargeObjectsService(window: BrowserWindow, vault: VaultContext, canRevalida
             | None -> return None
         }
 
-        match this.LargeObjectIndex with
-        | Some current when obj.ReferenceEquals(current, index) -> this.GitStateStamp <- stamp
-        | _ -> ()
+        if isCurrent index then
+            this.GitStateStamp <- stamp
     }
 
     /// Marks the index stale. Calls within the debounce window cause one rebuild.
@@ -197,9 +197,8 @@ type LargeObjectsService(window: BrowserWindow, vault: VaultContext, canRevalida
                             promise {
                                 do! this.RecordGitStateStamp index
 
-                                match this.LargeObjectIndex with
-                                | Some current when obj.ReferenceEquals(current, index) -> index.Invalidate()
-                                | _ -> ()
+                                if isCurrent index then
+                                    index.Invalidate()
                             }
                             |> Promise.start
                         | None -> ()
@@ -224,8 +223,7 @@ type LargeObjectsService(window: BrowserWindow, vault: VaultContext, canRevalida
                 | Some directory ->
                     let! stamp = readGitStateStampAsync directory
 
-                    match this.LargeObjectIndex with
-                    | Some current when obj.ReferenceEquals(current, index) ->
+                    if isCurrent index then
                         let previous = this.GitStateStamp
                         this.GitStateStamp <- Some stamp
                         this.GitStateCheckErrorLogged <- false
@@ -248,7 +246,6 @@ type LargeObjectsService(window: BrowserWindow, vault: VaultContext, canRevalida
 
                             this.InvalidateLargeObjectIndex()
                         | _ -> ()
-                    | _ -> ()
             with error ->
                 if not this.GitStateCheckErrorLogged then
                     this.GitStateCheckErrorLogged <- true
@@ -311,13 +308,13 @@ type LargeObjectsService(window: BrowserWindow, vault: VaultContext, canRevalida
                     // The result counts only for the index state that was checked. A rebuild that started or
                     // finished meanwhile has seen the files itself.
                     let sameReadyState =
-                        match this.LargeObjectIndex with
-                        | Some current when obj.ReferenceEquals(current, index) ->
-                            match current.State with
+                        isCurrent index
+                        && (
+                            match index.State with
                             | Main.LargeObjectIndex.LargeObjectIndexState.Ready now ->
-                                now.Version = ready.Version && not (isRebuildUnderWay current)
+                                now.Version = ready.Version && not (isRebuildUnderWay index)
                             | _ -> false
-                        | _ -> false
+                        )
 
                     if mismatch && sameReadyState then
                         arcitisalogfn
