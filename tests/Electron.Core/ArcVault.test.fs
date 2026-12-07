@@ -7509,10 +7509,19 @@ Vitest.describe (
             | Error error -> failwith error.Message
         }
 
+        let focusChecks (vault: ArcVault) = {|
+            Sync = vault.Sync.CanRequestSyncOnFocus
+            WatcherRestart = vault.FileWatcher.CanRestartFileWatcherOnFocus
+            GitState = vault.LargeObjects.CanCheckGitStateOnFocus
+        |}
+
         let expectBaseline (vault: ArcVault) = promise {
-            Vitest.expect(vault.Sync.CanRequestSyncOnFocus).toBe true
-            Vitest.expect(vault.FileWatcher.CanRestartFileWatcherOnFocus).toBe true
-            Vitest.expect(vault.LargeObjects.CanCheckGitStateOnFocus).toBe true
+            Vitest.expect(focusChecks vault).toEqual {|
+                Sync = true
+                WatcherRestart = true
+                GitState = true
+            |}
+
             do! expectDirectoryLoadAllowed vault
         }
 
@@ -7536,9 +7545,11 @@ Vitest.describe (
                         do! expectBaseline vault
                         setFlag vault
 
-                        Vitest.expect(vault.Sync.CanRequestSyncOnFocus).toBe false
-                        Vitest.expect(vault.FileWatcher.CanRestartFileWatcherOnFocus).toBe false
-                        Vitest.expect(vault.LargeObjects.CanCheckGitStateOnFocus).toBe false
+                        Vitest.expect(focusChecks vault).toEqual {|
+                            Sync = false
+                            WatcherRestart = false
+                            GitState = false
+                        |}
 
                         match! vault.FileTree.LoadDirectory "" with
                         | Ok _ -> failwith "Expected the directory load to be rejected."
@@ -7561,9 +7572,12 @@ Vitest.describe (
                         do! expectBaseline vault
                         setFlag vault
 
-                        Vitest.expect(vault.FileWatcher.CanRestartFileWatcherOnFocus).toBe false
-                        Vitest.expect(vault.Sync.CanRequestSyncOnFocus).toBe true
-                        Vitest.expect(vault.LargeObjects.CanCheckGitStateOnFocus).toBe true
+                        Vitest.expect(focusChecks vault).toEqual {|
+                            Sync = true
+                            WatcherRestart = false
+                            GitState = true
+                        |}
+
                         do! expectDirectoryLoadAllowed vault
 
                         let! found = revalidationFindsNewFile vault

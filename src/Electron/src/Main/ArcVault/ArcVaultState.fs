@@ -32,7 +32,7 @@ type ArcVault(window: BrowserWindow) as self =
 
     let mutable arcPath: string option = None
 
-    /// Moves when the pending watcher state is cleared. A root rename and a close clear it, and so does an ARC open or creation that fails. A running check or sync compares it after each await and discards its result if it moved.
+    /// VaultContext.GetRootToken returns this value, and its docstring says when the token moves.
     let mutable rootToken = 0
 
     let defaultCaseInsensitive =
