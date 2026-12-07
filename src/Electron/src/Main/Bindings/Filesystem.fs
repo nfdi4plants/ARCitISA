@@ -205,9 +205,6 @@ let openWithModeAsync (path: string) (flags: string) (mode: int) : JS.Promise<Fi
 [<Emit("Buffer.alloc($0)")>]
 let allocBuffer (length: int) : byte[] = jsNative
 
-[<Emit("$0.toString('base64', 0, $1)")>]
-let bufferToBase64Prefix (buffer: byte[]) (length: int) : string = jsNative
-
 [<Emit("Buffer.from($0, $1)")>]
 let bufferFromString (text: string) (encoding: string) : byte[] = jsNative
 
