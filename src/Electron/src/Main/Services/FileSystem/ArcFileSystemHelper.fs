@@ -863,8 +863,10 @@ let resolveDeletePathRouteAsync (arcPath: string) (relativePath: string) : JS.Pr
     | _ -> return DeletePathRoute.Rejected "Deletion is only allowed for safe non-ARC filesystem items inside the ARC."
 }
 
-/// True when `relativePath` is renamed with the generic rename instead of the ARC entity rename,
-/// with the same add-zone file check as delete.
+/// True when `relativePath` is renamed with the generic rename instead of the ARC entity rename. A path with the shape
+/// of an entity folder is generic when isAddZoneRootFileAsync finds a file there. That check follows symbolic links,
+/// and the delete check (isFileAsync) does not. So a link to a folder takes the entity rename here and the generic
+/// delete there.
 let isGenericRenamePathAsync (arcPath: string) (relativePath: string) : JS.Promise<bool> = promise {
     match ArcEntityPathRules.classifyRenameTarget relativePath with
     | ArcEntityPathRules.RenamePathClassification.GenericTarget _ -> return true

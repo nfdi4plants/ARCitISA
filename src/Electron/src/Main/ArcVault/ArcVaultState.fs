@@ -1,4 +1,4 @@
-/// The ArcVault class and the ARC lifecycle exceptions that the ArcVault modules share.
+/// The ArcVault class and the two ARC lifecycle exceptions that ArcVault.fs and IPC/IArcVaultsApi.fs use.
 module Main.ArcVaultState
 
 open Fable.Electron.Main
@@ -32,7 +32,7 @@ type ArcVault(window: BrowserWindow) as self =
 
     let mutable arcPath: string option = None
 
-    /// Moves when the pending watcher state is cleared, which a root rename and a close do. A running check or sync compares it after each await and discards its result if it moved.
+    /// Moves when the pending watcher state is cleared. A root rename and a close clear it, and so does an ARC open or creation that fails. A running check or sync compares it after each await and discards its result if it moved.
     let mutable rootToken = 0
 
     let defaultCaseInsensitive =
