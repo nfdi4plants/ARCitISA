@@ -559,19 +559,15 @@ let private renameIgnoringErrorsAsync sourceAbsolutePath targetAbsolutePath = pr
 }
 
 let private moveFileIntoDescendantPathOnDisk sourcePath targetPath sourceAbsolutePath targetAbsolutePath = promise {
-    let sourceParentAbsolutePath = dirname sourceAbsolutePath
-
     let tempFileName = ".arcitisa-move-" + Guid.NewGuid().ToString("N") + ".tmp"
 
-    let tempAbsolutePath = join [| sourceParentAbsolutePath; tempFileName |]
+    let tempAbsolutePath = join [| dirname sourceAbsolutePath; tempFileName |]
 
     match! renameWithRetriesAsync defaultRetryDelaysMs sourceAbsolutePath tempAbsolutePath with
     | Error renameError -> return Error(mapRenameDiskError sourcePath targetPath renameError)
     | Ok() ->
-        let targetParentAbsolutePath = dirname targetAbsolutePath
-
         try
-            do! mkdirAsync targetParentAbsolutePath
+            do! mkdirAsync (dirname targetAbsolutePath)
 
             match! renameWithRetriesAsync defaultRetryDelaysMs tempAbsolutePath targetAbsolutePath with
             | Ok() -> return Ok()
@@ -699,17 +695,17 @@ let createFileSystemItemOnDisk
                     plan.NewFolders @ [ plan.TargetPath ]
                     |> List.map (tryResolveArcRelativePath arcPath)
 
-                let pathErrors =
+                let firstPathError =
                     resolved
-                    |> List.choose (fun result ->
+                    |> List.tryPick (fun result ->
                         match result with
                         | Error pathError -> Some pathError
                         | Ok _ -> None
                     )
 
-                match pathErrors with
-                | pathError :: _ -> return Error(pathError, [])
-                | [] ->
+                match firstPathError with
+                | Some pathError -> return Error(pathError, [])
+                | None ->
                     let absolutePaths = resolved |> List.choose Result.toOption
                     let folderAbsolutePaths = absolutePaths |> List.take plan.NewFolders.Length
                     let targetAbsolutePath = List.last absolutePaths
@@ -948,9 +944,7 @@ let moveGenericFileSystemItemOnDisk (arcPath: string) (request: MovePathRequest)
         | Error pathError -> return Error pathError
         | Ok(sourceAbsolutePath, targetAbsolutePath) ->
             let moveToTargetAsync () = promise {
-                let targetParentAbsolutePath = dirname targetAbsolutePath
-
-                do! mkdirAsync targetParentAbsolutePath
+                do! mkdirAsync (dirname targetAbsolutePath)
 
                 return!
                     renameResolvedPathOnDisk

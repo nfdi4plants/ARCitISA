@@ -127,9 +127,9 @@ type LargeObjectsService(window: BrowserWindow, vault: VaultContext, canRevalida
                     vault.GetCaseInsensitive,
                     (fun message -> arcitisalogfn window.id "%s" message),
                     Main.LargeObjectIndex.DefaultTimeLimitMs,
-                    (match seed with
-                     | Some ready -> ready.Version
-                     | None -> this.LargeObjectVersionFloor),
+                    (seed
+                     |> Option.map (fun ready -> ready.Version)
+                     |> Option.defaultValue this.LargeObjectVersionFloor),
                     seed
                 )
 

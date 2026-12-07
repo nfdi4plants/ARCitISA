@@ -12,6 +12,7 @@ open Main.Bindings
 open Main.Bindings.Filesystem
 open Main.Bindings.Path
 open Main.Helper.ArcPathContainment
+open Main.Services.TextDocument
 
 let private isWin32 = Node.processPlatform () = "win32"
 
@@ -117,12 +118,11 @@ type private EditableFile = {
 let private readEditableAsync (path: string) : JS.Promise<Result<EditableFile, string>> = promise {
     let! before = statAsync path
 
-    if before.size > Main.Services.TextDocument.TextDocumentReader.maxTextEditBytes then
+    if before.size > TextDocumentReader.maxTextEditBytes then
         return Error(readOnlyErrorMessage TextReadOnlyReason.TooLargeToEdit)
     else
         // One byte more than the size shows a file that grew during the read.
-        let! buffer, total =
-            Main.Services.TextDocument.TextDocumentReader.readFirstBytesAsync path (int before.size + 1)
+        let! buffer, total = TextDocumentReader.readFirstBytesAsync path (int before.size + 1)
 
         let! after = statAsync path
 
@@ -131,7 +131,7 @@ let private readEditableAsync (path: string) : JS.Promise<Result<EditableFile, s
             || after.size <> before.size
             || after.mtimeMs <> before.mtimeMs
 
-        match Main.Services.TextDocument.TextDocumentReader.describeTextBytes buffer total changed with
+        match TextDocumentReader.describeTextBytes buffer total changed with
         | None -> return Error "This file holds binary data and cannot be saved as text."
         | Some(_, info) ->
             match info.readOnly with
@@ -357,7 +357,7 @@ let private saveToResolvedTargetAsync
                         do! syncDirectoryAsync realParent
 
                     let info =
-                        Main.Services.TextDocument.TextDocumentReader.createTextDocumentInfo
+                        TextDocumentReader.createTextDocumentInfo
                             request.encoding
                             (Crypto.sha256Hex bytes)
                             (float bytes.Length)

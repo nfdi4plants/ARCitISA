@@ -57,9 +57,7 @@ Vitest.describe (
                             | Ok plan -> plan.SourcePath
                             | Error error -> failwith error.Message
 
-                        let! result = renameOpenArcRootDirectoryOnDisk missingArcPath "renamed-arc"
-
-                        match result with
+                        match! renameOpenArcRootDirectoryOnDisk missingArcPath "renamed-arc" with
                         | Ok targetPath -> failwith $"Expected the rename to fail: {targetPath}"
                         | Error error ->
                             Vitest
