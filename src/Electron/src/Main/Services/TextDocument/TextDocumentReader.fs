@@ -9,9 +9,6 @@ open Main.Bindings
 /// Text files above this size get no preview.
 let maxTextPreviewBytes = 20.0 * 1024.0 * 1024.0
 
-/// PDFs above this size get no preview.
-let maxPdfPreviewBytes = 50.0 * 1024.0 * 1024.0
-
 let private binarySniffBytes = 8192
 
 /// Reads up to maxBytes bytes from the start of the file through one handle. The handle is closed on success
@@ -118,30 +115,30 @@ let describeTextBytes (buffer: byte[]) (total: int) (changedWhileReading: bool) 
         | Some content -> text TextFileEncoding.Utf8 content None
         | None -> windows1252 ()
 
-/// Reads a file of an ARC for the preview and the text editor. Files above the size limit and files without
-/// text content come back as a NoPreview DTO without info, and so do PDFs, which come back as base64. The info
-/// carries the encoding and the hash of the raw bytes that a later save compares against.
+/// Reads a file of an ARC for the preview and the text editor. Files above maxTextPreviewBytes and files without
+/// text content come back as a NoPreview DTO without info. The info carries the encoding and the hash of the raw
+/// bytes that a later save compares against.
 let readTextDocumentAsync
     (absolutePath: string)
     (relativePath: string)
     : JS.Promise<FileContentDTO * TextDocumentInfo option> =
     promise {
         let fileType = FileContentDTO.inferFileTypeFromPath relativePath
-        let isPdf = fileType = FileContentType.PDF
         let! stats = Filesystem.statAsync absolutePath
-        let limit = if isPdf then maxPdfPreviewBytes else maxTextPreviewBytes
 
         let noPreview reason =
             FileContentDTO.createNoPreview relativePath stats.size reason, None
 
         if not (stats.isFile ()) then
             return noPreview NoPreviewReason.Binary
-        elif stats.size > limit then
+        elif stats.size > maxTextPreviewBytes then
             return noPreview NoPreviewReason.TooLarge
         else
             // The read is capped at the size from the stat plus one byte. A file that grew afterwards is previewed
             // up to that cap, and one that crossed the limit while it was exactly at it shows as too large.
-            let capacityFor (size: float) = int (min (limit + 1.0) (size + 1.0))
+            let capacityFor (size: float) =
+                int (min (maxTextPreviewBytes + 1.0) (size + 1.0))
+
             let! firstBuffer, firstTotal = readFirstBytesAsync absolutePath (capacityFor stats.size)
 
             // A full cap means the file grew. One more read picks up the new size. A second growth makes it read-only.
@@ -154,10 +151,8 @@ let readTextDocumentAsync
                     return firstBuffer, firstTotal, false
             }
 
-            if float total > limit then
+            if float total > maxTextPreviewBytes then
                 return noPreview NoPreviewReason.TooLarge
-            elif isPdf then
-                return FileContentDTO.create fileType (Filesystem.bufferToBase64Prefix buffer total) relativePath, None
             else
                 match describeTextBytes buffer total grew with
                 | None -> return noPreview NoPreviewReason.Binary

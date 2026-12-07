@@ -205,19 +205,6 @@ Vitest.describe (
         )
 
         Vitest.test (
-            "previews a small PDF that has NUL bytes in its first 8 KB",
-            fun () ->
-                withPreviewFile
-                    "doc.pdf"
-                    ("%PDF" + string (char 0) + "-1")
-                    (fun path -> promise {
-                        let! dto, _ = readTextDocumentAsync path "doc.pdf"
-                        Vitest.expect(dto.fileType).toEqual FileContentType.PDF
-                        Vitest.expect(dto.content).toBe "JVBERgAtMQ=="
-                    })
-        )
-
-        Vitest.test (
             "previews a zero-byte text file as empty text",
             fun () ->
                 withPreviewFile
@@ -228,26 +215,6 @@ Vitest.describe (
 
                         Vitest.expect(dto.noPreview).toEqual None
                         Vitest.expect(dto.content).toBe ""
-                    })
-        )
-
-        Vitest.test (
-            "reports a PDF above 50 MB as too large",
-            fun () ->
-                withSizedPreviewFile
-                    "big.pdf"
-                    (megabytes 51)
-                    (fun path -> promise {
-                        let! dto, _ = readTextDocumentAsync path "big.pdf"
-
-                        Vitest
-                            .expect(dto.noPreview)
-                            .toEqual (
-                                Some {|
-                                    sizeBytes = megabytes 51
-                                    reason = NoPreviewReason.TooLarge
-                                |}
-                            )
                     })
         )
 
