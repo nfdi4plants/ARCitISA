@@ -59,7 +59,7 @@ let private isTransientRenameErrorCode =
 /// Runs the operation up to delaysMs.Length times and stops at the first success or at the first error whose code
 /// isTransientErrorCode does not accept. Before attempt i > 0 it waits delaysMs.[i] ms. The first attempt runs at
 /// once, so delaysMs.[0] is never read.
-let retryWhileTransientAsync
+let internal retryWhileTransientAsync
     (delaysMs: int[])
     (isTransientErrorCode: string option -> bool)
     (operation: unit -> JS.Promise<unit>)

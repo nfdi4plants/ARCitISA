@@ -24,6 +24,7 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
 
     let mutable fileWatcherStateValue = FileWatcherState.Stopped
     let mutable watcher: Chokidar.IWatcher option = None
+    let mutable fileWatcherRestartAttempt = 0
 
     member internal _.Watcher = watcher
 
@@ -51,7 +52,7 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
     member val internal ReportedFileWatcherPermissionErrors: HashSet<string> = HashSet() with get
     member val internal FileWatcherReadinessTimeoutMs: int = 10000 with get, set
     member val internal FileWatcherRestartBackoffMs: int[] = [| 1000; 5000; 30000 |] with get, set
-    member val internal FileWatcherRestartAttempt: int = 0 with get, set
+    member internal _.FileWatcherRestartAttempt = fileWatcherRestartAttempt
     member val internal FileWatcherRestartTimeout: int option = None with get, set
     member val private FileWatcherStableTimeout: int option = None with get, set
 
@@ -314,7 +315,7 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
                         this.FileWatcherStableTimeout <- None
 
                         if this.FileWatcherToken = token then
-                            this.FileWatcherRestartAttempt <- 0
+                            fileWatcherRestartAttempt <- 0
                     )
                     fileWatcherStableAfterMs
             )
@@ -344,7 +345,7 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
     /// (ENOSPC, EMFILE) ends the restarts after the last step.
     member internal this.ScheduleFileWatcherRestart(error: exn option) =
         let steps = this.FileWatcherRestartBackoffMs
-        let attempt = this.FileWatcherRestartAttempt
+        let attempt = fileWatcherRestartAttempt
 
         let isResourceLimit =
             error
@@ -375,7 +376,7 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
 
             this.FileWatcherState <- FileWatcherState.Unavailable reason
         else
-            this.FileWatcherRestartAttempt <- attempt + 1
+            fileWatcherRestartAttempt <- attempt + 1
             let scheduledToken = this.FileWatcherToken
 
             this.FileWatcherRestartTimeout <-
@@ -388,7 +389,7 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
                                 ()
                             elif vault.IsInitializingArc() then
                                 // The initial snapshot is not installed yet. Wait the same step again.
-                                this.FileWatcherRestartAttempt <- attempt
+                                fileWatcherRestartAttempt <- attempt
                                 this.ScheduleFileWatcherRestart(error)
                             else
                                 this.RunFileWatcherRestart()
@@ -433,7 +434,7 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
 
     member this.RestartFileWatcherOnFocus() = promise {
         if this.CanRestartFileWatcherOnFocus then
-            this.FileWatcherRestartAttempt <- 0
+            fileWatcherRestartAttempt <- 0
 
             match! this.StartFileWatcherAsync() with
             | FileWatcherStartOutcome.Ready -> do! this.EnqueueWatcherResync()
@@ -450,7 +451,7 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
         // Retire the instance first, so events that arrive while it closes are dropped.
         this.FileWatcherToken <- this.FileWatcherToken + 1
         this.CancelFileWatcherRestart()
-        this.FileWatcherRestartAttempt <- 0
+        fileWatcherRestartAttempt <- 0
         this.BufferedFileWatcherEvents.Clear()
         this.IsFlushingBufferedFileWatcherEvents <- false
 
