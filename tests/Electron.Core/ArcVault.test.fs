@@ -7479,3 +7479,95 @@ Vitest.describe (
                 Vitest.expect((sentMessageTexts windowState "requestSaveBeforeQuit").Length).toBe 0
         )
 )
+
+Vitest.describe (
+    "ArcVault lifecycle checks",
+    fun () ->
+        let renamingOrClosing = "The ARC is renaming or closing. Try again in a moment."
+
+        /// CanCheckGitStateOnFocus needs a large object index. The empty listing keeps its background build
+        /// from opening a real Git session.
+        let withLifecycleVault (check: ArcVault -> JS.Promise<unit>) =
+            TestHelpers.withTempDirectory
+                "arcitisa-lifecycle-"
+                (fun root -> promise {
+                    let vault = ArcVault(TestHelpers.testWindow ())
+                    vault.path <- Some root
+                    vault.SetArc(ARC("lifecycle"))
+                    vault.LargeObjects.LargeObjectListing <- fun _ _ -> promise { return Ok [||] }
+                    vault.LargeObjects.StartLargeObjectIndex()
+
+                    try
+                        do! check vault
+                    finally
+                        vault.LargeObjects.DisposeLargeObjectIndex()
+                })
+
+        let expectDirectoryLoadAllowed (vault: ArcVault) = promise {
+            match! vault.FileTree.LoadDirectory "" with
+            | Ok _ -> ()
+            | Error error -> failwith error.Message
+        }
+
+        let expectBaseline (vault: ArcVault) = promise {
+            Vitest.expect(vault.Sync.CanRequestSyncOnFocus).toBe true
+            Vitest.expect(vault.FileWatcher.CanRestartFileWatcherOnFocus).toBe true
+            Vitest.expect(vault.LargeObjects.CanCheckGitStateOnFocus).toBe true
+            do! expectDirectoryLoadAllowed vault
+        }
+
+        let revalidationFindsNewFile (vault: ArcVault) = promise {
+            let filePath = join [| vault.path.Value; "revalidate.txt" |]
+            TestHelpers.writeText filePath "new"
+            do! vault.FileTree.RevalidateDirectories [| "" |]
+            return (vault.FileTree.Writer.Tree.TryFind filePath).IsSome
+        }
+
+        for name, setFlag in
+            [
+                "isRenamingArcRoot", (fun (vault: ArcVault) -> vault.isRenamingArcRoot <- true)
+                "isCloseRequestPending", (fun (vault: ArcVault) -> vault.isCloseRequestPending <- true)
+                "isCloseApproved", (fun (vault: ArcVault) -> vault.isCloseApproved <- true)
+            ] do
+            Vitest.test (
+                $"{name} blocks the focus checks and file tree requests",
+                fun () ->
+                    withLifecycleVault (fun vault -> promise {
+                        do! expectBaseline vault
+                        setFlag vault
+
+                        Vitest.expect(vault.Sync.CanRequestSyncOnFocus).toBe false
+                        Vitest.expect(vault.FileWatcher.CanRestartFileWatcherOnFocus).toBe false
+                        Vitest.expect(vault.LargeObjects.CanCheckGitStateOnFocus).toBe false
+
+                        match! vault.FileTree.LoadDirectory "" with
+                        | Ok _ -> failwith "Expected the directory load to be rejected."
+                        | Error error -> Vitest.expect(error.Message).toBe renamingOrClosing
+
+                        let! found = revalidationFindsNewFile vault
+                        Vitest.expect(found).toBe false
+                    })
+            )
+
+        for name, setFlag in
+            [
+                "isWaitingForImportCleanup", (fun (vault: ArcVault) -> vault.isWaitingForImportCleanup <- true)
+                "isWaitingForOperationsOnClose", (fun (vault: ArcVault) -> vault.isWaitingForOperationsOnClose <- true)
+            ] do
+            Vitest.test (
+                $"{name} blocks the focus watcher restart and allows the other lifecycle checks",
+                fun () ->
+                    withLifecycleVault (fun vault -> promise {
+                        do! expectBaseline vault
+                        setFlag vault
+
+                        Vitest.expect(vault.FileWatcher.CanRestartFileWatcherOnFocus).toBe false
+                        Vitest.expect(vault.Sync.CanRequestSyncOnFocus).toBe true
+                        Vitest.expect(vault.LargeObjects.CanCheckGitStateOnFocus).toBe true
+                        do! expectDirectoryLoadAllowed vault
+
+                        let! found = revalidationFindsNewFile vault
+                        Vitest.expect(found).toBe true
+                    })
+            )
+)
