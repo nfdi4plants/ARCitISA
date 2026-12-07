@@ -83,9 +83,10 @@ let private validateImportedName (displayPath: string) (name: string) =
         if ArcEntityPathRules.isDisallowedGenericPathSegment name then
             raise (exn $"Cannot import '{displayPath}' because '{name}' is not allowed inside an ARC.")
 
-let internal caseInsensitivePathCheck (path: string) (existingPath: string) =
+/// True when `path` is `ancestorPath` or lies below it. Compares whole path segments and respects case.
+let internal isSameOrBelowPath (path: string) (ancestorPath: string) =
     let normalizedPath = PathHelpers.normalizePathKeepingWhitespace path
-    let normalizedAncestorPath = PathHelpers.normalizePathKeepingWhitespace existingPath
+    let normalizedAncestorPath = PathHelpers.normalizePathKeepingWhitespace ancestorPath
 
     String.Equals(normalizedPath, normalizedAncestorPath, StringComparison.Ordinal)
     || normalizedPath.StartsWith(normalizedAncestorPath + "/", StringComparison.Ordinal)
@@ -158,7 +159,7 @@ let rec private collectExternalFolderEntries
                         promise {
                             let! linkRealPath = tryResolveRealPathAsync sourcePath
 
-                            if caseInsensitivePathCheck realTargetDirectory linkRealPath then
+                            if isSameOrBelowPath realTargetDirectory linkRealPath then
                                 raise (
                                     exn
                                         $"Cannot import '{relativePath}' because it links to the import target or a folder that contains it."
@@ -173,7 +174,7 @@ let rec private collectExternalFolderEntries
                     folderChain |> List.contains realPath
                     || (dirent.isSymbolicLink ()
                         && folderChain
-                           |> List.exists (fun chainEntry -> caseInsensitivePathCheck chainEntry realPath))
+                           |> List.exists (fun chainEntry -> isSameOrBelowPath chainEntry realPath))
                 then
                     raise (exn $"Cannot import '{relativePath}' because it links back to a folder that contains it.")
 
@@ -198,7 +199,7 @@ let private isImportIntoItselfAsync targetDirectory sourceDirectory = promise {
     let! realTargetDirectory = tryResolveRealPathAsync targetDirectory
     let! realSourceDirectory = tryResolveRealPathAsync sourceDirectory
 
-    return caseInsensitivePathCheck realTargetDirectory realSourceDirectory
+    return isSameOrBelowPath realTargetDirectory realSourceDirectory
 }
 
 /// Checks one picked file or folder and returns its entry, without looking inside a folder.

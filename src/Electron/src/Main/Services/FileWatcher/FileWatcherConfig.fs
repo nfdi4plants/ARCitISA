@@ -99,8 +99,8 @@ let createFileWatcherWith (tuning: FileWatcherTuning) (path: string) (usePolling
     // Native Windows file events can keep handles that block app-initiated folder renames.
     let usePolling =
         resolveFileWatcherPolling
-            (Main.Bindings.Node.processPlatform ())
-            (Main.Bindings.Node.environmentVariable watchPollingEnvironmentVariable)
+            (Node.processPlatform ())
+            (Node.environmentVariable watchPollingEnvironmentVariable)
             usePolling
 
     Chokidar.Chokidar.watch (path, createWatchOptions path usePolling tuning)
