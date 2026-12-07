@@ -87,7 +87,7 @@ let renameOpenArcRootDirectoryOnDisk arcPath newName : JS.Promise<Result<string,
             | Ok() ->
                 let! renameResult =
                     FileSystemIO.renameWithRetriesAsync
-                        (renameRetryDelaysMs (Main.Bindings.Node.processPlatform ()))
+                        (renameRetryDelaysMs (Node.processPlatform ()))
                         plan.SourcePath
                         plan.TargetPath
 

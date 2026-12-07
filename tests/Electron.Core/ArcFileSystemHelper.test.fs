@@ -15,7 +15,6 @@ open Vitest
 let private fsPromisesDynamic: obj = importAll "fs/promises"
 let private newGuidN () = Guid.NewGuid().ToString("N")
 
-
 [<Import("symlink", "fs/promises")>]
 let private symlinkAsync (target: string, path: string) : JS.Promise<unit> = jsNative
 
@@ -1462,14 +1461,14 @@ Vitest.describe (
         Vitest.test (
             "real-path ancestry preserves case and matches whole path segments",
             fun () ->
-                let contains = ArcFileSystemHelper.caseInsensitivePathCheck
+                let isSameOrBelowPath = ArcFileSystemHelper.isSameOrBelowPath
 
-                Vitest.expect(contains "/tmp/x/data/arc/folder" "/tmp/x/Data").toBe false
-                Vitest.expect(contains "/tmp/src/a" "/tmp/src/A").toBe false
-                Vitest.expect(contains "/tmp/src/a" "/tmp/src/a").toBe true
-                Vitest.expect(contains "/tmp/src/a/child" "/tmp/src/a/").toBe true
-                Vitest.expect(contains "/tmp/src/another" "/tmp/src/a").toBe false
-                Vitest.expect(contains "/tmp/src/a" "/").toBe true
+                Vitest.expect(isSameOrBelowPath "/tmp/x/data/arc/folder" "/tmp/x/Data").toBe false
+                Vitest.expect(isSameOrBelowPath "/tmp/src/a" "/tmp/src/A").toBe false
+                Vitest.expect(isSameOrBelowPath "/tmp/src/a" "/tmp/src/a").toBe true
+                Vitest.expect(isSameOrBelowPath "/tmp/src/a/child" "/tmp/src/a/").toBe true
+                Vitest.expect(isSameOrBelowPath "/tmp/src/another" "/tmp/src/a").toBe false
+                Vitest.expect(isSameOrBelowPath "/tmp/src/a" "/").toBe true
         )
 
         Vitest.test (
