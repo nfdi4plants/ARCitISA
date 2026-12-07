@@ -169,7 +169,7 @@ type FileTreeService(window: BrowserWindow, vault: VaultContext, initialCaseInse
                     })
 
                 match outcome with
-                | Error error -> return Error error
+                | Error error
                 | Ok(Error error, _) -> return Error error
                 | Ok(Ok children, treeVersion) ->
                     return

@@ -85,13 +85,12 @@ let renameOpenArcRootDirectoryOnDisk arcPath newName : JS.Promise<Result<string,
             with
             | Error targetError -> return Error targetError
             | Ok() ->
-                let! renameResult =
+                match!
                     FileSystemIO.renameWithRetriesAsync
                         (renameRetryDelaysMs (Node.processPlatform ()))
                         plan.SourcePath
                         plan.TargetPath
-
-                match renameResult with
+                with
                 | Ok() -> return Ok plan.TargetPath
                 | Error renameError ->
                     return Error(mapArcRootRenameDiskError plan.SourcePath plan.TargetPath renameError)

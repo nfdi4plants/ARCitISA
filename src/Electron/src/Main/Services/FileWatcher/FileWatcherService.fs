@@ -82,18 +82,17 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
     /// A pending-state reset after the call drops the job, so an update queued before it cannot publish the old root.
     member internal this.ApplyWatcherFileTreeEvents(events: ArcVaultFileSystemEvent list) =
         let capturedRootToken = vault.GetRootToken()
+        let caseInsensitive = vault.GetCaseInsensitive()
 
         let dirtyDirectories =
-            WatcherHelpers.dirtyDirectoriesOfEvents (vault.GetCaseInsensitive()) events
+            WatcherHelpers.dirtyDirectoriesOfEvents caseInsensitive events
 
         // A changed .gitattributes can change which files are LFS pointers.
-        let gitAttributesKey = PathKey.ofPath (vault.GetCaseInsensitive()) ".gitattributes"
+        let gitAttributesKey = PathKey.ofPath caseInsensitive ".gitattributes"
 
         if
             events
-            |> List.exists (fun event ->
-                PathKey.ofPath (vault.GetCaseInsensitive()) event.RelativePath = gitAttributesKey
-            )
+            |> List.exists (fun event -> PathKey.ofPath caseInsensitive event.RelativePath = gitAttributesKey)
         then
             context.InvalidateLargeObjectIndex()
 
@@ -154,24 +153,23 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
                 this.FileWatcherPendingEvents.Add(WatcherHelpers.buildWatcherEvent rootPath eventName path)
             )
 
-            this.FileWatcherReloadArcTimeout |> Option.iter Fable.Core.JS.clearTimeout
-            this.FileWatcherReloadArcTimeout <- None
+            this.FileWatcherReloadArcTimeout |> Option.iter JS.clearTimeout
 
             if not isLoading.Value then
                 isLoading.Value <- true
                 reportLoading true
 
-            this.FileWatcherReloadArcTimeout <- Some(Fable.Core.JS.setTimeout flush 500)
+            this.FileWatcherReloadArcTimeout <- Some(JS.setTimeout flush 500)
 
     /// Starts the watcher and resolves when chokidar reports ready, or after FileWatcherReadinessTimeoutMs.
     /// It never raises. A failed start closes the watcher and leaves the vault degraded, so a readable ARC still opens.
-    member internal this.StartFileWatcherAsync(?usePolling: bool) : Fable.Core.JS.Promise<FileWatcherStartOutcome> =
+    member internal this.StartFileWatcherAsync(?usePolling: bool) : JS.Promise<FileWatcherStartOutcome> =
         match this.Watcher, vault.GetPath() with
-        | Some _, _ -> Fable.Core.JS.Constructors.Promise.resolve FileWatcherStartOutcome.Ready
-        | None, None -> Fable.Core.JS.Constructors.Promise.resolve (FileWatcherStartOutcome.Failed(arcNotOpenError ()))
+        | Some _, _ -> Promise.lift FileWatcherStartOutcome.Ready
+        | None, None -> Promise.lift (FileWatcherStartOutcome.Failed(arcNotOpenError ()))
         // A rename or restart that outlives its window or a close must not leave a watcher behind.
         | None, Some _ when window.isDestroyed () || context.IsCloseApproved() ->
-            Fable.Core.JS.Constructors.Promise.resolve FileWatcherStartOutcome.Stopped
+            Promise.lift FileWatcherStartOutcome.Stopped
         | None, Some arcPath ->
             let previousState = this.FileWatcherState
             this.FileWatcherToken <- this.FileWatcherToken + 1
@@ -210,7 +208,7 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
                     )
                     |> ignore
 
-                    Fable.Core.JS.Constructors.Promise.Create(fun resolve _ ->
+                    JS.Constructors.Promise.Create(fun resolve _ ->
                         let settled = ref false
                         let timeoutId: int option ref = ref None
 
@@ -218,7 +216,7 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
                             if not settled.Value then
                                 settled.Value <- true
                                 this.PendingFileWatcherStart <- None
-                                timeoutId.Value |> Option.iter Fable.Core.JS.clearTimeout
+                                timeoutId.Value |> Option.iter JS.clearTimeout
 
                                 match outcome with
                                 | FileWatcherStartOutcome.Ready -> ()
@@ -228,7 +226,7 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
 
                         timeoutId.Value <-
                             Some(
-                                Fable.Core.JS.setTimeout
+                                JS.setTimeout
                                     (fun () -> finish FileWatcherStartOutcome.TimedOut)
                                     this.FileWatcherReadinessTimeoutMs
                             )
@@ -254,7 +252,7 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
                     )
                 with startError ->
                     isRetired.Value <- true
-                    Fable.Core.JS.Constructors.Promise.resolve (FileWatcherStartOutcome.Failed startError)
+                    Promise.lift (FileWatcherStartOutcome.Failed startError)
 
             promise {
                 let! outcome = startup
@@ -281,8 +279,7 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
                     // A stop that ran in the meantime owns the state.
                     if this.FileWatcherToken <> token then
                         result <- FileWatcherStartOutcome.Stopped
-
-                    if this.FileWatcherToken = token then
+                    else
                         this.FileWatcherToken <- token + 1
                         watcher <- None
                         this.BufferedFileWatcherEvents.Clear()
@@ -304,17 +301,17 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
             arcitisalogfn window.id "Structural file watcher cannot read a path (%s): %s" code error.Message
 
     member internal this.CancelFileWatcherRestart() =
-        this.FileWatcherRestartTimeout |> Option.iter Fable.Core.JS.clearTimeout
+        this.FileWatcherRestartTimeout |> Option.iter JS.clearTimeout
         this.FileWatcherRestartTimeout <- None
-        this.FileWatcherStableTimeout |> Option.iter Fable.Core.JS.clearTimeout
+        this.FileWatcherStableTimeout |> Option.iter JS.clearTimeout
         this.FileWatcherStableTimeout <- None
 
     member private this.ArmFileWatcherStableReset(token: int) =
-        this.FileWatcherStableTimeout |> Option.iter Fable.Core.JS.clearTimeout
+        this.FileWatcherStableTimeout |> Option.iter JS.clearTimeout
 
         this.FileWatcherStableTimeout <-
             Some(
-                Fable.Core.JS.setTimeout
+                JS.setTimeout
                     (fun () ->
                         this.FileWatcherStableTimeout <- None
 
@@ -354,11 +351,7 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
         let isStopped =
             (vault.GetPath()).IsNone
             || window.isDestroyed ()
-            || (
-                match this.FileWatcherState with
-                | FileWatcherState.Stopped -> true
-                | _ -> false
-            )
+            || this.FileWatcherState = FileWatcherState.Stopped
 
         if isStopped || this.FileWatcherRestartTimeout.IsSome then
             ()
@@ -380,7 +373,7 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
 
             this.FileWatcherRestartTimeout <-
                 Some(
-                    Fable.Core.JS.setTimeout
+                    JS.setTimeout
                         (fun () ->
                             this.FileWatcherRestartTimeout <- None
 
@@ -414,7 +407,7 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
 
     /// Catches up on changes that the watcher missed while it was down. The files are compared with the known
     /// versions and the loaded directories of the file tree are revalidated.
-    member private this.EnqueueWatcherResync() : Fable.Core.JS.Promise<unit> = promise {
+    member private this.EnqueueWatcherResync() : JS.Promise<unit> = promise {
         match vault.GetPath() with
         | Some _ ->
             do! context.RequestSync true
@@ -442,7 +435,7 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
 
     member this.ClearPendingFileWatcherState() =
         context.AdvanceRootToken()
-        this.FileWatcherReloadArcTimeout |> Option.iter Fable.Core.JS.clearTimeout
+        this.FileWatcherReloadArcTimeout |> Option.iter JS.clearTimeout
         this.FileWatcherReloadArcTimeout <- None
         this.FileWatcherPendingEvents.Clear()
 

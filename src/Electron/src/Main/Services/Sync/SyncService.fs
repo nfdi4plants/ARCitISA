@@ -250,11 +250,8 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
     /// Checks the structural files against the known versions and loads them when they differ. It never rejects.
     /// While something else owns the vault it only records the request, which runs when that owner ends.
     member this.RequestSync(announce: bool) : JS.Promise<unit> =
-        if vault.GetPath().IsNone || context.GetArc().IsNone || vault.IsInitializingArc() then
-            this.SyncRequested <- false
-            this.SyncRequestAnnounces <- false
-            Promise.lift ()
-        else
+        match vault.GetPath() with
+        | Some arcPath when context.GetArc().IsSome && not (vault.IsInitializingArc()) ->
             match this.SyncMode with
             | ArcSyncMode.Idle ->
                 this.SyncMode <- ArcSyncMode.Checking
@@ -265,22 +262,19 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
 
                 promise {
                     try
-                        match vault.GetPath() with
-                        | None -> ()
-                        | Some arcPath ->
-                            let! before = this.DiskScan (vault.GetCaseInsensitive()) arcPath
+                        let! before = this.DiskScan (vault.GetCaseInsensitive()) arcPath
 
-                            if token = vault.GetRootToken() then
-                                match this.KnownDisk with
-                                | None -> this.KnownDisk <- Some before
-                                | Some known when (diff known before).IsEmpty ->
-                                    // Memory matches disk again, so the failure notice of an earlier sync ends.
-                                    if this.LastSyncFailed then
-                                        this.ReportSyncFinished([||], [||])
-                                | Some _ ->
-                                    this.SyncMode <- ArcSyncMode.Syncing
-                                    let! _ = this.SyncFromDisk(before, shouldAnnounce)
-                                    ()
+                        if token = vault.GetRootToken() then
+                            match this.KnownDisk with
+                            | None -> this.KnownDisk <- Some before
+                            | Some known when (diff known before).IsEmpty ->
+                                // Memory matches disk again, so the failure notice of an earlier sync ends.
+                                if this.LastSyncFailed then
+                                    this.ReportSyncFinished([||], [||])
+                            | Some _ ->
+                                this.SyncMode <- ArcSyncMode.Syncing
+                                let! _ = this.SyncFromDisk(before, shouldAnnounce)
+                                ()
                     with error ->
                         if token = vault.GetRootToken() then
                             this.ReportSyncFailed error.Message
@@ -292,6 +286,10 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
                 this.SyncRequested <- true
                 this.SyncRequestAnnounces <- this.SyncRequestAnnounces || announce
                 Promise.lift ()
+        | _ ->
+            this.SyncRequested <- false
+            this.SyncRequestAnnounces <- false
+            Promise.lift ()
 
     member private this.RunRequestedSync() : JS.Promise<unit> =
         match this.SyncMode with
