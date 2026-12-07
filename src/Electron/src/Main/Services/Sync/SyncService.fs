@@ -63,7 +63,7 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
     member internal _.ArcRevision = arcRevision
     /// The revision at which a sync last changed each file. A DataMap counts as its parent workbook through resolveArcPreviewPath, because one page edits both.
     member internal _.FileRevisions = fileRevisions
-    /// True while an entity delete or an import holds the vault. Other external operations, rename and DataMap delete wait for it to end. Save and add are refused.
+    /// True while TryWithExclusiveExternalOperationScope holds the vault. Entity delete and import take it, and so do text editor saves. A non-exclusive external operation waits until the scope ends, and SyncWithinExternalOperation runs only while it is set.
     member val private ExclusiveExternalOperation = false with get, set
     /// A sync was asked for while it could not run.
     member val private SyncRequested = false with get, set
@@ -489,7 +489,7 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
             return outcome
         }
 
-    /// Git, LFS, ARC creation and plain text writes. Files they change count as external and load in a normal sync when the last one ends, which the scope waits for. They wait while an entity delete or an import holds the vault.
+    /// Git, LFS, ARC creation and plain text writes. Files they change count as external and load in a normal sync when the last one ends, which the scope waits for. They wait while TryWithExclusiveExternalOperationScope holds the vault.
     member this.WithExternalOperationScope<'T>(announce: bool, operation: unit -> JS.Promise<'T>) : JS.Promise<'T> = promise {
         match! this.AcquireExternalOperation(false, fun () -> this.RunExternalOperation(announce, operation)) with
         | Error error -> return raise error
