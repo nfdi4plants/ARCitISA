@@ -136,4 +136,4 @@ See the previous section for the current watcher behavior.
 
 ### Renaming the open ARC to a staging-folder name
 
-Rename refused a staging-folder name for the open ARC's folder. The reason is that the watcher would ignore the whole ARC. This is harmless now, because the watcher checks its ignore rule on the path relative to the ARC folder, so the name of the ARC folder itself does not count (`FileWatcherConfig.isStructuralWatcherPathOfKind`). The code was the `isTemporaryImportPath` check in `tryBuildOpenArcRootRenamePlan` in `src/Electron/src/Main/ArcVault/ArcVaultHelper.fs`.
+Rename refused a staging-folder name for the open ARC's folder. The reason is that the watcher would ignore the whole ARC. This is harmless now, because the watcher checks its ignore rule on the path relative to the ARC folder, so the name of the ARC folder itself does not count (`FileWatcherConfig.isStructuralFileWatcherPath`). The code was the `isTemporaryImportPath` check in `tryBuildOpenArcRootRenamePlan` in `src/Electron/src/Main/ArcVault/ArcVaultHelper.fs`.

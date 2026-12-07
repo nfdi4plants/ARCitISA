@@ -347,19 +347,19 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
                     this.ReleaseOwnership()
                     return Error(arcNotOpenError ())
                 | Some arcPath ->
-                    let! preScan = promise {
+                    let scanArcAsync () = promise {
                         try
                             let! scanned = this.DiskScan (vault.GetCaseInsensitive()) arcPath
                             return Ok scanned
                         with error ->
-                            return Error error
+                            return Error(exn $"Could not read the ARC folder: {error.Message}")
                     }
 
-                    match preScan with
+                    match! scanArcAsync () with
                     | Error error ->
                         this.ReleaseOwnership()
                         this.RunRequestedSync() |> Promise.start
-                        return Error(exn $"Could not read the ARC folder: {error.Message}")
+                        return Error error
                     | Ok pre ->
                         let! prepared = promise {
                             match this.KnownDisk with
@@ -370,11 +370,9 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
 
                                 // The load can take seconds, so the files are compared again after it failed.
                                 let failedSync (syncError: exn) = promise {
-                                    try
-                                        let! rescan = this.DiskScan (vault.GetCaseInsensitive()) arcPath
-                                        return Ok(UnsyncedFiles(diff known rescan, syncError), rescan)
-                                    with scanError ->
-                                        return Error(exn $"Could not read the ARC folder: {scanError.Message}")
+                                    match! scanArcAsync () with
+                                    | Ok rescan -> return Ok(UnsyncedFiles(diff known rescan, syncError), rescan)
+                                    | Error scanError -> return Error scanError
                                 }
 
                                 match outcome with
