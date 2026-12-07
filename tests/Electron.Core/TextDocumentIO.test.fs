@@ -611,6 +611,75 @@ Vitest.describe (
 )
 
 Vitest.describe (
+    "openFile",
+    fun () ->
+        for fileName, fileType in
+            [
+                "doc.pdf", FileContentType.PDF
+                "image.png", FileContentType.PNG
+                "image.jpg", FileContentType.JPG
+                "image.gif", FileContentType.GIF
+            ] do
+            Vitest.test (
+                $"opens {fileName} with NUL bytes as base64 without text info",
+                fun () ->
+                    withDirectory (fun dir -> promise {
+                        let windowId = 9741
+                        let vault = TestHelpers.registerVault windowId dir
+
+                        try
+                            vault.SetArc(ARCtrl.ARC("OpenFileArc"))
+
+                            do!
+                                TestHelpers.writeBufferAsync
+                                    (join [| dir; fileName |])
+                                    (TestHelpers.utf8 ("img" + string (char 0) + "1"))
+
+                            let api = Main.IPC.ArcVaultsApi.api (TestHelpers.ipcEvent windowId)
+
+                            match! api.openFile fileName with
+                            | Ok result ->
+                                Vitest.expect(result.content.fileType).toEqual fileType
+                                Vitest.expect(result.content.content).toBe "aW1nADE="
+                                Vitest.expect(result.content.noPreview).toEqual None
+                                Vitest.expect(result.text).toEqual None
+                            | Error e -> failwith e.Message
+                        finally
+                            ARC_VAULTS.Vaults.Remove windowId |> ignore
+                            TestHelpers.electronMock?reset () |> ignore
+                    })
+            )
+
+        Vitest.test (
+            "opens a PDF above the text preview limit as base64",
+            fun () ->
+                withDirectory (fun dir -> promise {
+                    let windowId = 9742
+                    let vault = TestHelpers.registerVault windowId dir
+
+                    try
+                        vault.SetArc(ARCtrl.ARC("OpenFileArc"))
+                        let size = maxTextPreviewBytes + 1024.0
+                        let path = join [| dir; "big.pdf" |]
+                        do! TestHelpers.writeBufferAsync path (TestHelpers.utf8 "")
+                        do! TestHelpers.truncateFileAsync path size
+                        let api = Main.IPC.ArcVaultsApi.api (TestHelpers.ipcEvent windowId)
+
+                        match! api.openFile "big.pdf" with
+                        | Ok result ->
+                            Vitest.expect(result.content.fileType).toEqual FileContentType.PDF
+                            Vitest.expect(result.content.noPreview).toEqual None
+                            Vitest.expect(result.text).toEqual None
+                            Vitest.expect(result.content.content.Length).toBe (int (ceil (size / 3.0)) * 4)
+                        | Error e -> failwith e.Message
+                    finally
+                        ARC_VAULTS.Vaults.Remove windowId |> ignore
+                        TestHelpers.electronMock?reset () |> ignore
+                })
+        )
+)
+
+Vitest.describe (
     "isIgnoredInventoryEntry",
     fun () ->
         let tempName = ".arcitisa-save-0123456789abcdef0123456789abcdef.tmp"

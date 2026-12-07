@@ -383,6 +383,9 @@ let waitForCondition (description: string) (condition: unit -> bool) : JS.Promis
 [<Import("writeFile", "fs/promises")>]
 let writeBufferAsync (_path: string) (_data: obj) : JS.Promise<unit> = jsNative
 
+[<Import("truncate", "fs/promises")>]
+let truncateFileAsync (path: string) (length: float) : JS.Promise<unit> = jsNative
+
 let utf8 (text: string) =
     Main.Bindings.Filesystem.bufferFromString text "utf8"
 
