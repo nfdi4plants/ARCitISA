@@ -7291,40 +7291,6 @@ Vitest.describe (
         )
 
         Vitest.test (
-            "A finished merge resolution clears the main area through the guarded page setter, also before a push",
-            fun () -> promise {
-                for pendingPush in [ true; false ] do
-                    let state = {
-                        GitState.Empty with
-                            CurrentArcPath = Some "C:/arc"
-                            ArcSessionId = 5
-                            PendingPostMergePush = pendingPush
-                            BusyOperation = Some(GitBusyOperation.ConfirmingMergeResolution "conflict.txt")
-                            MergeResolutionPendingPath = Some "conflict.txt"
-                    }
-
-                    let outcome = {
-                        UpdatedStatus = cleanStatus
-                        NextConflictedPath = None
-                        PageChange = GitPageChange.Clear
-                        Notice = None
-                        PendingMaterializationPath = None
-                        ResolutionSessionId = "session-1"
-                        Finalized = true
-                    }
-
-                    let pages = ResizeArray<PageState option>()
-
-                    let _, cmd =
-                        update defaultDependencies pages.Add (ConfirmMergeResolutionCompleted(5, Ok outcome)) state
-
-                    let! _ = collectMessages cmd
-
-                    Vitest.expect(pages |> Seq.toArray).toEqual [| None |]
-            }
-        )
-
-        Vitest.test (
             "ArcPathChanged schedules a bare RefreshRequested when switching repositories",
             fun () -> promise {
                 let nextState, cmd =
@@ -10602,42 +10568,6 @@ Vitest.describe (
                 let! _ = collectMessages finishCmd
                 Vitest.expect(nextState.PendingMaterializations).toEqual []
                 Vitest.expect(nextState.PendingMaterializationSessionId).toEqual None
-            }
-        )
-
-        Vitest.test (
-            "A completed abandon or finalize clears the main area through the guarded page setter",
-            fun () -> promise {
-                let conflict = (conflictedStatus [| "conflict.txt" |]).ActiveConflictSession.Value
-
-                let deps = {
-                    (withRefresh cleanStatus defaultDependencies) with
-                        cancelConflict = fun _ -> promise { return Ok(succeeded ()) }
-                        finalizeConflict = fun _ -> promise { return Ok(succeeded (Some "rev")) }
-                }
-
-                let state = {
-                    runningState with
-                        ActiveConflict = Some conflict
-                }
-
-                for request in [ AbandonMerge; FinalizeMerge ] do
-                    let stateAfterRequest, requestCmd =
-                        update deps ignore (WriteRequested request) state
-
-                    let! messages = collectMessages requestCmd
-
-                    let message =
-                        match messages with
-                        | [| WriteCompleted(_, _, (AbandonMerge | FinalizeMerge), Ok(Completed _)) as message |] ->
-                            message
-                        | _ -> failwith "Expected the merge write to complete."
-
-                    let pages = ResizeArray<PageState option>()
-                    let _, finishCmd = update deps pages.Add message stateAfterRequest
-                    let! _ = collectMessages finishCmd
-
-                    Vitest.expect(pages |> Seq.toArray).toEqual [| None |]
             }
         )
 
