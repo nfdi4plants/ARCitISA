@@ -192,24 +192,6 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
 
                 Discarded
 
-            let toFileEvents (changes: ArcDiskChange list) : FileEvent list =
-                changes
-                |> List.map (fun change ->
-                    match change with
-                    | Added path -> {
-                        EventName = EventName.Add
-                        Path = path
-                      }
-                    | Changed path -> {
-                        EventName = EventName.Change
-                        Path = path
-                      }
-                    | Removed path -> {
-                        EventName = EventName.Unlink
-                        Path = path
-                      }
-                )
-
             try
                 if announce then
                     this.ReportSyncStarted()
@@ -221,7 +203,7 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
                 | Ok None -> return discard ()
                 | Ok(Some(snapshot, after)) ->
                     let known = defaultArg this.KnownDisk Map.empty
-                    let events = toFileEvents (diff known after)
+                    let events = diff known after
 
                     // Read before the publish, which replaces the local ARC.
                     let replacedUnsaved =
