@@ -35,12 +35,7 @@ module private ImageMetadata =
 type ImageViewer =
     [<ReactComponent(true)>]
     static member Main(filetype: string, base64Content: string, path: string) =
-        let imageUrl =
-            React.useMemo (
-                (fun () -> "data:" + filetype + ";base64," + base64Content),
-                [| box filetype; box base64Content |]
-            )
-
+        let imageUrl = "data:" + filetype + ";base64," + base64Content
         let failedImageUrl, setFailedImageUrl = React.useState<string option> (None)
         // Each value is kept with the imageUrl it belongs to and shown only for the current one.
         let exifState, setExifState =
