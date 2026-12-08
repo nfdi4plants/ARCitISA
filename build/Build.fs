@@ -180,6 +180,9 @@ let main args =
 
         let GitHubToken = getEnvironementVariableOrFail "GITHUB_TOKEN"
         let latestVersion = Changelog.getLatestVersion ()
+        // The commit this run built. Without it, publishing the draft creates the tag on the
+        // current tip of the default branch, which is a different commit if anything was merged meanwhile.
+        let commitSha = getEnvironementVariableOrFail "GITHUB_SHA"
 
         GitHub.uploadReleaseAssets GitHubToken latestVersion dir
 
@@ -193,6 +196,7 @@ let main args =
                     draft = Some false
                     prerelease = Some isPrerelease
                     make_latest = Some "false"
+                    target_commitish = Some commitSha
             })
         |> ignore
 

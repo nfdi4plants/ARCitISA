@@ -5,6 +5,12 @@ on:
     branches:
       - main
 
+# A run started while another one is still releasing waits for it. By then the version is tagged,
+# so the waiting run skips the release instead of building and uploading the same version again.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 permissions:
   contents: write
   pages: write
