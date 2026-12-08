@@ -8,6 +8,7 @@ open Arcitisa.Electron.Shared.FileIOTypes
 open Arcitisa.Components.Composite.Notes.Types
 open Arcitisa.Components.Shared
 open Main.Bindings.Filesystem
+open Main.Services.FileSystem
 open Main.Notes.NoteConstants
 
 let private isNoteMarkdownPath (relativePath: string) =
@@ -55,10 +56,8 @@ let scanNoteEntriesAsync (arcPath: string) : JS.Promise<FileEntry[]> = promise {
     try
         do! walk $"{root}/{NotesRootFolderName}"
     with error ->
-        match tryGetNodeErrorCode error with
-        | Some "ENOENT"
-        | Some "ENOTDIR" -> ()
-        | _ -> raise error
+        if not (FileSystemIO.isMissingPathError error) then
+            raise error
 
     return results.ToArray()
 }
