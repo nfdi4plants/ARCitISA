@@ -103,6 +103,11 @@ let removePathWithRetriesAsync
         (fun code -> code = Some "ENOTEMPTY" || isTransientRenameErrorCode code)
         (fun () -> removePathAsync absolutePath)
 
+/// The checks before a rename and mapRenameDiskError report this text, so the user sees one message whichever of
+/// them finds the destination taken.
+let renameDestinationExistsMessage (sourcePath: string) (targetPath: string) =
+    $"Cannot rename '{sourcePath}' to '{targetPath}' because the destination already exists."
+
 let mapRenameDiskError (sourcePath: string) (targetPath: string) (renameError: exn) =
     match tryGetNodeErrorCode renameError with
     | Some "EPERM"
@@ -110,6 +115,6 @@ let mapRenameDiskError (sourcePath: string) (targetPath: string) (renameError: e
         exn
             $"Cannot rename '{sourcePath}' to '{targetPath}'. Windows reported a permission or file-lock conflict. If the destination already exists, choose a different name and close apps that may be using these paths."
     | Some "ENOTEMPTY"
-    | Some "EEXIST" -> exn $"Cannot rename '{sourcePath}' to '{targetPath}' because the destination already exists."
+    | Some "EEXIST" -> exn (renameDestinationExistsMessage sourcePath targetPath)
     | Some "ENOENT" -> exn $"Cannot rename '{sourcePath}' because the source path no longer exists on disk."
     | _ -> renameError

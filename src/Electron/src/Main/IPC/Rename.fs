@@ -145,9 +145,7 @@ module ArcRenameHelper =
                 | Error pathError -> return Error pathError
                 | Ok targetAbsolutePath ->
                     match!
-                        requirePathAbsentAsync
-                            targetAbsolutePath
-                            $"Cannot rename '{sourcePath}' to '{targetPath}' because the destination already exists."
+                        requirePathAbsentAsync targetAbsolutePath (renameDestinationExistsMessage sourcePath targetPath)
                     with
                     | Error targetExistsError -> return Error targetExistsError
                     | Ok() ->

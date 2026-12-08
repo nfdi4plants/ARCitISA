@@ -118,3 +118,18 @@ Vitest.describe (
                     })
         )
 )
+
+Vitest.describe (
+    "FileSystemIO rename messages",
+    fun () ->
+        Vitest.test (
+            "a rename that finds the destination taken reports source and target in order",
+            fun () ->
+                for code in [ "EEXIST"; "ENOTEMPTY" ] do
+                    let mapped =
+                        mapRenameDiskError "assays/A1" "assays/A2" (TestHelpers.nodeError "taken" code)
+
+                    Vitest.expect(mapped.Message).toBe
+                        "Cannot rename 'assays/A1' to 'assays/A2' because the destination already exists."
+        )
+)

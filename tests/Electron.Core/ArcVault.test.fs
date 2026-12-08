@@ -5346,7 +5346,14 @@ Vitest.describe (
                         match! vault.RenameOpenArcRoot "existing-arc" with
                         | Ok _ -> failwith "Expected active ARC root rename to reject an existing destination."
                         | Error error ->
-                            Vitest.expect(error.Message).toContain ("destination already exists")
+                            let sourcePath = resolve [| arcPath |] |> PathHelpers.normalizePath
+
+                            Vitest
+                                .expect(error.Message)
+                                .toBe (
+                                    $"Cannot rename '{sourcePath}' to '{targetPath}' because the destination already exists."
+                                )
+
                             Vitest.expect(vault.path).toEqual (Some arcPath)
 
                             let! oldPathExists = TestHelpers.pathExistsAsync arcPath
