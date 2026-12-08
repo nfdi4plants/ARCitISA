@@ -42,6 +42,14 @@ Planned as 4.0.0. Upgrading from 3.x: see [Upgrading from ARCitISA 3.x to 4.0](d
 
 - Opening one image after another no longer shows the dimensions and additional info of the first image. (by @Etschbeijer)
 
+## 3.4.0 - 2026-12-08
+
+## 3.4.0-rc.3 - 2026-12-08
+
+### ✨ Added
+
+- The File Picker can select files and folders and insert their ARC-relative paths into a table. Use the **Add paths** menu to add more files or folders to the same list. #1518 (by @Gitarackur)
+
 ## 3.4.0-rc.2 - 2026-11-24
 
 ### 🔄 Changed
