@@ -1,0 +1,15 @@
+# GitHub usernames of the volunteers who test prereleases, one per line, with or without @.
+# Everyone listed here is mentioned in the "Testing X.Y.Z" discussion whenever a prerelease of X.Y.Z is published.
+# To volunteer, add your username in a pull request.
+
+@CMR248
+@brilator
+@Thyra
+@SabrinaZander
+@kMutagene
+@Eabdelsalam
+@lgadelha
+@wanalanda
+@mestizia
+@kdumschott
+@floschilling

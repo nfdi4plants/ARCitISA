@@ -164,9 +164,41 @@ let main args =
 
             match GitHub.tryGetLatestRelease GitHubToken latestVersion with
             | Some _ -> printGreenfn "Release for version %O already exists on GitHub." latestVersion.Version
-            | None -> GitHub.mkRelease GitHubToken latestVersion |> ignore
+            | None ->
+                let notes =
+                    Changelog.releaseNotes (Changelog.getChangelogFile ()) latestVersion.Version
+
+                GitHub.mkRelease GitHubToken latestVersion notes |> ignore
 
             0
+    // Prints the changelog part of the release text, to check it before releasing.
+    // Pass a version to preview one that has no heading in CHANGELOG.md yet.
+    | "release-notes" :: args ->
+        let version =
+            match args with
+            | version :: _ -> Semver.SemVersion.Parse(version, Semver.SemVersionStyles.Strict)
+            | [] -> (Changelog.getLatestVersion ()).Version
+
+        printfn "%s" (Changelog.releaseNotes (Changelog.getChangelogFile ()) version)
+        0
+    // Runs after postrelease, so the testers are only pointed at a published release.
+    // Use --dry-run to print the announcement instead of posting it.
+    | "announce-prerelease" :: otherArgs ->
+        let latestVersion = Changelog.getLatestVersion ()
+
+        if latestVersion.Version.IsPrerelease then
+            let GitHubToken = getEnvironementVariableOrFail "GITHUB_TOKEN"
+
+            let notes =
+                Changelog.releaseNotes (Changelog.getChangelogFile ()) latestVersion.Version
+
+            let isDryRun = otherArgs |> List.contains "--dry-run"
+
+            Release.announcePrerelease GitHubToken latestVersion notes isDryRun
+        else
+            printGreenfn "%O is not a prerelease, so there is nothing to announce." latestVersion.Version
+
+        0
     | "postrelease" :: dir :: _ ->
 
         // Check the assets first, so an incomplete set fails before the release is published and tagged.
@@ -174,6 +206,9 @@ let main args =
 
         let GitHubToken = getEnvironementVariableOrFail "GITHUB_TOKEN"
         let latestVersion = Changelog.getLatestVersion ()
+        // The commit this run built. Without it, publishing the draft creates the tag on the
+        // current tip of the default branch, which is a different commit if anything was merged meanwhile.
+        let commitSha = getEnvironementVariableOrFail "GITHUB_SHA"
 
         GitHub.uploadReleaseAssets GitHubToken latestVersion dir
 
@@ -186,7 +221,8 @@ let main args =
                 GitHub.UpdateReleaseRequest.Empty with
                     draft = Some false
                     prerelease = Some isPrerelease
-                    make_latest = Some "false"
+                    make_latest = Some(if isPrerelease then "false" else "true")
+                    target_commitish = Some commitSha
             })
         |> ignore
 

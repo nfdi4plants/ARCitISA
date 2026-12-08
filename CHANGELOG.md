@@ -21,7 +21,6 @@ Planned as 4.0.0. Upgrading from 3.x: see [Upgrading from ARCitISA 3.x to 4.0](d
 ### ✨ Added
 
 - The Git sidebar has a History section with the commits of the current branch and the changes in each of them. (by @caroott)
-- The File Picker can select files and folders and insert their ARC-relative paths into a table. Use the **Add paths** menu to add more files or folders to the same list. #1518 (by @Gitarackur)
 
 ### 🔄 Changed
 
@@ -33,6 +32,14 @@ Planned as 4.0.0. Upgrading from 3.x: see [Upgrading from ARCitISA 3.x to 4.0](d
     - New file names: `ARCitISA-Setup-<version>-x64.exe`, `ARCitISA-<version>-<arch>.dmg`, `ARCitISA-<version>-x86_64.AppImage`, `arcitisa-<version>-1.aarch64.rpm` on arm64 and `arcitisa-<version>-1-x64.pkg.tar.zst`. The deb, the rpm on x64 and the zip files keep their names.
 - The settings folder is now called `ARCitISA`. The first start moves the `Swate` folder of 3.x there. (by @Freymaurer)
 - The rename has affected some user preferences, the clipboard format, temporary files and the Excel add-in manifest. Some preferences reset once, see the upgrade guide. (by @Freymaurer)
+
+## 3.4.0 - 2026-12-08
+
+## 3.4.0-rc.3 - 2026-12-08
+
+### ✨ Added
+
+- The File Picker can select files and folders and insert their ARC-relative paths into a table. Use the **Add paths** menu to add more files or folders to the same list. #1518 (by @Gitarackur)
 
 ## 3.4.0-rc.2 - 2026-11-24
 
