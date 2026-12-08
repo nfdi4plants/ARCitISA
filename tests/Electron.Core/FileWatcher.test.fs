@@ -333,7 +333,7 @@ Vitest.describe (
         )
 
         Vitest.test (
-            "a post-ready error restarts the watcher and revalidates the loaded directories",
+            "a post-ready error replaces a watcher whose close fails and revalidates the loaded directories",
             fun () ->
                 withTempArc
                     seedEntities
@@ -345,11 +345,14 @@ Vitest.describe (
                         let created = ResizeArray<obj>()
 
                         vault.FileWatcher.FileWatcherFactory <-
-                            fun _ _ ->
+                            fun path polling ->
                                 let fake = createFakeWatcher ()
+
+                                if created.Count = 0 then
+                                    failCloseWith fake "close failed"
+
                                 created.Add fake
-                                JS.setTimeout (fun () -> emitSignal fake "ready") 1 |> ignore
-                                unbox<Chokidar.IWatcher> fake
+                                readyShortlyFactory fake path polling
 
                         let! _ = vault.FileWatcher.StartFileWatcherAsync()
                         Vitest.expect(vault.FileWatcher.FileWatcherState).toEqual FileWatcherState.Running
@@ -358,6 +361,7 @@ Vitest.describe (
                         writePayloadFile arcPath "missed/file.txt" "x"
                         let scanCountBefore = vault.FileTree.Writer.TreeVersion
 
+                        // No assertion checks the failed close. Vitest fails the whole run when its rejection goes unhandled.
                         emitError created.[0] "watch failed" "EIO"
                         do! waitUntil "the replacement watcher" 5000 (fun () -> created.Count = 2)
                         Vitest.expect(isClosed created.[0]).toBe true
@@ -379,47 +383,6 @@ Vitest.describe (
                                 )
 
                         Vitest.expect(vault.FileTree.Writer.TreeVersion).toBe (scanCountBefore + 1)
-                        do! waitUntil "the reload to settle" 10000 (fun () -> isWatcherQuiet vault)
-                        do! vault.FileWatcher.StopFileWatcher()
-                    })
-        )
-
-        Vitest.test (
-            "a watcher whose close fails after an error is still replaced, and the failed close stays handled",
-            fun () ->
-                withTempArc
-                    seedEntities
-                    (fun arcPath -> promise {
-                        let vault = newVault arcPath
-                        do! vault.FileTree.EnqueueFileTreeScan()
-                        vault.FileWatcher.FileWatcherRestartBackoffMs <- [| 20; 40; 60 |]
-                        let created = ResizeArray<obj>()
-
-                        vault.FileWatcher.FileWatcherFactory <-
-                            fun _ _ ->
-                                let fake = createFakeWatcher ()
-
-                                if created.Count = 0 then
-                                    failCloseWith fake "close failed"
-
-                                created.Add fake
-                                JS.setTimeout (fun () -> emitSignal fake "ready") 1 |> ignore
-                                unbox<Chokidar.IWatcher> fake
-
-                        let! _ = vault.FileWatcher.StartFileWatcherAsync()
-                        Vitest.expect(vault.FileWatcher.FileWatcherState).toEqual FileWatcherState.Running
-
-                        // No assertion checks the failed close. Vitest fails the whole run when its rejection goes unhandled.
-                        emitError created.[0] "watch failed" "EIO"
-                        do! waitUntil "the replacement watcher" 5000 (fun () -> created.Count = 2)
-                        Vitest.expect(isClosed created.[0]).toBe true
-
-                        do!
-                            waitUntil
-                                "the running state"
-                                5000
-                                (fun () -> vault.FileWatcher.FileWatcherState = FileWatcherState.Running)
-
                         do! waitUntil "the reload to settle" 10000 (fun () -> isWatcherQuiet vault)
                         do! vault.FileWatcher.StopFileWatcher()
                     })

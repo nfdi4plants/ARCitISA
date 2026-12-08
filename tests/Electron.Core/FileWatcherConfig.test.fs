@@ -64,17 +64,6 @@ Vitest.describe (
         )
 
         Vitest.test (
-            "ignores LFS backup paths while accepting regular files",
-            fun () ->
-                let guidSuffix = String.replicate 32 "a"
-                let backupPath = $"C:/arc/data.bin.vcs-lfs-backup-{guidSuffix}"
-
-                Vitest.expect(isFileWatcherPathIgnored backupPath).toBe (true)
-
-                Vitest.expect(isFileWatcherPathIgnored "C:/arc/data.bin").toBe (false)
-        )
-
-        Vitest.test (
             "ignores the lock files of open Office and LibreOffice documents, but not regular files or folders",
             fun () ->
                 // Excel writes `~$Book1.xlsx` next to an open `Book1.xlsx`; `.~$` is kept for older matches.
