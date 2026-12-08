@@ -500,7 +500,7 @@ Vitest.describe (
                     createContextMenuConfig () with
                         tryFindDataMapItemByPath =
                             fun path ->
-                                if PathHelpers.pathsEqual path dataMapItem.Path.Value then
+                                if PathHelpers.pathsEqualCaseInsensitive path dataMapItem.Path.Value then
                                     Some dataMapItem
                                 else
                                     None

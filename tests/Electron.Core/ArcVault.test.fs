@@ -809,7 +809,9 @@ Vitest.describe (
                         Vitest
                             .expect(
                                 vault.FileTree.Writer.Tree.Entries
-                                |> Seq.exists (fun entry -> PathHelpers.pathsEqual entry.path addedFolder)
+                                |> Seq.exists (fun entry ->
+                                    PathHelpers.pathsEqualCaseInsensitive entry.path addedFolder
+                                )
                             )
                             .toBe (true)
                     })
@@ -2719,7 +2721,9 @@ Vitest.describe (
                                 vaults.Vaults.Values
                                 |> Seq.filter (fun vault ->
                                     vault.path
-                                    |> Option.exists (fun path -> PathHelpers.pathsEqual path normalizedArcPath)
+                                    |> Option.exists (fun path ->
+                                        PathHelpers.pathsEqualCaseInsensitive path normalizedArcPath
+                                    )
                                 )
                                 |> Seq.length
 
@@ -2792,7 +2796,7 @@ Vitest.describe (
                                 |> Array.exists (
                                     function
                                     | ArcOpenDisposition.OpenedInNewWindow path ->
-                                        PathHelpers.pathsEqual path normalizedArcPath
+                                        PathHelpers.pathsEqualCaseInsensitive path normalizedArcPath
                                     | _ -> false
                                 )
 
@@ -2801,7 +2805,7 @@ Vitest.describe (
                                 |> Array.exists (
                                     function
                                     | ArcOpenDisposition.FocusedExisting path ->
-                                        PathHelpers.pathsEqual path normalizedArcPath
+                                        PathHelpers.pathsEqualCaseInsensitive path normalizedArcPath
                                     | _ -> false
                                 )
 
@@ -2871,7 +2875,8 @@ Vitest.describe (
                         dispositions
                         |> Array.exists (
                             function
-                            | ArcOpenDisposition.CreatedInNewWindow path -> PathHelpers.pathsEqual path arcPath
+                            | ArcOpenDisposition.CreatedInNewWindow path ->
+                                PathHelpers.pathsEqualCaseInsensitive path arcPath
                             | _ -> false
                         )
 
@@ -2879,7 +2884,8 @@ Vitest.describe (
                         dispositions
                         |> Array.exists (
                             function
-                            | ArcOpenDisposition.FocusedExisting path -> PathHelpers.pathsEqual path arcPath
+                            | ArcOpenDisposition.FocusedExisting path ->
+                                PathHelpers.pathsEqualCaseInsensitive path arcPath
                             | _ -> false
                         )
 

@@ -1758,7 +1758,9 @@ Vitest.describe (
                     // The refreshed tree must still list the file.
                     vault.FileTree.Writer.Tree.Entries
                     |> Seq.tryFind (fun entry ->
-                        Arcitisa.Components.Shared.PathHelpers.pathsEqual entry.path datasetAbsolutePath
+                        Arcitisa.Components.Shared.PathHelpers.pathsEqualCaseInsensitive
+                            entry.path
+                            datasetAbsolutePath
                     )
                     |> Option.defaultWith (fun () -> failwith "The refreshed file tree omitted the dataset file.")
                     |> ignore

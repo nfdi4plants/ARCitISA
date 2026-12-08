@@ -41,7 +41,7 @@ module GitLfsRules =
             segments.Length > 1
             && segments.[.. segments.Length - 2]
                |> Array.exists (fun segment ->
-                   PathHelpers.pathsEqual segment ARCtrl.ArcPathHelper.AssayDatasetFolderName
+                   PathHelpers.pathsEqualCaseInsensitive segment ARCtrl.ArcPathHelper.AssayDatasetFolderName
                )
 
     let exceedsNonLfsSizeLimit (sizeInBytes: int64 option) =

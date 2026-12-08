@@ -990,7 +990,10 @@ type ArcVaults() =
 
     member this.TryGetVaultByPath(path: string) =
         this.Vaults.Values
-        |> Seq.tryFind (fun v -> v.path |> Option.exists (fun vaultPath -> PathHelpers.pathsEqual vaultPath path))
+        |> Seq.tryFind (fun v ->
+            v.path
+            |> Option.exists (fun vaultPath -> PathHelpers.pathsEqualCaseInsensitive vaultPath path)
+        )
 
     member private this.EnsureVaultIsStillActive(windowId: int, expectedVault: ArcVault) =
         match this.TryGetVault windowId with

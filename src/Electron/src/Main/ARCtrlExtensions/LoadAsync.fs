@@ -61,7 +61,8 @@ module ArcLoadExtensions =
 
                     rootEntries
                     |> Array.tryFind (fun entry ->
-                        entry.isDirectory () && PathHelpers.pathsEqual entry.name zoneFolder
+                        entry.isDirectory ()
+                        && PathHelpers.pathsEqualCaseInsensitive entry.name zoneFolder
                     )
                     |> Option.map (fun zoneEntry -> zone, zoneEntry.name, join [| arcPath; zoneEntry.name |])
                 )

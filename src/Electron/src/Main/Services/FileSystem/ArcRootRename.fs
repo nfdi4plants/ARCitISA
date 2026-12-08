@@ -47,7 +47,7 @@ let internal tryBuildOpenArcRootRenamePlan arcPath newName : Result<OpenArcRootR
         let targetPath =
             Path.resolve [| parentPath; normalizedName |] |> PathHelpers.normalizePath
 
-        if PathHelpers.pathsEqual sourcePath targetPath then
+        if PathHelpers.pathsEqualCaseInsensitive sourcePath targetPath then
             Error(exn "New ARC folder name must be different from the current folder name.")
         else
             Ok {

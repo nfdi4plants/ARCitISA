@@ -65,7 +65,7 @@ module FileTreeRenameWorkflow =
             | Ok normalizedNewName ->
                 let targetPath = buildRenamedSiblingPath renameDraft.SourcePath normalizedNewName
 
-                if PathHelpers.pathsEqual targetPath renameDraft.SourcePath then
+                if PathHelpers.pathsEqualCaseInsensitive targetPath renameDraft.SourcePath then
                     config.closeRenameModal ()
                 else
                     let renameAndReload () = promise {

@@ -13,9 +13,6 @@ let getNonEmptyPathParts (path: string) =
 let getPathDepth (path: string) =
     path |> getNonEmptyPathParts |> Array.length
 
-let pathsEqual (left: string) (right: string) =
-    PathHelpers.normalizePath left = PathHelpers.normalizePath right
-
 let isLegacyDataMapPath (path: string) =
     getNonEmptyPathParts path
     |> Array.tryLast
@@ -53,7 +50,7 @@ let isIgnoredInventoryEntry (name: string) (relativePath: string) (isDirectory: 
 
 let isRootFolderPath (rootFolderName: string) (candidateRelativePath: string) =
     match getNonEmptyPathParts candidateRelativePath with
-    | [| candidateRoot |] -> pathsEqual rootFolderName candidateRoot
+    | [| candidateRoot |] -> PathHelpers.pathsEqualCaseSensitive rootFolderName candidateRoot
     | _ -> false
 
 let isRootFolderForTargetPath
@@ -65,7 +62,7 @@ let isRootFolderForTargetPath
         createTargetPath target |> Option.bind (getNonEmptyPathParts >> Array.tryHead),
         getNonEmptyPathParts candidateRelativePath
     with
-    | Some targetRoot, [| candidateRoot |] -> pathsEqual targetRoot candidateRoot
+    | Some targetRoot, [| candidateRoot |] -> PathHelpers.pathsEqualCaseSensitive targetRoot candidateRoot
     | _ -> false
 
 let private tryGetRepoRelativePathCore (repoRoot: string) (absolutePath: string) (allowRoot: bool) =
@@ -77,7 +74,7 @@ let private tryGetRepoRelativePathCore (repoRoot: string) (absolutePath: string)
         || String.IsNullOrWhiteSpace normalizedAbsolutePath
     then
         None
-    elif pathsEqual normalizedAbsolutePath normalizedRoot then
+    elif PathHelpers.pathsEqualCaseSensitive normalizedAbsolutePath normalizedRoot then
         if allowRoot then Some "" else None
     elif PathHelpers.isSameOrDescendantPath normalizedAbsolutePath normalizedRoot then
         let prefix = normalizedRoot + "/"
@@ -135,8 +132,8 @@ let private tryGetExistingArcEntityTargetMatch
         |> Seq.indexed
         |> Seq.tryPick (fun (sortOrder, (targetFolderName, targetFileName, createTarget)) ->
             if
-                PathHelpers.pathsEqual folderName targetFolderName
-                && PathHelpers.pathsEqual fileName targetFileName
+                PathHelpers.pathsEqualCaseInsensitive folderName targetFolderName
+                && PathHelpers.pathsEqualCaseInsensitive fileName targetFileName
             then
                 Some(createTarget targetName, targetName, sortOrder)
             else
