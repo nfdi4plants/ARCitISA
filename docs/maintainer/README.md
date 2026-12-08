@@ -130,3 +130,17 @@ flowchart LR
 > **Note:** `electron-web` builds the prebundled web client frontend, historically used as an iframe in an external Electron app. It is unrelated to the `electron-bin` target which builds the ARCitISA desktop application via `electron-forge make`.
 
 If a desktop build is missing, its release_electron_binaries job fails. post_release then does not run, and the GitHub release stays a draft. post_release also checks the downloaded artifacts and stops before it uploads anything when one is incomplete. `Release.verifyReleaseAssets` in `build/Actions/Release.fs` lists the expected artifacts. Update that list when the `release_electron_binaries` matrix changes.
+
+### Release Notes
+
+The text of a GitHub release starts with the section of its version in `CHANGELOG.md`. A stable release also gets the entries of all its prereleases, grouped by change type, so the release text of 3.4.0 lists everything from 3.4.0-rc.1 to 3.4.0-rc.3. GitHub adds its list of merged pull requests below.
+
+To check the text before releasing, run `dotnet run --project build/Build.fsproj -- release-notes [version]`. The version is optional and may be one without a heading in `CHANGELOG.md` yet.
+
+### Prerelease Testers
+
+After a prerelease of X.Y.Z is published, post_release announces it in the discussion "Testing X.Y.Z" in the discussion category "Release testing". The first prerelease of X.Y.Z opens the discussion, every later one adds a comment. Each announcement links the release, contains its changelog section and mentions everyone listed in `.github/release-testers.txt`.
+
+- To add or remove a tester, edit `.github/release-testers.txt`. Volunteers can add themselves with a pull request.
+- The category must exist on the Discussions page, since GitHub cannot create categories through its API. If it is missing, the announcement step fails and names the existing categories. Its name is `releaseTestingCategory` in `build/ProjectInfo.fs`.
+- To see the announcement without posting it, run `dotnet run --project build/Build.fsproj -- announce-prerelease --dry-run` with `GITHUB_TOKEN` set. It uses the top version in `CHANGELOG.md`.

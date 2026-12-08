@@ -233,3 +233,119 @@ let uploadReleaseAssets (token: string) (version: Changelog.Version) (dir: strin
             uploadAssetToRelease token release file |> ignore
 
         printGreenfn "[GitHub] Uploaded %d assets to release %O" files.Length version.Version
+
+/// Discussions can only be created and commented on through the GraphQL API.
+let private graphql (token: string) (query: string) (variables: (string * obj) list) =
+    let bodyJson =
+        toJson [
+            "query", query :> obj
+            "variables", dict variables :> obj
+        ]
+
+    let response =
+        Http.RequestString(
+            "https://api.github.com/graphql",
+            httpMethod = "POST",
+            headers = mkHeaders token,
+            body = TextRequest(bodyJson)
+        )
+
+    let root = JsonDocument.Parse(response).RootElement.Clone()
+
+    // GraphQL reports errors with status 200, so they have to be checked here.
+    match root.TryGetProperty "errors" with
+    | true, errors -> failwithf "GitHub rejected the GraphQL request: %s" (errors.GetRawText())
+    | _ -> root.GetProperty "data"
+
+let private nodes (connection: JsonElement) =
+    connection.GetProperty("nodes").EnumerateArray() |> Seq.toList
+
+let private stringProperty (name: string) (element: JsonElement) = element.GetProperty(name).GetString()
+
+type DiscussionCategory = {
+    RepositoryId: string
+    CategoryId: string
+}
+
+/// Finds the discussion category by name and, among the 100 newest discussions,
+/// the id of the one in that category with this title.
+let findDiscussion (token: string) (categoryName: string) (title: string) =
+    let data =
+        graphql token """
+            query($owner: String!, $name: String!) {
+              repository(owner: $owner, name: $name) {
+                id
+                discussionCategories(first: 25) { nodes { id name } }
+                discussions(first: 100, orderBy: { field: CREATED_AT, direction: DESC }) {
+                  nodes { id title category { id } }
+                }
+              }
+            }
+            """ [
+            "owner", ProjectInfo.gitOwner :> obj
+            "name", ProjectInfo.project :> obj
+        ]
+
+    let repository = data.GetProperty "repository"
+    let categories = nodes (repository.GetProperty "discussionCategories")
+
+    let categoryId =
+        categories
+        |> List.tryFind (fun category -> stringProperty "name" category = categoryName)
+        |> Option.map (stringProperty "id")
+        |> Option.defaultWith (fun () ->
+            let existing = categories |> List.map (stringProperty "name") |> String.concat ", "
+
+            failwithf
+                "The discussion category \"%s\" does not exist in %s. Create it on the Discussions page of the repository. Existing categories: %s"
+                categoryName
+                ProjectInfo.projectRepo
+                existing
+        )
+
+    let discussionId =
+        nodes (repository.GetProperty "discussions")
+        |> List.tryFind (fun discussion ->
+            stringProperty "title" discussion = title
+            && stringProperty "id" (discussion.GetProperty "category") = categoryId
+        )
+        |> Option.map (stringProperty "id")
+
+    {
+        RepositoryId = stringProperty "id" repository
+        CategoryId = categoryId
+    },
+    discussionId
+
+/// Returns the URL of the new discussion.
+let createDiscussion (token: string) (category: DiscussionCategory) (title: string) (body: string) =
+    let data =
+        graphql token """
+            mutation($repositoryId: ID!, $categoryId: ID!, $title: String!, $body: String!) {
+              createDiscussion(input: { repositoryId: $repositoryId, categoryId: $categoryId, title: $title, body: $body }) {
+                discussion { url }
+              }
+            }
+            """ [
+            "repositoryId", category.RepositoryId :> obj
+            "categoryId", category.CategoryId :> obj
+            "title", title :> obj
+            "body", body :> obj
+        ]
+
+    data.GetProperty("createDiscussion").GetProperty("discussion")
+    |> stringProperty "url"
+
+/// Returns the URL of the new comment.
+let addDiscussionComment (token: string) (discussionId: string) (body: string) =
+    let data =
+        graphql token """
+            mutation($discussionId: ID!, $body: String!) {
+              addDiscussionComment(input: { discussionId: $discussionId, body: $body }) {
+                comment { url }
+              }
+            }
+            """ [ "discussionId", discussionId :> obj; "body", body :> obj ]
+
+    data.GetProperty("addDiscussionComment").GetProperty("comment")
+    |> stringProperty "url"

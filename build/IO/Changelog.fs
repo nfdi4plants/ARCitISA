@@ -134,7 +134,14 @@ let private versionSections (content: string) =
     content.Replace("\r\n", "\n").Split('\n') |> Array.toList |> collect []
 
 /// The change types in the order of the CHANGELOG.md header.
-let private changeTypes = [ "Added"; "Changed"; "Deprecated"; "Removed"; "Fixed"; "Security" ]
+let private changeTypes = [
+    "Added"
+    "Changed"
+    "Deprecated"
+    "Removed"
+    "Fixed"
+    "Security"
+]
 
 let private tryChangeType (heading: string) =
     changeTypes
@@ -148,7 +155,9 @@ let private splitGroups (body: string list) =
         match lines with
         | heading :: rest ->
             let content = rest |> List.takeWhile (isGroupHeading >> not)
-            (heading.Trim(), trimBlankLines content) :: groups (List.skip content.Length rest)
+
+            (heading.Trim(), trimBlankLines content)
+            :: groups (List.skip content.Length rest)
         | [] -> []
 
     let intro = body |> List.takeWhile (isGroupHeading >> not)

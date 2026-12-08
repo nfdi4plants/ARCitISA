@@ -16,6 +16,7 @@ permissions:
   pages: write
   id-token: write
   packages: write
+  discussions: write
 
 jobs:
   # --- Job 1: Run tests ---
@@ -278,3 +279,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: dotnet run --project ./build/Build.fsproj -- postrelease release-assets
+
+      # Opens or comments on the "Testing X.Y.Z" discussion and mentions the testers in
+      # .github/release-testers.txt. Does nothing for stable releases.
+      - name: Announce prerelease to testers
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: dotnet run --project ./build/Build.fsproj -- announce-prerelease

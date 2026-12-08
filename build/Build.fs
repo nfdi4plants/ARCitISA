@@ -171,7 +171,9 @@ let main args =
             match GitHub.tryGetLatestRelease GitHubToken latestVersion with
             | Some _ -> printGreenfn "Release for version %O already exists on GitHub." latestVersion.Version
             | None ->
-                let notes = Changelog.releaseNotes (Changelog.getChangelogFile ()) latestVersion.Version
+                let notes =
+                    Changelog.releaseNotes (Changelog.getChangelogFile ()) latestVersion.Version
+
                 GitHub.mkRelease GitHubToken latestVersion notes |> ignore
 
             0
@@ -184,6 +186,24 @@ let main args =
             | [] -> (Changelog.getLatestVersion ()).Version
 
         printfn "%s" (Changelog.releaseNotes (Changelog.getChangelogFile ()) version)
+        0
+    // Runs after postrelease, so the testers are only pointed at a published release.
+    // Use --dry-run to print the announcement instead of posting it.
+    | "announce-prerelease" :: otherArgs ->
+        let latestVersion = Changelog.getLatestVersion ()
+
+        if latestVersion.Version.IsPrerelease then
+            let GitHubToken = getEnvironementVariableOrFail "GITHUB_TOKEN"
+
+            let notes =
+                Changelog.releaseNotes (Changelog.getChangelogFile ()) latestVersion.Version
+
+            let isDryRun = otherArgs |> List.contains "--dry-run"
+
+            Release.announcePrerelease GitHubToken latestVersion notes isDryRun
+        else
+            printGreenfn "%O is not a prerelease, so there is nothing to announce." latestVersion.Version
+
         0
     | "postrelease" :: dir :: _ ->
 
