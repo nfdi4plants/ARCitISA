@@ -7605,4 +7605,34 @@ Vitest.describe (
                         |}
                     })
             )
+
+        Vitest.test (
+            "a running write blocks the checks that read CanRevalidateFileTree and allows the other lifecycle checks",
+            fun () ->
+                withLifecycleVault (fun vault -> promise {
+                    do! expectBaseline vault
+
+                    let mutable releaseWrite: unit -> unit = ignore
+
+                    let writeGate =
+                        JS.Constructors.Promise.Create(fun resolve _ -> releaseWrite <- (fun () -> resolve ()))
+
+                    let write = vault.Sync.WithExternalOperationScope(false, fun () -> writeGate)
+                    Vitest.expect(vault.Sync.IsBusyWriting).toBe true
+
+                    Vitest.expect(focusChecks vault).toEqual {|
+                        Sync = true
+                        WatcherRestart = false
+                        GitState = false
+                    |}
+
+                    do! expectDirectoryLoadAllowed vault
+
+                    let! found = revalidationFindsNewFile vault
+                    Vitest.expect(found).toBe false
+
+                    releaseWrite ()
+                    do! write
+                })
+        )
 )

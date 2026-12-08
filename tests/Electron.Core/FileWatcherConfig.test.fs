@@ -66,7 +66,8 @@ Vitest.describe (
         Vitest.test (
             "ignores the lock files of open Office and LibreOffice documents, but not regular files or folders",
             fun () ->
-                // Excel writes `~$Book1.xlsx` next to an open `Book1.xlsx`; `.~$` is kept for older matches.
+                // Excel writes `~$Book1.xlsx` next to an open `Book1.xlsx`.
+                // The rule still ignores `.~$`, which the older rule matched.
                 for lockFilePath in
                     [
                         "C:/arc/~$Book1.xlsx"

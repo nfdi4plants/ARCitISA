@@ -11,7 +11,7 @@ open Node.Api
 /// True for the URLs that go to the system handler. Only http, https and mailto URLs pass. The caller drops every
 /// other URL, for example a relative Markdown link that resolved against the app's file: URL. In development the app
 /// runs on an http URL, so its own URLs pass this check too.
-let isExternalUrlAllowed (url: string) : bool =
+let internal isExternalUrlAllowed (url: string) : bool =
     [ "http:"; "https:"; "mailto:" ]
     |> List.exists (fun scheme -> url.StartsWith(scheme, StringComparison.OrdinalIgnoreCase))
 
