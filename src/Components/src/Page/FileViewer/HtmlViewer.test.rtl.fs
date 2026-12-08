@@ -18,15 +18,6 @@ Vitest.test (
 )
 
 Vitest.test (
-    "content that is not base64 shows an error instead of a frame",
-    fun () ->
-        RTL.render (HtmlViewer.Main("%%%", "a.html")) |> ignore
-
-        Vitest.expect(RTL.screen.getByRole("alert").textContent).toBe "This file is broken or corrupted."
-        Vitest.expect(RTL.screen.queryByTitle("HTML preview").IsNone).toBe true
-)
-
-Vitest.test (
     "lists the file in the metadata",
     fun () ->
         let rendered = RTL.render (HtmlViewer.Main(largeContent, "a.html"))

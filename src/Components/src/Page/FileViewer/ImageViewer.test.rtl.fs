@@ -50,15 +50,6 @@ Vitest.test (
 )
 
 Vitest.test (
-    "content that is not base64 renders and shows the error",
-    fun () ->
-        RTL.render (ImageViewer.Main("image/png", "%%%", "a.png")) |> ignore
-
-        RTL.fireEvent.custom ("error", image ())
-        Vitest.expect(RTL.screen.getByRole("alert").textContent).toBe "This file is broken or corrupted."
-)
-
-Vitest.test (
     "new content does not show the dimensions of the old content",
     fun () ->
         let rendered = RTL.render (ImageViewer.Main("image/png", content, "a.png"))

@@ -19,19 +19,15 @@ module private PDFData =
 type PDFViewer =
     [<ReactComponent(true)>]
     static member Main(filehtml, _path: string) =
-        // None while loading. atob throws on content that is not base64.
-        let pdfUrl, setPdfUrl = React.useState<Result<string, unit> option> (None)
+        // None while loading.
+        let pdfUrl, setPdfUrl = React.useState<string option> (None)
 
         React.useEffect (
             (fun () ->
-                try
-                    let url = PDFData.createUrl (PDFData.fromBase64 filehtml)
+                let url = PDFData.createUrl (PDFData.fromBase64 filehtml)
 
-                    setPdfUrl (Some(Ok url))
-                    fun () -> Dom.revokeObjectUrl url
-                with _ ->
-                    setPdfUrl (Some(Error()))
-                    ignore
+                setPdfUrl (Some url)
+                fun () -> Dom.revokeObjectUrl url
             ),
             [| box filehtml |]
         )
@@ -40,8 +36,7 @@ type PDFViewer =
             prop.className "swt:w-full"
             prop.children [
                 match pdfUrl with
-                | Some(Ok url) -> Html.iframe [ prop.src url; prop.className "swt:w-full swt:h-full" ]
-                | Some(Error()) -> BrokenFileAlert.BrokenFileAlert()
+                | Some url -> Html.iframe [ prop.src url; prop.className "swt:w-full swt:h-full" ]
                 | None -> LoadingSpinner.LoadingSpinner("Loading PDF", size = DaisyuiSize.XL)
             ]
         ]

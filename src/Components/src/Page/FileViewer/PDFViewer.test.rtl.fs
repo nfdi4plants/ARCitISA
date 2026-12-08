@@ -50,17 +50,3 @@ Vitest.test (
         Vitest.expect(spy).toHaveBeenCalledWith [| box oldUrl |]
         Vitest.expect(spy).not.toHaveBeenCalledWith [| box newUrl |]
 )
-
-Vitest.test (
-    "content that is not base64 shows an error until other content arrives",
-    fun () ->
-        let rendered = RTL.render (PDFViewer.Main("%%%", "a.pdf"))
-
-        Vitest.expect(RTL.screen.getByRole("alert").textContent).toBe "This file is broken or corrupted."
-        Vitest.expect(rendered.container.querySelector ("iframe") = null).toBe true
-
-        rendered.rerender (PDFViewer.Main(content, "a.pdf"))
-
-        Vitest.expect((frameOf rendered).src).toContain "blob:"
-        Vitest.expect(RTL.screen.queryByRole("alert").IsNone).toBe true
-)
