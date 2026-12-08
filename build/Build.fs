@@ -227,7 +227,7 @@ let main args =
                 GitHub.UpdateReleaseRequest.Empty with
                     draft = Some false
                     prerelease = Some isPrerelease
-                    make_latest = Some "false"
+                    make_latest = Some(if isPrerelease then "false" else "true")
                     target_commitish = Some commitSha
             })
         |> ignore
