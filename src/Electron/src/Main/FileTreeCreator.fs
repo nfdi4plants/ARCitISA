@@ -6,6 +6,7 @@ open System.Collections.Generic
 open Fable.Core
 open Main.Bindings.Filesystem
 open Main.Bindings.Path
+open Main.Services.FileSystem
 open Main.VersionControl
 open Arcitisa.Components.Shared
 open Arcitisa.Electron.Shared.FileIOHelper
@@ -149,12 +150,6 @@ let readDirectoryChildrenAsync (arcRoot: string) (directoryPath: string) : JS.Pr
         |> Array.sortWith (fun left right -> PathOrder.compareNames left.name right.name)
 }
 
-let private isMissingDirectoryError (error: exn) =
-    match tryGetNodeErrorCode error with
-    | Some "ENOENT"
-    | Some "ENOTDIR" -> true
-    | _ -> false
-
 let private zoneFolderNames =
     ArcEntityPathRules.allAddZones |> List.map ArcEntityPathRules.zoneFolderName
 
@@ -206,7 +201,7 @@ let rec private loadStructuralAsync
                             all <- nested :: all
 
                 return mergeChangedDirectories tree.CaseInsensitive all
-            with error when isMissingDirectoryError error ->
+            with error when FileSystemIO.isMissingPathError error ->
                 return [||]
     }
 
@@ -245,11 +240,11 @@ let rec reconcileFileTreeDirectoryAsync
                         try
                             let! reloaded = readDirectoryChildrenAsync arcRoot directory.path
                             all <- tree.ReplaceChildren(directory.path, reloaded) :: all
-                        with error when isMissingDirectoryError error ->
+                        with error when FileSystemIO.isMissingPathError error ->
                             ()
 
                 return Ok(mergeChangedDirectories tree.CaseInsensitive all)
-            with error when isMissingDirectoryError error ->
+            with error when FileSystemIO.isMissingPathError error ->
                 return Error error
         }
 
