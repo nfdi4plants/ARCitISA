@@ -81,7 +81,7 @@ let renameOpenArcRootDirectoryOnDisk arcPath newName : JS.Promise<Result<string,
             match!
                 FileSystemIO.requirePathAbsentAsync
                     plan.TargetPath
-                    $"Cannot rename '{plan.SourcePath}' to '{plan.TargetPath}' because the destination already exists."
+                    (FileSystemIO.renameDestinationExistsMessage plan.SourcePath plan.TargetPath)
             with
             | Error targetError -> return Error targetError
             | Ok() ->

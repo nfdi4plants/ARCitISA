@@ -31,9 +31,7 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
     let mutable fileRevisions: Map<PathKey, int> = Map.empty
     let ownerWaiters = ResizeArray<unit -> unit>()
 
-    member this.SyncMode
-        with internal get () = syncMode
-        and private set value = syncMode <- value
+    member internal _.SyncMode = syncMode
 
     /// Runs the retry when the current owner releases the vault. The retry runs in the tick of the release, so no other caller can get in between.
     member private this.WaitForOwnerRelease(retry: unit -> unit) = ownerWaiters.Add retry
@@ -247,6 +245,21 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
                 return fail error
     }
 
+    /// True when the scan differs from the versions memory knows, so a sync must load it. A first scan becomes the
+    /// known state. A scan that matches again ends the failure notice of an earlier sync. Because it writes that
+    /// state, RequestSync checks the root token before it calls this.
+    member private this.NeedsSyncFor(scan: ArcDiskSnapshot) =
+        match this.KnownDisk with
+        | None ->
+            this.KnownDisk <- Some scan
+            false
+        | Some known when (diff known scan).IsEmpty ->
+            if this.LastSyncFailed then
+                this.ReportSyncFinished([||], [||])
+
+            false
+        | Some _ -> true
+
     /// Checks the structural files against the known versions and loads them when they differ. It never rejects.
     /// While something else owns the vault it only records the request, which runs when that owner ends.
     member this.RequestSync(announce: bool) : JS.Promise<unit> =
@@ -254,7 +267,7 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
         | Some arcPath when context.GetArc().IsSome && not (vault.IsInitializingArc()) ->
             match this.SyncMode with
             | ArcSyncMode.Idle ->
-                this.SyncMode <- ArcSyncMode.Checking
+                syncMode <- ArcSyncMode.Checking
                 let shouldAnnounce = announce || this.SyncRequestAnnounces
                 this.SyncRequested <- false
                 this.SyncRequestAnnounces <- false
@@ -264,17 +277,10 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
                     try
                         let! before = this.DiskScan (vault.GetCaseInsensitive()) arcPath
 
-                        if token = vault.GetRootToken() then
-                            match this.KnownDisk with
-                            | None -> this.KnownDisk <- Some before
-                            | Some known when (diff known before).IsEmpty ->
-                                // Memory matches disk again, so the failure notice of an earlier sync ends.
-                                if this.LastSyncFailed then
-                                    this.ReportSyncFinished([||], [||])
-                            | Some _ ->
-                                this.SyncMode <- ArcSyncMode.Syncing
-                                let! _ = this.SyncFromDisk(before, shouldAnnounce)
-                                ()
+                        if token = vault.GetRootToken() && this.NeedsSyncFor before then
+                            syncMode <- ArcSyncMode.Syncing
+                            let! _ = this.SyncFromDisk(before, shouldAnnounce)
+                            ()
                     with error ->
                         if token = vault.GetRootToken() then
                             this.ReportSyncFailed error.Message
@@ -302,7 +308,7 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
             let rec tryAcquire () : unit =
                 match this.SyncMode with
                 | ArcSyncMode.Idle ->
-                    this.SyncMode <- ArcSyncMode.OwnWrite
+                    syncMode <- ArcSyncMode.OwnWrite
                     resolve (Ok())
                 | ArcSyncMode.Checking -> this.WaitForOwnerRelease tryAcquire
                 | ArcSyncMode.Syncing -> resolve (Error(loadingBusyError ()))
@@ -319,7 +325,7 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
     member private this.LeaveExternalOperation() : JS.Promise<unit> =
         match this.SyncMode with
         | ArcSyncMode.ExternalOperation depth when depth > 1 ->
-            this.SyncMode <- ArcSyncMode.ExternalOperation(depth - 1)
+            syncMode <- ArcSyncMode.ExternalOperation(depth - 1)
             Promise.lift ()
         | _ ->
             this.ExclusiveExternalOperation <- false
@@ -362,9 +368,9 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
                         let! prepared = promise {
                             match this.KnownDisk with
                             | Some known when syncFirst && not (diff known pre).IsEmpty ->
-                                this.SyncMode <- ArcSyncMode.Syncing
+                                syncMode <- ArcSyncMode.Syncing
                                 let! outcome = this.SyncFromDisk(pre, true)
-                                this.SyncMode <- ArcSyncMode.OwnWrite
+                                syncMode <- ArcSyncMode.OwnWrite
 
                                 // The load can take seconds, so the files are compared again after it failed.
                                 let failedSync (syncError: exn) = promise {
@@ -440,7 +446,7 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
             let rec tryAcquire () : unit =
                 match this.SyncMode with
                 | ArcSyncMode.Idle ->
-                    this.SyncMode <- ArcSyncMode.ExternalOperation 1
+                    syncMode <- ArcSyncMode.ExternalOperation 1
                     this.ExclusiveExternalOperation <- exclusive
                     run ()
                 | ArcSyncMode.Checking -> this.WaitForOwnerRelease tryAcquire
@@ -459,7 +465,7 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
                 | ArcSyncMode.ExternalOperation _ when this.ExclusiveExternalOperation ->
                     this.WaitForOwnerRelease tryAcquire
                 | ArcSyncMode.ExternalOperation depth ->
-                    this.SyncMode <- ArcSyncMode.ExternalOperation(depth + 1)
+                    syncMode <- ArcSyncMode.ExternalOperation(depth + 1)
                     run ()
 
             tryAcquire ()
@@ -514,7 +520,7 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
                     let rec tryAcquire () : unit =
                         match this.SyncMode with
                         | ArcSyncMode.Idle ->
-                            this.SyncMode <- ArcSyncMode.RootRename
+                            syncMode <- ArcSyncMode.RootRename
                             resolve true
                         | ArcSyncMode.Checking -> this.WaitForOwnerRelease tryAcquire
                         | _ -> resolve false
@@ -545,24 +551,17 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
             try
                 let! before = this.DiskScan (vault.GetCaseInsensitive()) arcPath
 
-                match this.KnownDisk with
-                | None ->
-                    this.KnownDisk <- Some before
-                    return Ok()
-                | Some known when (diff known before).IsEmpty ->
-                    if this.LastSyncFailed then
-                        this.ReportSyncFinished([||], [||])
-
-                    return Ok()
-                | Some _ ->
-                    this.SyncMode <- ArcSyncMode.Syncing
+                if this.NeedsSyncFor before then
+                    syncMode <- ArcSyncMode.Syncing
                     let! outcome = this.SyncFromDisk(before, announce)
-                    this.SyncMode <- ArcSyncMode.ExternalOperation 1
+                    syncMode <- ArcSyncMode.ExternalOperation 1
 
                     match outcome with
                     | Synced _ -> return Ok()
                     | Discarded -> return Error(arcNotOpenError ())
                     | SyncFailed error -> return Error error
+                else
+                    return Ok()
             with error ->
                 return Error error
         | ArcSyncMode.ExternalOperation _, Some _ ->

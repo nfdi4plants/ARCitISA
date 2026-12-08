@@ -2455,7 +2455,9 @@ Vitest.describe (
                             (renameRequest "assays/AssayA/new.txt" "conflict.txt")
                     with
                     | Ok _ -> failwith "Expected generic rename conflict to fail."
-                    | Error error -> Vitest.expect(error.Message).toContain ("destination already exists")
+                    | Error error ->
+                        Vitest.expect(error.Message).toBe
+                            "Cannot rename 'assays/AssayA/new.txt' to 'assays/AssayA/conflict.txt' because the destination already exists."
                 })
         )
 

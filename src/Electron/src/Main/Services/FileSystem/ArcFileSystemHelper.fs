@@ -901,7 +901,7 @@ let renameGenericFileSystemItemOnDisk (arcPath: string) (request: RenamePathRequ
             match!
                 requirePathAbsentAsync
                     targetAbsolutePath
-                    $"Cannot rename '{genericRenamePlan.SourcePath}' to '{genericRenamePlan.TargetPath}' because the destination already exists."
+                    (renameDestinationExistsMessage genericRenamePlan.SourcePath genericRenamePlan.TargetPath)
             with
             | Error targetError -> return Error targetError
             | Ok() ->
