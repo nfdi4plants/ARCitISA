@@ -21,6 +21,14 @@ let pathExistsAsync (absolutePath: string) : JS.Promise<bool> = promise {
         return! ARCtrl.FileSystemHelper.directoryExistsAsync absolutePath
 }
 
+/// True for ENOENT, and for ENOTDIR, which Node reports when a folder in the path, or the folder a readdir lists,
+/// is now a file. The callers treat both as a path that is gone.
+let isMissingPathError (error: exn) =
+    match tryGetNodeErrorCode error with
+    | Some "ENOENT"
+    | Some "ENOTDIR" -> true
+    | _ -> false
+
 /// Ok with the path when it is an existing folder. A file or a missing path gives Error with errorMessage.
 let requireDirectoryAsync (absolutePath: string) (errorMessage: string) : JS.Promise<Result<string, exn>> = promise {
     let! isDirectory = ARCtrl.FileSystemHelper.directoryExistsAsync absolutePath

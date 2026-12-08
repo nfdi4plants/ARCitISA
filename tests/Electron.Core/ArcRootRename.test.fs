@@ -16,6 +16,18 @@ Vitest.describe (
         )
 
         Vitest.test (
+            "tryBuildOpenArcRootRenamePlan rejects the current folder name in any letter case",
+            fun () ->
+                for sameName in [ "current-arc"; "Current-ARC" ] do
+                    match tryBuildOpenArcRootRenamePlan "C:/work/current-arc" sameName with
+                    | Ok plan -> failwith $"Expected '{sameName}' to be rejected, got {plan.TargetPath}."
+                    | Error error ->
+                        Vitest
+                            .expect(error.Message)
+                            .toBe ("New ARC folder name must be different from the current folder name.")
+        )
+
+        Vitest.test (
             "an EBUSY rename failure maps to a readable message with the code",
             fun () ->
                 let busy = TestHelpers.nodeError "busy" "EBUSY"

@@ -41,31 +41,19 @@ let internal tryBuildOpenArcRootRenamePlan arcPath newName : Result<OpenArcRootR
     match validateRenameName candidateName with
     | Error validationError -> Error(exn validationError)
     | Ok normalizedName ->
-        if
-            Path.isAbsolute normalizedName
-            || PathHelpers.containsPathTraversalSegments normalizedName
-        then
-            Error(exn "ARC folder name must be a single folder name without path separators or traversal segments.")
+        let sourcePath = Path.resolve [| arcPath |] |> PathHelpers.normalizePath
+        let parentPath = Path.dirname sourcePath
+
+        let targetPath =
+            Path.resolve [| parentPath; normalizedName |] |> PathHelpers.normalizePath
+
+        if PathHelpers.pathsEqual sourcePath targetPath then
+            Error(exn "New ARC folder name must be different from the current folder name.")
         else
-            let sourcePath = Path.resolve [| arcPath |] |> PathHelpers.normalizePath
-            let parentPath = Path.dirname sourcePath
-
-            let targetPath =
-                Path.resolve [| parentPath; normalizedName |] |> PathHelpers.normalizePath
-
-            if
-                String.Equals(
-                    PathHelpers.normalizePathForFsComparison sourcePath,
-                    PathHelpers.normalizePathForFsComparison targetPath,
-                    StringComparison.Ordinal
-                )
-            then
-                Error(exn "New ARC folder name must be different from the current folder name.")
-            else
-                Ok {
-                    SourcePath = sourcePath
-                    TargetPath = targetPath
-                }
+            Ok {
+                SourcePath = sourcePath
+                TargetPath = targetPath
+            }
 
 let renameOpenArcRootDirectoryOnDisk arcPath newName : JS.Promise<Result<string, exn>> = promise {
     match tryBuildOpenArcRootRenamePlan arcPath newName with

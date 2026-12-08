@@ -1294,7 +1294,7 @@ let private personalPublishOwner: GitPublishOwner = {
 
 /// True when renaming the ARC folder to the given name leaves its path unchanged. The main
 /// process refuses such a rename, so the check joins the parent of the current path with the
-/// name and compares both with PathHelpers.normalizePathForFsComparison, as ArcRootRename does.
+/// name and compares both ignoring case, as PathHelpers.pathsEqual in ArcRootRename does.
 let private keepsArcFolderName (currentArcPath: string) (name: string) =
     let comparable = Arcitisa.Components.Shared.PathHelpers.normalizePathForFsComparison
 

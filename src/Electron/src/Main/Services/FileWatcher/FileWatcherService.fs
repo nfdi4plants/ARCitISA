@@ -43,10 +43,9 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
             if value <> fileWatcherStateValue then
                 fileWatcherStateValue <- value
 
-                if not (window.isDestroyed ()) then
-                    WindowSend.send<IFileTreeRendererApi>
-                        window
-                        (fun api -> api.fileWatcherStateChanged (fileWatcherStateToDto value))
+                WindowSend.send<IFileTreeRendererApi>
+                    window
+                    (fun api -> api.fileWatcherStateChanged (fileWatcherStateToDto value))
 
     /// Identifies the current watcher instance. Listeners capture it and drop events once it has changed.
     member val private FileWatcherToken: int = 0 with get, set
@@ -417,12 +416,9 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
 
     /// True when the window gaining focus should try to bring a missing watcher back.
     member this.CanRestartFileWatcherOnFocus =
-        (vault.GetPath()).IsSome
-        && this.Watcher.IsNone
+        this.Watcher.IsNone
         && this.FileWatcherRestartTimeout.IsNone
-        && not (vault.IsInitializingArc())
         && context.LifecycleAllowsFocusRestart()
-        && not (window.isDestroyed ())
 
     member this.RestartFileWatcherOnFocus() = promise {
         if this.CanRestartFileWatcherOnFocus then

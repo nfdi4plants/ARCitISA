@@ -8,6 +8,7 @@ open Main.IndexedFileTree
 open Main.FileTreeCreator
 open Main.Bindings.Filesystem
 open Main.Bindings.Path
+open Main.Services.FileSystem
 open Main.Helper.ArcErrors
 open Main.Helper.WindowLog
 open Main.Services.FileWatcher
@@ -212,10 +213,10 @@ type FileTreeService(window: BrowserWindow, vault: VaultContext, initialCaseInse
                     else
                         return Ok None
                 with error ->
-                    match tryGetNodeErrorCode error with
-                    | Some "ENOENT"
-                    | Some "ENOTDIR" -> return Ok None
-                    | _ -> return Error error
+                    if FileSystemIO.isMissingPathError error then
+                        return Ok None
+                    else
+                        return Error error
     }
 
     /// Tells the renderer about files that changed in place. The watcher only sees ARC structure files, so
