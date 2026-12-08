@@ -67,7 +67,8 @@ let private mkHeaders token = [
 
 let private toJson (data: (string * obj) list) = JsonSerializer.Serialize(dict data)
 
-let mkRelease (token: string) (version: Changelog.Version) =
+/// Creates the draft release. GitHub puts the notes above the list of merged pull requests it generates.
+let mkRelease (token: string) (version: Changelog.Version) (notes: string) =
     let endpoint =
         $"https://api.github.com/repos/{ProjectInfo.gitOwner}/{ProjectInfo.project}/releases"
 
@@ -77,7 +78,7 @@ let mkRelease (token: string) (version: Changelog.Version) =
         toJson [
             "tag_name", version.Version.ToString() :> obj
             "name", version.Version.ToString() :> obj
-            "body", version.Body :> obj
+            "body", notes :> obj
             "draft", true :> obj
             "generate_release_notes", true :> obj
             if isPrerelease then

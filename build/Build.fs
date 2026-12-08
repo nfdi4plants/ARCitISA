@@ -170,9 +170,21 @@ let main args =
 
             match GitHub.tryGetLatestRelease GitHubToken latestVersion with
             | Some _ -> printGreenfn "Release for version %O already exists on GitHub." latestVersion.Version
-            | None -> GitHub.mkRelease GitHubToken latestVersion |> ignore
+            | None ->
+                let notes = Changelog.releaseNotes (Changelog.getChangelogFile ()) latestVersion.Version
+                GitHub.mkRelease GitHubToken latestVersion notes |> ignore
 
             0
+    // Prints the changelog part of the release text, to check it before releasing.
+    // Pass a version to preview one that has no heading in CHANGELOG.md yet.
+    | "release-notes" :: args ->
+        let version =
+            match args with
+            | version :: _ -> Semver.SemVersion.Parse(version, Semver.SemVersionStyles.Strict)
+            | [] -> (Changelog.getLatestVersion ()).Version
+
+        printfn "%s" (Changelog.releaseNotes (Changelog.getChangelogFile ()) version)
+        0
     | "postrelease" :: dir :: _ ->
 
         // Check the assets first, so an incomplete set fails before the release is published and tagged.
