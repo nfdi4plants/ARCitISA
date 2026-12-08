@@ -20,7 +20,6 @@ open Main.Services.FileSystem.ArcRootRename
 open Main.Services.Window.WindowFactory
 open Main.Services.FileWatcher
 open Main.Services.Sync
-open Main.Services.Sync.SyncHelpers
 open Arcitisa.Components.Shared
 open Arcitisa.Electron.Shared.IPCTypes
 open Arcitisa.Electron.Shared.IPCTypes.IPCTypesHelper
@@ -113,7 +112,7 @@ module ArcVaultExtensions =
                                                 |> Array.map (PathKey.ofPath this.isCaseInsensitive)
 
                                             changes
-                                            |> List.map changedPath
+                                            |> List.map _.Path
                                             |> List.filter (fun changed ->
                                                 let key = PathKey.ofPath this.isCaseInsensitive changed
                                                 writtenKeys |> Array.exists (fun written -> written = key)
