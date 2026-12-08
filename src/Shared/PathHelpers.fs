@@ -87,11 +87,17 @@ module PathHelpers =
         && not (value.Contains "\\")
         && not (value.Contains "..")
 
-    let pathsEqual (left: string) (right: string) =
+    /// Normalizes both paths like normalizePath, then compares them ignoring letter case.
+    let pathsEqualCaseInsensitive (left: string) (right: string) =
         normalizeForComparison left = normalizeForComparison right
 
+    /// Normalizes both paths like normalizePath, then compares them exactly, so letter case must match.
+    let pathsEqualCaseSensitive (left: string) (right: string) =
+        normalizePath left = normalizePath right
+
     let pathMatchesAny (candidates: string seq) (path: string) =
-        candidates |> Seq.exists (fun candidate -> pathsEqual candidate path)
+        candidates
+        |> Seq.exists (fun candidate -> pathsEqualCaseInsensitive candidate path)
 
     let getNameFromPath (path: string) =
         normalizePath path |> (fun normalized -> normalized.Split('/')) |> Array.last
@@ -153,7 +159,7 @@ module PathHelpers =
 
     let pathExistsInSnapshot (existingPaths: string seq) (targetPath: string) =
         existingPaths
-        |> Seq.exists (fun existingPath -> pathsEqual existingPath targetPath)
+        |> Seq.exists (fun existingPath -> pathsEqualCaseInsensitive existingPath targetPath)
 
 /// Shared ordering for directory entry names, so listings do not depend on readdir order.
 [<RequireQualifiedAccess>]
@@ -253,13 +259,13 @@ module ArcEntityPathRules =
         | AddZone.Runs -> []
 
     let private tryParseZone (segment: string) =
-        if PathHelpers.pathsEqual segment ARCtrl.ArcPathHelper.StudiesFolderName then
+        if PathHelpers.pathsEqualCaseInsensitive segment ARCtrl.ArcPathHelper.StudiesFolderName then
             Some AddZone.Studies
-        elif PathHelpers.pathsEqual segment ARCtrl.ArcPathHelper.AssaysFolderName then
+        elif PathHelpers.pathsEqualCaseInsensitive segment ARCtrl.ArcPathHelper.AssaysFolderName then
             Some AddZone.Assays
-        elif PathHelpers.pathsEqual segment ARCtrl.ArcPathHelper.WorkflowsFolderName then
+        elif PathHelpers.pathsEqualCaseInsensitive segment ARCtrl.ArcPathHelper.WorkflowsFolderName then
             Some AddZone.Workflows
-        elif PathHelpers.pathsEqual segment ARCtrl.ArcPathHelper.RunsFolderName then
+        elif PathHelpers.pathsEqualCaseInsensitive segment ARCtrl.ArcPathHelper.RunsFolderName then
             Some AddZone.Runs
         else
             None
@@ -305,7 +311,11 @@ module ArcEntityPathRules =
     let private tryParseCanonicalArcFileTargetFromSegments (segments: string[]) =
         if segments.Length = 0 then
             None
-        elif PathHelpers.pathsEqual segments.[segments.Length - 1] ARCtrl.ArcPathHelper.InvestigationFileName then
+        elif
+            PathHelpers.pathsEqualCaseInsensitive
+                segments.[segments.Length - 1]
+                ARCtrl.ArcPathHelper.InvestigationFileName
+        then
             Some CanonicalArcFileTarget.InvestigationFile
         elif segments.Length >= 3 then
             let fileName = segments.[segments.Length - 1]
@@ -314,35 +324,35 @@ module ArcEntityPathRules =
 
             match tryParseZone folder with
             | None -> None
-            | Some zone when PathHelpers.pathsEqual fileName (zoneEntityFileName zone) ->
+            | Some zone when PathHelpers.pathsEqualCaseInsensitive fileName (zoneEntityFileName zone) ->
                 Some(CanonicalArcFileTarget.EntityFile(zone, identifier))
-            | Some zone when PathHelpers.pathsEqual fileName ARCtrl.ArcPathHelper.DatamapFileName ->
+            | Some zone when PathHelpers.pathsEqualCaseInsensitive fileName ARCtrl.ArcPathHelper.DatamapFileName ->
                 Some(CanonicalArcFileTarget.DataMapFile(zone, identifier))
             | Some _ -> None
         else
             None
 
     let private isCanonicalArcFileName (fileName: string) =
-        PathHelpers.pathsEqual fileName ARCtrl.ArcPathHelper.InvestigationFileName
-        || PathHelpers.pathsEqual fileName ARCtrl.ArcPathHelper.StudyFileName
-        || PathHelpers.pathsEqual fileName ARCtrl.ArcPathHelper.AssayFileName
-        || PathHelpers.pathsEqual fileName ARCtrl.ArcPathHelper.WorkflowFileName
-        || PathHelpers.pathsEqual fileName ARCtrl.ArcPathHelper.RunFileName
-        || PathHelpers.pathsEqual fileName ARCtrl.ArcPathHelper.DatamapFileName
+        PathHelpers.pathsEqualCaseInsensitive fileName ARCtrl.ArcPathHelper.InvestigationFileName
+        || PathHelpers.pathsEqualCaseInsensitive fileName ARCtrl.ArcPathHelper.StudyFileName
+        || PathHelpers.pathsEqualCaseInsensitive fileName ARCtrl.ArcPathHelper.AssayFileName
+        || PathHelpers.pathsEqualCaseInsensitive fileName ARCtrl.ArcPathHelper.WorkflowFileName
+        || PathHelpers.pathsEqualCaseInsensitive fileName ARCtrl.ArcPathHelper.RunFileName
+        || PathHelpers.pathsEqualCaseInsensitive fileName ARCtrl.ArcPathHelper.DatamapFileName
 
     /// The outdated DataMap file name. Loading an ARC renames such a file to `isa.datamap.xlsx`.
     let legacyDataMapFileName = "isa_datamap"
 
     /// Metadata files that ARC loading reads directly inside an entity folder.
     let isEntityMetadataFileName zone fileName =
-        PathHelpers.pathsEqual fileName (zoneEntityFileName zone)
-        || PathHelpers.pathsEqual fileName ARCtrl.ArcPathHelper.DatamapFileName
-        || PathHelpers.pathsEqual fileName legacyDataMapFileName
+        PathHelpers.pathsEqualCaseInsensitive fileName (zoneEntityFileName zone)
+        || PathHelpers.pathsEqualCaseInsensitive fileName ARCtrl.ArcPathHelper.DatamapFileName
+        || PathHelpers.pathsEqualCaseInsensitive fileName legacyDataMapFileName
         || match zone with
-           | Workflows -> PathHelpers.pathsEqual fileName ARCtrl.ArcPathHelper.WorkflowCWLFileName
+           | Workflows -> PathHelpers.pathsEqualCaseInsensitive fileName ARCtrl.ArcPathHelper.WorkflowCWLFileName
            | Runs ->
-               PathHelpers.pathsEqual fileName ARCtrl.ArcPathHelper.RunCWLFileName
-               || PathHelpers.pathsEqual fileName ARCtrl.ArcPathHelper.RunYMLFileName
+               PathHelpers.pathsEqualCaseInsensitive fileName ARCtrl.ArcPathHelper.RunCWLFileName
+               || PathHelpers.pathsEqualCaseInsensitive fileName ARCtrl.ArcPathHelper.RunYMLFileName
            | _ -> false
 
     /// True for a path segment named ".git", ignoring case.
@@ -382,7 +392,7 @@ module ArcEntityPathRules =
             | [| name |] ->
                 mayBeFile
                 && (PathHelpers.pathMatchesAny structuralRootFileNames name
-                    || PathHelpers.pathsEqual name ".gitattributes")
+                    || PathHelpers.pathsEqualCaseInsensitive name ".gitattributes")
             | [| zoneSegment; name |] ->
                 mayBeFolder
                 && isAddZoneSegment zoneSegment
@@ -391,10 +401,10 @@ module ArcEntityPathRules =
                 match tryParseZone zoneSegment with
                 | Some zone ->
                     mayBeFile
-                    && (PathHelpers.pathsEqual fileName (zoneEntityFileName zone)
-                        || PathHelpers.pathsEqual fileName ARCtrl.ArcPathHelper.DatamapFileName
+                    && (PathHelpers.pathsEqualCaseInsensitive fileName (zoneEntityFileName zone)
+                        || PathHelpers.pathsEqualCaseInsensitive fileName ARCtrl.ArcPathHelper.DatamapFileName
                         || (zone = Workflows
-                            && PathHelpers.pathsEqual fileName ARCtrl.ArcPathHelper.WorkflowCWLFileName)
+                            && PathHelpers.pathsEqualCaseInsensitive fileName ARCtrl.ArcPathHelper.WorkflowCWLFileName)
                         || (zone = Runs
                             && PathHelpers.pathMatchesAny
                                 [
@@ -425,7 +435,9 @@ module ArcEntityPathRules =
             | [| singleSegment |] ->
                 match tryParseZone singleSegment with
                 | Some _ -> DeletePathClassification.DisallowedTarget normalizedRelativePath
-                | None when PathHelpers.pathsEqual singleSegment ARCtrl.ArcPathHelper.InvestigationFileName ->
+                | None when
+                    PathHelpers.pathsEqualCaseInsensitive singleSegment ARCtrl.ArcPathHelper.InvestigationFileName
+                    ->
                     DeletePathClassification.CanonicalFileTarget(
                         CanonicalArcFileTarget.InvestigationFile,
                         normalizedRelativePath
@@ -439,19 +451,19 @@ module ArcEntityPathRules =
                 | None -> DeletePathClassification.GenericTarget normalizedRelativePath
             | [| zoneSegment; identifier; fileName |] ->
                 match tryParseZone zoneSegment with
-                | Some zone when PathHelpers.pathsEqual fileName (zoneEntityFileName zone) ->
+                | Some zone when PathHelpers.pathsEqualCaseInsensitive fileName (zoneEntityFileName zone) ->
                     DeletePathClassification.CanonicalFileTarget(
                         CanonicalArcFileTarget.EntityFile(zone, identifier),
                         normalizedRelativePath
                     )
-                | Some zone when PathHelpers.pathsEqual fileName ARCtrl.ArcPathHelper.DatamapFileName ->
+                | Some zone when PathHelpers.pathsEqualCaseInsensitive fileName ARCtrl.ArcPathHelper.DatamapFileName ->
                     DeletePathClassification.CanonicalFileTarget(
                         CanonicalArcFileTarget.DataMapFile(zone, identifier),
                         normalizedRelativePath
                     )
                 | Some zone -> DeletePathClassification.AddZoneDescendantTarget(zone, normalizedRelativePath)
                 | None ->
-                    if PathHelpers.pathsEqual fileName ARCtrl.ArcPathHelper.InvestigationFileName then
+                    if PathHelpers.pathsEqualCaseInsensitive fileName ARCtrl.ArcPathHelper.InvestigationFileName then
                         DeletePathClassification.CanonicalFileTarget(
                             CanonicalArcFileTarget.InvestigationFile,
                             normalizedRelativePath
@@ -630,7 +642,11 @@ module ArcEntityPathRules =
                     else
                         match tryParseZone singleSegment with
                         | Some zone -> RenamePathClassification.AddZoneRootTarget(zone, normalizedRelativePath)
-                        | None when PathHelpers.pathsEqual singleSegment ARCtrl.ArcPathHelper.InvestigationFileName ->
+                        | None when
+                            PathHelpers.pathsEqualCaseInsensitive
+                                singleSegment
+                                ARCtrl.ArcPathHelper.InvestigationFileName
+                            ->
                             RenamePathClassification.InvestigationFileTarget normalizedRelativePath
                         | None -> RenamePathClassification.GenericTarget normalizedRelativePath
                 | [| zoneSegment; identifier |] ->
@@ -641,13 +657,17 @@ module ArcEntityPathRules =
                     | None -> RenamePathClassification.GenericTarget normalizedRelativePath
                 | [| zoneSegment; identifier; fileName |] ->
                     match tryParseZone zoneSegment with
-                    | Some zone when PathHelpers.pathsEqual fileName (zoneEntityFileName zone) ->
+                    | Some zone when PathHelpers.pathsEqualCaseInsensitive fileName (zoneEntityFileName zone) ->
                         RenamePathClassification.CanonicalEntityFileTarget(zone, identifier, normalizedRelativePath)
-                    | Some zone when PathHelpers.pathsEqual fileName ARCtrl.ArcPathHelper.DatamapFileName ->
+                    | Some zone when PathHelpers.pathsEqualCaseInsensitive fileName ARCtrl.ArcPathHelper.DatamapFileName ->
                         RenamePathClassification.CanonicalDataMapFileTarget(zone, identifier, normalizedRelativePath)
                     | _ -> RenamePathClassification.GenericTarget normalizedRelativePath
                 | _ ->
-                    if PathHelpers.pathsEqual normalizedRelativePath ARCtrl.ArcPathHelper.InvestigationFileName then
+                    if
+                        PathHelpers.pathsEqualCaseInsensitive
+                            normalizedRelativePath
+                            ARCtrl.ArcPathHelper.InvestigationFileName
+                    then
                         RenamePathClassification.InvestigationFileTarget normalizedRelativePath
                     else
                         RenamePathClassification.GenericTarget normalizedRelativePath

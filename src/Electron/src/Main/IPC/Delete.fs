@@ -70,16 +70,16 @@ module ArcDeleteHelper =
         function
         | ArcFiles.Assay assay ->
             fileType = ArcFilesDiscriminate.Assay
-            && PathHelpers.pathsEqual assay.Identifier identifier
+            && PathHelpers.pathsEqualCaseInsensitive assay.Identifier identifier
         | ArcFiles.Study(study, _) ->
             fileType = ArcFilesDiscriminate.Study
-            && PathHelpers.pathsEqual study.Identifier identifier
+            && PathHelpers.pathsEqualCaseInsensitive study.Identifier identifier
         | ArcFiles.Workflow workflow ->
             fileType = ArcFilesDiscriminate.Workflow
-            && PathHelpers.pathsEqual workflow.Identifier identifier
+            && PathHelpers.pathsEqualCaseInsensitive workflow.Identifier identifier
         | ArcFiles.Run run ->
             fileType = ArcFilesDiscriminate.Run
-            && PathHelpers.pathsEqual run.Identifier identifier
+            && PathHelpers.pathsEqualCaseInsensitive run.Identifier identifier
         | ArcFiles.Investigation _
         | ArcFiles.DataMap _
         | ArcFiles.Template _ -> false

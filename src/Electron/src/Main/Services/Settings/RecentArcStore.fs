@@ -5,7 +5,6 @@ open System
 open Fable.Core
 open Fable.Core.JsInterop
 open Arcitisa.Components.Shared
-open Arcitisa.Electron.Shared.FileIOHelper
 
 [<Literal>]
 let private recentArcsSettingsFileName = "recent-arcs.json"
@@ -110,7 +109,8 @@ type RecentARCStore() =
             let arc = Helpers.toPointer (PathHelpers.getFileName path) path true
 
             let remainingArcs =
-                this.RecentArcsState |> Array.filter (fun arc -> not (pathsEqual arc.path path))
+                this.RecentArcsState
+                |> Array.filter (fun arc -> not (PathHelpers.pathsEqualCaseSensitive arc.path path))
 
             let next = Array.append [| arc |] remainingArcs
             this.SetState next
@@ -121,7 +121,7 @@ type RecentARCStore() =
             this.RecentArcsState
         else
             this.RecentArcsState
-            |> Array.filter (fun arc -> not (pathsEqual arc.path path))
+            |> Array.filter (fun arc -> not (PathHelpers.pathsEqualCaseSensitive arc.path path))
             |> this.SetState
 
             this.RecentArcsState
@@ -132,7 +132,7 @@ type RecentARCStore() =
         else
             this.RecentArcsState
             |> Array.map (fun arc ->
-                if pathsEqual arc.path path then
+                if PathHelpers.pathsEqualCaseSensitive arc.path path then
                     Helpers.toPointer arc.name arc.path false
                 else
                     arc

@@ -919,7 +919,7 @@ let private tryBuildGenericMovePlan (request: MovePathRequest) : Result<GenericM
     match sourcePath, targetPath with
     | Error validationError, _
     | _, Error validationError -> Error(exn validationError)
-    | Ok sourcePath, Ok targetPath when PathHelpers.pathsEqual sourcePath targetPath ->
+    | Ok sourcePath, Ok targetPath when PathHelpers.pathsEqualCaseInsensitive sourcePath targetPath ->
         Error(exn "Move target is identical to the current path.")
     | Ok sourcePath, Ok targetPath ->
         Ok {

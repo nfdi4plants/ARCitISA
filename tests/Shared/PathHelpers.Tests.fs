@@ -31,11 +31,21 @@ let tests =
                 "assays/assay_01"
                 "Relative paths should not keep leading or trailing separators."
 
-        testCase "pathsEqual stays case-insensitive for shared callers"
+        testCase "pathsEqualCaseInsensitive normalizes the paths and ignores letter case"
         <| fun _ ->
             Expect.isTrue
-                (PathHelpers.pathsEqual @"C:\Repo\Assays\A" "c:/repo/assays/a/")
+                (PathHelpers.pathsEqualCaseInsensitive @"C:\Repo\Assays\A" "c:/repo/assays/a/")
                 "Comparison should ignore slash direction, trailing slash, and casing."
+
+        testCase "pathsEqualCaseSensitive normalizes the same way and keeps letter case"
+        <| fun _ ->
+            Expect.isTrue
+                (PathHelpers.pathsEqualCaseSensitive @"C:\Repo\Assays\A" "C:/Repo/Assays/A/")
+                "Comparison should ignore slash direction and a trailing slash."
+
+            Expect.isFalse
+                (PathHelpers.pathsEqualCaseSensitive @"C:\Repo\Assays\A" "c:/repo/assays/a/")
+                "Comparison should keep letter case."
 
         testCase "resolveArcPreviewPath redirects assay datamaps"
         <| fun _ ->

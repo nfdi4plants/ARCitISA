@@ -154,7 +154,7 @@ Vitest.describe (
 
                         let dataMapIsLoadedInFileTree =
                             vault.FileTree.Writer.Tree.Entries
-                            |> Seq.exists (fun entry -> PathHelpers.pathsEqual entry.path dataMapPath)
+                            |> Seq.exists (fun entry -> PathHelpers.pathsEqualCaseInsensitive entry.path dataMapPath)
 
                         Vitest.expect(dataMapIsLoadedInFileTree).toBe (true)
 
