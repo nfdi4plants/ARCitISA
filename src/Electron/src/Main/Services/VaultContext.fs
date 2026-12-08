@@ -1,7 +1,7 @@
 /// What the Sync, FileWatcher, LargeObjects and FileTree services read from their vault.
 module Main.Services.VaultContext
 
-/// Every getter returns the current value, so a service never holds a stale one.
+/// Every getter returns the current value.
 type VaultContext = {
     GetPath: unit -> string option
     GetCaseInsensitive: unit -> bool

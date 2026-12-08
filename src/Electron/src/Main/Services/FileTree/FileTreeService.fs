@@ -4,8 +4,6 @@ open Fable.Core
 open Fable.Electron.Main
 open Main
 open Main.Bindings
-open Main.IndexedFileTree
-open Main.FileTreeCreator
 open Main.Bindings.Filesystem
 open Main.Bindings.Path
 open Main.Services.FileSystem

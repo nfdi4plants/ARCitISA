@@ -5,7 +5,7 @@ open Fable.Core
 open Main.Services.FileWatcher.FileWatcherTypes
 
 /// What the service reads from the vault and calls through it, such as the sync request, besides the shared getters
-/// of the VaultContext. Each getter runs at call time, so the service never holds a stale value.
+/// of the VaultContext. Each getter runs at call time.
 type FileWatcherContext = {
     AdvanceRootToken: unit -> unit
     IsCloseApproved: unit -> bool
