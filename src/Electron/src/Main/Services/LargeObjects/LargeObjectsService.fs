@@ -274,9 +274,9 @@ type LargeObjectsService(window: BrowserWindow, vault: VaultContext, canRevalida
                         relativeDirectories |> Array.map (PathKey.ofPath caseInsensitive) |> Set.ofArray
 
                     let parentKeyOf (path: string) =
-                        match path.LastIndexOf '/' with
-                        | -1 -> PathKey.ofPath caseInsensitive ""
-                        | position -> PathKey.ofPath caseInsensitive (path.Substring(0, position))
+                        PathKey.ofPath
+                            caseInsensitive
+                            (PathHelpers.tryGetParentPathKeepingWhitespace path |> Option.defaultValue "")
 
                     let candidates =
                         ready.Entries

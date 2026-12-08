@@ -7578,4 +7578,25 @@ Vitest.describe (
                         Vitest.expect(found).toBe true
                     })
             )
+
+        // The focus watcher restart reads these two through CanRevalidateFileTree, like the large object check.
+        for name, setCondition in
+            [
+                "an ARC that is still initializing", (fun (vault: ArcVault) -> vault.isInitializingArc <- true)
+                "a vault without an ARC path", (fun (vault: ArcVault) -> vault.path <- None)
+            ] do
+            Vitest.test (
+                $"{name} blocks the focus checks",
+                fun () ->
+                    withLifecycleVault (fun vault -> promise {
+                        do! expectBaseline vault
+                        setCondition vault
+
+                        Vitest.expect(focusChecks vault).toEqual {|
+                            Sync = false
+                            WatcherRestart = false
+                            GitState = false
+                        |}
+                    })
+            )
 )

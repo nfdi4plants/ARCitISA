@@ -164,7 +164,7 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
     member internal this.PublishMemoryChange(removedPath: string, changedPaths: string[]) =
         this.RecordFileRevisions(Array.distinct (Array.append [| removedPath |] changedPaths))
 
-        if changedPaths.Length > 0 && not (window.isDestroyed ()) then
+        if changedPaths.Length > 0 then
             WindowSend.send<IArcSyncRendererApi>
                 window
                 (fun api ->

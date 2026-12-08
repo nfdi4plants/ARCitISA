@@ -295,11 +295,7 @@ let private createExternalFileImportPlan isCancellationRequested targetDirectory
     let foldersWithContent =
         System.Collections.Generic.HashSet<string>(
             entries
-            |> Seq.choose (fun entry ->
-                match entry.RelativePath.LastIndexOf '/' with
-                | -1 -> None
-                | index -> Some(entry.RelativePath.Substring(0, index))
-            )
+            |> Seq.choose (fun entry -> PathHelpers.tryGetParentPath entry.RelativePath)
         )
 
     let emptyFolders =
@@ -750,11 +746,7 @@ let createdPathChain (parentPath: string) (targetPath: string) : string list =
     let parent = PathHelpers.normalizeCanonicalRelativePath parentPath
     let target = PathHelpers.normalizeCanonicalRelativePath targetPath
 
-    let parentDepth =
-        if String.IsNullOrWhiteSpace parent then
-            0
-        else
-            parent.Split('/').Length
+    let parentDepth = Arcitisa.Electron.Shared.FileIOHelper.getPathDepth parent
 
     let segments = target.Split('/')
 
@@ -819,10 +811,10 @@ let private classifyDeleteTargetOnDiskAsync arcPath relativePath = promise {
                 else
                     ArcEntityPathRules.DeletePathClassification.GenericTarget path
         with error ->
-            match tryGetNodeErrorCode error with
-            | Some "ENOENT"
-            | Some "ENOTDIR" -> return target
-            | _ -> return raise error
+            if isMissingPathError error then
+                return target
+            else
+                return raise error
     | _ -> return target
 }
 

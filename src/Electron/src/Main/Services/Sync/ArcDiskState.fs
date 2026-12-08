@@ -4,6 +4,7 @@ module Main.Services.Sync.ArcDiskState
 open Main.ARCtrlExtensions
 open Main.Bindings.Filesystem
 open Main.Bindings.Path
+open Main.Services.FileSystem
 open Arcitisa.Components.Shared
 
 /// The stat data that tells two versions of a file apart. Reading it needs no workbook parsing.
@@ -23,12 +24,6 @@ type ArcDiskChange =
     | Changed of relativePath: string
     | Removed of relativePath: string
 
-let private hasVanished (error: exn) =
-    match tryGetNodeErrorCode error with
-    | Some "ENOENT"
-    | Some "ENOTDIR" -> true
-    | _ -> false
-
 let internal scanWithAsync
     (readEntries: string -> ReaddirOptions -> Fable.Core.JS.Promise<Dirent[]>)
     (statFile: string -> Fable.Core.JS.Promise<Stats>)
@@ -42,7 +37,7 @@ let internal scanWithAsync
             try
                 return! readEntries path options
             with error ->
-                if path <> arcPath && hasVanished error then
+                if path <> arcPath && FileSystemIO.isMissingPathError error then
                     return [||]
                 else
                     return raise error
@@ -65,7 +60,7 @@ let internal scanWithAsync
                             }
                         }
                 with error ->
-                    if hasVanished error then
+                    if FileSystemIO.isMissingPathError error then
                         return None
                     else
                         return raise error
