@@ -395,7 +395,7 @@ const LfsContextMenuFileExplorer = () => {
   );
 };
 
-const CopyPathDefaultFileExplorer = () => {
+const CopyPathDefaultFileExplorer = ({ onCopyPathError }: { onCopyPathError?: (arg0: string, arg1: Error) => void }) => {
   const items = React.useMemo(
     () => ofArray([FileTree_createFile("Relative File", "studies/A/file.txt", FileItemIcon_Document$())]),
     [],
@@ -403,7 +403,7 @@ const CopyPathDefaultFileExplorer = () => {
 
   return (
     <div className="swt:p-4">
-      <FileExplorer initialItems={items} />
+      <FileExplorer initialItems={items} onCopyPathError={onCopyPathError} />
     </div>
   );
 };
@@ -551,24 +551,27 @@ const lfsRowLabel = (canvasElement: HTMLElement, id: string) => {
   return within(row).getByText(lfsRowName);
 };
 
-const installClipboardMock = () => {
-  const writeText = fn(async () => undefined);
+const installClipboardMock = (writeTextImpl: () => Promise<unknown> = async () => undefined) => {
+  const writeText = fn(writeTextImpl);
+  const previous = Object.getOwnPropertyDescriptor(navigator, "clipboard");
   Object.defineProperty(navigator, "clipboard", {
     value: { writeText },
     configurable: true,
     writable: true,
   });
 
-  return writeText;
+  const restore = () => {
+    if (previous) {
+      Object.defineProperty(navigator, "clipboard", previous);
+    } else {
+      delete (navigator as { clipboard?: unknown }).clipboard;
+    }
+  };
+
+  return { writeText, restore };
 };
 
-const expectContextMenuCopy = async (
-  canvasElement: HTMLElement,
-  itemLabel: string,
-  menuLabel: string,
-  expectedText: string,
-) => {
-  const writeText = installClipboardMock();
+const openContextMenuEntry = async (canvasElement: HTMLElement, itemLabel: string, menuLabel: string) => {
   const canvas = within(canvasElement);
   const targetFile = await canvas.findByText(itemLabel);
   const fileItem = targetFile.closest("[data-file-item-id]");
@@ -581,8 +584,22 @@ const expectContextMenuCopy = async (
 
   fireEvent.contextMenu(fileItem, { clientX: 30, clientY: 30, bubbles: true });
   await userEvent.click(await screen.findByText(menuLabel));
+};
 
-  await waitFor(() => expect(writeText).toHaveBeenCalledWith(expectedText));
+const expectContextMenuCopy = async (
+  canvasElement: HTMLElement,
+  itemLabel: string,
+  menuLabel: string,
+  expectedText: string,
+) => {
+  const { writeText, restore } = installClipboardMock();
+
+  try {
+    await openContextMenuEntry(canvasElement, itemLabel, menuLabel);
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(expectedText));
+  } finally {
+    restore();
+  }
 };
 
 const expectLongNameControlsToStayVisible = async (canvasElement: HTMLElement, itemName: string) => {
@@ -1151,6 +1168,28 @@ export const CopyRelativePathUsesProvidedResolver: StoryObj<typeof CopyPathResol
 
   play: async ({ canvasElement }) => {
     await expectContextMenuCopy(canvasElement, "Absolute File", "Copy Relative Path", "studies/A/file.txt");
+  },
+};
+
+export const CopyPathReportsClipboardFailure: StoryObj<typeof CopyPathDefaultFileExplorer> = {
+  args: { onCopyPathError: fn() },
+  render: (args) => <CopyPathDefaultFileExplorer {...args} />,
+
+  // Storybook calls the returned restore after the story, also when play fails.
+  beforeEach: () =>
+    installClipboardMock(async () => {
+      throw new Error("Clipboard blocked");
+    }).restore,
+
+  play: async ({ args, canvasElement }) => {
+    await openContextMenuEntry(canvasElement, "Relative File", "Copy Path");
+
+    await waitFor(() =>
+      expect(args.onCopyPathError).toHaveBeenCalledWith(
+        "studies/A/file.txt",
+        expect.objectContaining({ message: "Clipboard blocked" }),
+      ),
+    );
   },
 };
 

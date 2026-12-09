@@ -5,6 +5,7 @@ open Renderer.Context.LfsActivityContext
 open Renderer.Components.LeftSidebar.FileExplorer.Helper
 open Renderer.Components.LeftSidebar.FileExplorer.FileTreeContextMenu
 open Arcitisa.Components.Page.FileExplorer.Types
+open Arcitisa.Components.Primitive.ErrorModal.Types
 open Arcitisa.Components.Shared
 open Arcitisa.Electron.Shared.FileIOTypes
 open Vitest
@@ -280,7 +281,7 @@ Vitest.describe (
 
                 try
                     let item = createFileItem "protocol.md" (Some "assays/AssayA/protocol.md")
-                    let menuItems = copyPathContextMenuItems (Some "C:\\arc-root") item
+                    let menuItems = copyPathContextMenuItems ignore (Some "C:\\arc-root") item
 
                     Vitest.expect(labels menuItems).toEqual ([| "Copy Path"; "Copy Relative Path" |])
 
@@ -297,6 +298,44 @@ Vitest.describe (
                                 "assays/AssayA/protocol.md"
                             |]
                         )
+                finally
+                    Vitest.vi.unstubAllGlobals ()
+            }
+        )
+
+        Vitest.test (
+            "a failed clipboard write shows the Copy path failed dialog",
+            fun () -> promise {
+                let errors = ResizeArray<ErrorModalRequest>()
+
+                Vitest.vi.stubGlobal (
+                    "navigator",
+                    box {|
+                        clipboard = {|
+                            writeText = fun (_: string) -> promise { return failwith "Clipboard blocked" }
+                        |}
+                    |}
+                )
+
+                try
+                    let item = createFileItem "protocol.md" (Some "assays/AssayA/protocol.md")
+
+                    let config = {
+                        createContextMenuConfig () with
+                            enqueueError = errors.Add
+                    }
+
+                    let copyPathItem =
+                        createComposedContextMenuItems config item
+                        |> List.find (fun menuItem -> menuItem.Label = "Copy Path")
+
+                    copyPathItem.OnClick()
+
+                    do! Promise.sleep 0
+
+                    Vitest.expect(errors.Count).toEqual (1)
+                    Vitest.expect(errors[0].Title).toEqual ("Copy path failed")
+                    Vitest.expect(errors[0].Message).toEqual ("Failed to copy path: Clipboard blocked")
                 finally
                     Vitest.vi.unstubAllGlobals ()
             }
