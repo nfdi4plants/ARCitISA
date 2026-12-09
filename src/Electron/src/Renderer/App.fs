@@ -155,6 +155,7 @@ let private LeftActionButtons (leftSidebarTarget: LeftSidebarPage) setLeftSideba
         Arcitisa.Components.Composite.Layout.LeftSidebarContext.useLeftSidebarCtx ()
 
     let pageStateCtx = Renderer.Context.PageStateContext.usePageStateCtx ()
+    let navigation = Renderer.Components.Helper.FileNavigation.useFileNavigation ()
     let appStateCtx = Renderer.Context.AppStateContext.useAppStateCtx ()
     let errorCtx = useErrorModalCtx ()
     let newArcModalIsOpen, setNewArcModalIsOpen = React.useState false
@@ -176,7 +177,7 @@ let private LeftActionButtons (leftSidebarTarget: LeftSidebarPage) setLeftSideba
 
     let toggleValidationBrowser () =
         if validationBrowserActive then
-            pageStateCtx.setState None
+            navigation.CloseFile() |> Promise.start
         else
             pageStateCtx.setState (Some PageState.ValidationPackageBrowser)
 
@@ -193,7 +194,7 @@ let private LeftActionButtons (leftSidebarTarget: LeftSidebarPage) setLeftSideba
     // Every open gets a new request id, so the page mounts new and loads its data again.
     let toggleProvenanceGraph () =
         if provenanceGraphActive then
-            pageStateCtx.setState None
+            navigation.CloseFile() |> Promise.start
         else
             pageStateCtx.setState (Some(PageState.ProvenanceGraphPage(System.Guid.NewGuid().ToString())))
 

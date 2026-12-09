@@ -276,3 +276,56 @@ let verifyReleaseAssets (dir: string) =
 
 let storybook () =
     run "npm" [ "run"; "build:storybook" ] ProjectPaths.componentsPath
+
+let private readReleaseTesters () =
+    File.ReadAllLines ProjectPaths.releaseTestersPath
+    |> Array.map (fun line -> line.Trim().TrimStart('@'))
+    |> Array.filter (fun line -> line <> "" && not (line.StartsWith "#"))
+    |> Array.toList
+
+/// Tells the testers about a published prerelease. The first prerelease of X.Y.Z opens the discussion
+/// "Testing X.Y.Z", every later one adds a comment to it. Everyone in .github/release-testers.txt is mentioned.
+/// With isDryRun the text is printed instead of posted.
+let announcePrerelease (token: string) (version: Changelog.Version) (notes: string) (isDryRun: bool) =
+    let upcoming = version.Version.WithoutPrereleaseOrMetadata()
+    let title = $"Testing {upcoming}"
+    let testers = readReleaseTesters ()
+
+    if testers.IsEmpty then
+        printRedfn "Nobody is listed in %s, so the announcement mentions nobody." ProjectPaths.releaseTestersPath
+
+    let announcement =
+        [
+            $"## {version.Version}"
+            ""
+            $"Download: {projectRepo}/releases/tag/{version.Version}"
+            ""
+            notes
+            if not testers.IsEmpty then
+                ""
+
+                testers
+                |> List.map (fun tester -> $"@{tester}")
+                |> String.concat " "
+                |> sprintf "cc %s"
+        ]
+        |> String.concat "\n"
+
+    let category, discussionId =
+        GitHub.findDiscussion token releaseTestingCategory title
+
+    match discussionId with
+    | Some _ when isDryRun ->
+        printGreenfn "Dry run: would add this comment to the discussion \"%s\":\n\n%s" title announcement
+    | Some discussionId ->
+        let url = GitHub.addDiscussionComment token discussionId announcement
+        printGreenfn "Announced %O in %s" version.Version url
+    | None ->
+        let body =
+            $"Prereleases of {upcoming} are ready for testing. Each one is announced in this discussion until {upcoming} is released. Please report problems as a comment here or as an issue.\n\n{announcement}"
+
+        if isDryRun then
+            printGreenfn "Dry run: would open the discussion \"%s\" in \"%s\":\n\n%s" title releaseTestingCategory body
+        else
+            let url = GitHub.createDiscussion token category title body
+            printGreenfn "Announced %O in the new discussion %s" version.Version url
