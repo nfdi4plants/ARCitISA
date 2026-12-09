@@ -104,6 +104,115 @@ let tryFindLastVersion (content: string) =
 
     apply lines
 
+let private trimBlankLines (lines: string list) =
+    lines
+    |> List.skipWhile String.IsNullOrWhiteSpace
+    |> List.rev
+    |> List.skipWhile String.IsNullOrWhiteSpace
+    |> List.rev
+
+/// Every version heading with the lines below it, in file order.
+/// Headings that are not valid semver are left out, since no release can refer to them.
+let private versionSections (content: string) =
+    let isVersionLine line = (tryCheckVersionLine line).IsSome
+
+    let rec collect sections (lines: string list) =
+        match lines with
+        | [] -> List.rev sections
+        | line :: rest when isVersionLine line ->
+            let body = rest |> List.takeWhile (isVersionLine >> not)
+            let version = (tryCheckVersionLine line).Value.Version
+
+            let sections =
+                match SemVersion.TryParse(version, SemVersionStyles.Strict) with
+                | true, version -> (version, body) :: sections
+                | false, _ -> sections
+
+            collect sections (List.skip body.Length rest)
+        | _ :: rest -> collect sections rest
+
+    content.Replace("\r\n", "\n").Split('\n') |> Array.toList |> collect []
+
+/// The change types in the order of the CHANGELOG.md header.
+let private changeTypes = [
+    "Added"
+    "Changed"
+    "Deprecated"
+    "Removed"
+    "Fixed"
+    "Security"
+]
+
+let private tryChangeType (heading: string) =
+    changeTypes
+    |> List.tryFind (fun changeType -> Regex.IsMatch(heading, $@"\b{changeType}\b", RegexOptions.IgnoreCase))
+
+/// Splits a version section into the text above its first "###" heading and its "###" groups.
+let private splitGroups (body: string list) =
+    let isGroupHeading (line: string) = line.StartsWith "### "
+
+    let rec groups (lines: string list) =
+        match lines with
+        | heading :: rest ->
+            let content = rest |> List.takeWhile (isGroupHeading >> not)
+
+            (heading.Trim(), trimBlankLines content)
+            :: groups (List.skip content.Length rest)
+        | [] -> []
+
+    let intro = body |> List.takeWhile (isGroupHeading >> not)
+    trimBlankLines intro, groups (List.skip intro.Length body)
+
+/// Joins several version sections into one: the intro texts first, then one group per change type,
+/// so "Added" appears once and lists the entries of every section.
+let private mergeSections (bodies: string list list) =
+    let split = bodies |> List.map splitGroups
+    let intros = split |> List.map fst |> List.filter (List.isEmpty >> not)
+
+    let groups =
+        split
+        |> List.collect snd
+        |> List.groupBy (fun (heading, _) -> tryChangeType heading |> Option.defaultValue heading)
+        |> List.sortBy (fun (key, _) ->
+            changeTypes
+            |> List.tryFindIndex ((=) key)
+            |> Option.defaultValue changeTypes.Length
+        )
+        |> List.choose (fun (_, entries) ->
+            match entries |> List.collect snd with
+            | [] -> None
+            | content -> Some(fst entries.Head, content)
+        )
+
+    [
+        for intro in intros do
+            yield! intro
+            yield ""
+        for heading, content in groups do
+            yield heading
+            yield ""
+            yield! content
+            yield ""
+    ]
+    |> trimBlankLines
+    |> String.concat "\n"
+
+/// The changelog text of a release. A stable version also gets the entries of its prereleases,
+/// so 3.4.0 lists what changed since 3.3.0 and not only what changed since its last release candidate.
+let releaseNotes (content: string) (version: SemVersion) =
+    let sections = versionSections content
+    let own = sections |> List.filter (fun (v, _) -> v = version)
+
+    let prereleases =
+        if version.IsPrerelease then
+            []
+        else
+            sections
+            |> List.filter (fun (v, _) -> v.IsPrerelease && v.WithoutPrereleaseOrMetadata() = version)
+            |> List.sortWith (fun (a, _) (b, _) -> SemVersion.ComparePrecedence(a, b))
+
+    own @ prereleases |> List.map snd |> mergeSections
+
 let getChangelogFile () : string =
     let changelogPath = Path.GetFullPath "CHANGELOG.md"
 

@@ -1,6 +1,7 @@
-/// Opening and closing ARC files as the page. Every entry point (a click in the File Explorer, a Markdown link, the
-/// Close button of an editor toolbar) goes through here, so the leave guard is asked before the selection or the
-/// page changes, and a Cancel leaves both as they are.
+/// Opening ARC files as the page and closing the open page, a file or any other main-area page. Every entry point (a
+/// click in the File Explorer, a Markdown link, the close button of an editor toolbar or a page, the toggles of
+/// pages such as Settings) goes through here, so the leave guard is asked before the selection or the page changes,
+/// and a Cancel leaves both as they are.
 module Renderer.Components.Helper.FileNavigation
 
 open Fable.Core
@@ -45,8 +46,8 @@ let openFileWith (deps: FileNavigationDeps) (path: string) (needsLfsDownload: bo
     return canLeave
 }
 
-/// Closes the open file: after the leave guard, nothing is selected and no page shows. Resolves false when the
-/// user cancelled.
+/// Closes the open page, a file or any other main-area page: after the leave guard, nothing is selected and no page
+/// shows. Resolves false when the user cancelled.
 let closeFileWith (deps: FileNavigationDeps) : JS.Promise<bool> = promise {
     let! canLeave = deps.ConfirmLeave()
 

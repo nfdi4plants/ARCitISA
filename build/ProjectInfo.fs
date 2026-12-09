@@ -33,10 +33,16 @@ module ProjectPaths =
 
     let devManifestPath = Path.GetFullPath "build/manifest.xml"
 
+    let releaseTestersPath = Path.GetFullPath ".github/release-testers.txt"
+
 let developmentUrl = "https://localhost:3000"
 
 let gitOwner = "nfdi4plants"
 let project = "ARCitISA"
 let projectRepo = $"https://github.com/{gitOwner}/{project}"
+
+/// The discussion category where prereleases are announced to the testers.
+/// GitHub cannot create categories through its API, so it has to exist on the Discussions page.
+let releaseTestingCategory = "Release testing"
 
 let componentsPackageName = "@nfdi4plants/arcitisa-components"
