@@ -413,10 +413,6 @@ Vitest.describe (
                             "<divider>"
                             "Add DataMap"
                             "<divider>"
-                            "Add Study"
-                            "Add Assay"
-                            "Add Workflow"
-                            "Add Run"
                             "Add Note"
                             "<divider>"
                             "Rename"
@@ -471,6 +467,35 @@ Vitest.describe (
                         |]
                     )
         )
+
+        let arcCreateFolders = [
+            "Study", "studies"
+            "Assay", "assays"
+            "Workflow", "workflows"
+            "Run", "runs"
+        ]
+
+        for label, folder in arcCreateFolders do
+            Vitest.test (
+                $"Add {label} shows only on the ARC root and the top-level {folder} folder",
+                fun () ->
+                    let labelsFor (path: string) =
+                        createFolderItem (PathHelpers.getNameFromPath path) (Some path)
+                        |> arcCreateContextMenuItems ignore ignore
+                        |> labels
+
+                    for path in [ ""; folder ] do
+                        Vitest.expect(labelsFor path).toContain ($"Add {label}")
+
+                    for path in
+                        [
+                            $"{folder}/Entity1"
+                            $"{folder}/Entity1/dataset"
+                            $"data/{folder}"
+                            yield! arcCreateFolders |> List.map snd |> List.filter ((<>) folder)
+                        ] do
+                        Vitest.expect(labelsFor path).not.toContain ($"Add {label}")
+            )
 
         Vitest.test (
             "root import action targets the empty ARC-relative path",

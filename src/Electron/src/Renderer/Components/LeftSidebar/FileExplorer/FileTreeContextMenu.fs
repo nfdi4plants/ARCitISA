@@ -146,6 +146,13 @@ let copyPathContextMenuItems (enqueueError: ErrorModalRequest -> unit) (arcRootP
     | None -> ()
 ]
 
+/// A new entity always lands in the top-level folder of its kind, for example assays/<name>.
+/// So its "Add" entry shows only on the ARC root and on that folder.
+let private fitsArcCreateLocation (config: ArcCreateKindConfig) (item: FileItem) =
+    item.Path
+    |> Option.exists (PathHelpers.normalizeCanonicalRelativePath >> String.IsNullOrEmpty)
+    || tryGetInlineArcCreateKind "" item = Some config.Kind
+
 let arcCreateContextMenuItems
     (openCreateModal: ArcFilesDiscriminate -> unit)
     (openNoteDialog: FileItem -> unit)
@@ -155,6 +162,7 @@ let arcCreateContextMenuItems
         [
             yield!
                 arcCreateKinds
+                |> List.filter (fun config -> fitsArcCreateLocation config item)
                 |> List.map (fun config ->
                     ContextMenuItem.create $"Add {config.Label}" config.Icon (fun () -> openCreateModal config.Kind)
                 )
