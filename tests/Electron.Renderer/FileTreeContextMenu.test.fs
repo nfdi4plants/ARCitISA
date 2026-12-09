@@ -262,6 +262,47 @@ Vitest.describe (
         )
 
         Vitest.test (
+            "Copy Path copies the full path and Copy Relative Path the ARC-relative path",
+            fun () -> promise {
+                let written = ResizeArray<string>()
+
+                Vitest.vi.stubGlobal (
+                    "navigator",
+                    box {|
+                        clipboard = {|
+                            writeText =
+                                fun (text: string) ->
+                                    written.Add text
+                                    promise { return () }
+                        |}
+                    |}
+                )
+
+                try
+                    let item = createFileItem "protocol.md" (Some "assays/AssayA/protocol.md")
+                    let menuItems = copyPathContextMenuItems (Some "C:\\arc-root") item
+
+                    Vitest.expect(labels menuItems).toEqual ([| "Copy Path"; "Copy Relative Path" |])
+
+                    for menuItem in menuItems do
+                        menuItem.OnClick()
+
+                    do! Promise.sleep 0
+
+                    Vitest
+                        .expect(written.ToArray())
+                        .toEqual (
+                            [|
+                                "C:/arc-root/assays/AssayA/protocol.md"
+                                "assays/AssayA/protocol.md"
+                            |]
+                        )
+                finally
+                    Vitest.vi.unstubAllGlobals ()
+            }
+        )
+
+        Vitest.test (
             "importRevealPaths returns the target and the imported folders only for a completed import",
             fun () ->
                 let reveal result = importRevealPaths result "assays/A"
@@ -326,7 +367,7 @@ Vitest.describe (
                             "Refresh folder"
                             "<divider>"
                             "Copy Path"
-                            "Copy Full Path"
+                            "Copy Relative Path"
                             "<divider>"
                             "New File"
                             "New Folder"
@@ -716,7 +757,7 @@ Vitest.describe (
                             "Open Folder Location"
                             "<divider>"
                             "Copy Path"
-                            "Copy Full Path"
+                            "Copy Relative Path"
                             "<divider>"
                             "Mark Git LFS"
                             "Git LFS: not marked"

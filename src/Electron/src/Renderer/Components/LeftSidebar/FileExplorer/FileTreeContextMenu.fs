@@ -127,14 +127,17 @@ let refreshContextMenuItems (refreshDirectory: FileItem -> unit) (item: FileItem
 ]
 
 let copyPathContextMenuItems (arcRootPath: string option) (item: FileItem) = [
-    match tryGetRelativeItemPath item with
-    | Some relativePath ->
-        ContextMenuItem.create "Copy Path" "swt:fluent--copy-24-regular" (fun () -> copyTextToClipboard relativePath)
-    | None -> ()
-
     match tryGetAbsoluteItemPath arcRootPath item with
     | Some fullPath ->
-        ContextMenuItem.create "Copy Full Path" "swt:fluent--copy-24-regular" (fun () -> copyTextToClipboard fullPath)
+        ContextMenuItem.create "Copy Path" "swt:fluent--copy-24-regular" (fun () -> copyTextToClipboard fullPath)
+    | None -> ()
+
+    match tryGetRelativeItemPath item with
+    | Some relativePath ->
+        ContextMenuItem.create
+            "Copy Relative Path"
+            "swt:fluent--copy-24-regular"
+            (fun () -> copyTextToClipboard relativePath)
     | None -> ()
 ]
 
