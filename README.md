@@ -78,7 +78,9 @@ Want to build on top of ARCitISA's components? Install them directly:
 
 ### 📖 Documentation
 
-You can find indepth documentation on how to use ARCitISA on our [knowledgebase](https://nfdi4plants.github.io/nfdi4plants.knowledgebase/).
+You can find in-depth documentation on how to use ARCitISA on our [knowledge base](https://nfdi4plants.github.io/nfdi4plants.knowledgebase/arcitisa).
+
+There, you can also follow along our tutorial [Viola's Journey](https://nfdi4plants.github.io/nfdi4plants.knowledgebase/start-here/) 🪻
 
 ### 🧭 Other ways to use ARCitISA
 
