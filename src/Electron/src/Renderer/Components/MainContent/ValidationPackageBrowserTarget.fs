@@ -2,6 +2,7 @@ module Renderer.Components.MainContent.ValidationPackageBrowserTarget
 
 open Fable.Core
 open Feliz
+open Renderer.Components.MainContent.ClosablePage
 open ARCtrl.ValidationPackages
 open ARCtrl.Yaml
 open Arcitisa.Components
@@ -156,19 +157,21 @@ let ValidationPackageBrowserTarget () =
         | Error error -> return raise error
     }
 
-    Html.div [
-        prop.className "swt:size-full swt:flex swt:flex-col swt:overflow-hidden"
-        prop.testId "main-content-validation-package-browser"
-        prop.children [
-            match parsingError with
-            | Some error -> ParsingErrorWarning(error, reload)
-            | None -> Html.none
-            ValidationPackageBrowser.ValidationPackageBrowser(
-                config = config,
-                writeConfig = ValidationPackageBrowserHelper.writeConfig onConfigWritten,
-                fetchValidationPackages = fetchValidationPackages,
-                onError = (fun error -> showError error.Message),
-                submitDisabled = parsingError.IsSome
-            )
+    ClosablePage(
+        Html.div [
+            prop.className "swt:size-full swt:flex swt:flex-col swt:overflow-hidden"
+            prop.testId "main-content-validation-package-browser"
+            prop.children [
+                match parsingError with
+                | Some error -> ParsingErrorWarning(error, reload)
+                | None -> Html.none
+                ValidationPackageBrowser.ValidationPackageBrowser(
+                    config = config,
+                    writeConfig = ValidationPackageBrowserHelper.writeConfig onConfigWritten,
+                    fetchValidationPackages = fetchValidationPackages,
+                    onError = (fun error -> showError error.Message),
+                    submitDisabled = parsingError.IsSome
+                )
+            ]
         ]
-    ]
+    )

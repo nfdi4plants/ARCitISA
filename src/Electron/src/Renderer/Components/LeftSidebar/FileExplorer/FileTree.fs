@@ -969,6 +969,9 @@ type FileTree =
                             canDeleteItem = canDeleteItem,
                             onDeleteItem = requestDeleteItem,
                             selectedItemId = fileStateCtx.state.Selection.TreePath,
+                            // Keeps the explorer controlled while nothing is selected, so closing a file or a page
+                            // clears the selection.
+                            selectionControlled = true,
                             includeDefaultContextMenuItems = false,
                             delegateHorizontalScrollToParent = true,
                             truncateOverflowingItemNames = true,

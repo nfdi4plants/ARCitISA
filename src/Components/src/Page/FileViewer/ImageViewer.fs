@@ -4,10 +4,17 @@ open Feliz
 open Fable.Core
 open Fable.Core.JsInterop
 
-module private ImageMetadata =
+module private ImageViewerTypes =
 
-    [<Emit("atob($0).length")>]
-    let byteLength (base64Content: string) : int = jsNative
+    type Dimensions = {
+        ImageUrl: string
+        Width: int
+        Height: int
+    }
+
+    type ExifInfo = { ImageUrl: string; Text: string }
+
+module private ImageMetadata =
 
     [<Import("parse", "exifr")>]
     let parse (dataUrl: string) : JS.Promise<obj> = jsNative
@@ -30,26 +37,54 @@ type ImageViewer =
     static member Main(filetype: string, base64Content: string, path: string) =
         let imageUrl = "data:" + filetype + ";base64," + base64Content
         let failedImageUrl, setFailedImageUrl = React.useState<string option> (None)
-        let exifMetadata, setExifMetadata = React.useState<string option> (None)
-        let dimensions, setDimensions = React.useState<(int * int) option> (None)
-        let fileSize = ImageMetadata.byteLength base64Content / 1024
+        // Each value is kept with the imageUrl it belongs to and shown only for the current one.
+        let exifState, setExifState =
+            React.useState<ImageViewerTypes.ExifInfo option> (None)
+
+        let dimensionsState, setDimensionsState =
+            React.useState<ImageViewerTypes.Dimensions option> (None)
+
+        let exifMetadata =
+            exifState
+            |> Option.filter (fun value -> value.ImageUrl = imageUrl)
+            |> Option.map (fun value -> value.Text)
+
+        let dimensions =
+            dimensionsState
+            |> Option.filter (fun value -> value.ImageUrl = imageUrl)
+            |> Option.map (fun value -> value.Width, value.Height)
+
+        let fileSize = Helper.Base64.byteLength base64Content / 1024
 
         React.useEffect (
             (fun () ->
-                promise {
-                    try
-                        let! parsedMetadata = ImageMetadata.parse imageUrl
+                // A parse that finishes after the content changed or the viewer closed must not set state.
+                let cancelled = ref false
 
-                        if ImageMetadata.isEmpty parsedMetadata then
-                            setExifMetadata (Some "No additional info found.")
-                        else
-                            setExifMetadata (Some(ImageMetadata.stringify parsedMetadata))
-                    with ex ->
-                        setExifMetadata (Some($"No additional info available: {ex.Message}"))
+                promise {
+                    let! text = promise {
+                        try
+                            let! parsedMetadata = ImageMetadata.parse imageUrl
+
+                            return
+                                if ImageMetadata.isEmpty parsedMetadata then
+                                    "No additional info found."
+                                else
+                                    ImageMetadata.stringify parsedMetadata
+                        with ex ->
+                            return $"No additional info available: {ex.Message}"
+                    }
+
+                    if not cancelled.Value then
+                        setExifState (Some { ImageUrl = imageUrl; Text = text })
                 }
                 |> Promise.start
+
+                { new System.IDisposable with
+                    member _.Dispose() = cancelled.Value <- true
+                }
             ),
-            [| box base64Content |]
+            [| box imageUrl |]
         )
 
         Html.div [
@@ -64,18 +99,18 @@ type ImageViewer =
                             prop.alt "Image preview"
                             prop.className "swt:max-h-full swt:max-w-full swt:object-contain"
                             prop.onLoad (fun event ->
-                                setDimensions (
-                                    Some(ImageMetadata.naturalWidth event, ImageMetadata.naturalHeight event)
+                                setDimensionsState (
+                                    Some {
+                                        ImageUrl = imageUrl
+                                        Width = ImageMetadata.naturalWidth event
+                                        Height = ImageMetadata.naturalHeight event
+                                    }
                                 )
                             )
                             prop.onError (fun (_: Browser.Types.Event) -> setFailedImageUrl (Some imageUrl))
                         ]
                         if failedImageUrl = Some imageUrl then
-                            Html.div [
-                                prop.role.alert
-                                prop.className "swt:badge swt:badge-error swt:text-error-content"
-                                prop.text "This file is broken or corrupted."
-                            ]
+                            BrokenFileAlert.BrokenFileAlert()
                     ]
 
                 ]

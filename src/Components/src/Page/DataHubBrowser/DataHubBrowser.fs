@@ -11,7 +11,6 @@ open Arcitisa.Components.Composite.Actionbar.Types
 open Arcitisa.Components.Page.DataHub.DataHubTypes
 open Arcitisa.Components.Api.GitLabApi
 open Arcitisa.Components.Primitive
-open Arcitisa.Components.Primitive.Buttons
 open Arcitisa.Components.Page.MockData.DataHub
 open Arcitisa.Components.Page.DataHubBrowser.sub
 
@@ -271,8 +270,7 @@ type DataHubBrowser =
             ?reloadTrigger: int,
             ?onRender: (ExploreProjectDto -> unit),
             ?projectActionBtns: (ExploreProjectDto -> ButtonInfo[]),
-            ?classNames: string,
-            ?onClose: Browser.Types.MouseEvent -> unit
+            ?classNames: string
         ) =
 
         let user = accounts.UsableActiveUser()
@@ -410,19 +408,7 @@ type DataHubBrowser =
                     "swt:flex swt:flex-col swt:gap-2 swt:p-2 swt:grow swt:overflow-hidden swt:h-full swt:w-full swt:overflow-y-hidden"
             ]
             prop.children [
-                Html.div [
-                    prop.className "swt:flex swt:items-center swt:gap-2"
-                    prop.children [
-                        DataHubBrowser.SectionHeading("Download ARC from DataHUB")
-                        match onClose with
-                        | Some closeFn ->
-                            Html.div [
-                                prop.className "swt:ml-auto"
-                                prop.children [ Buttons.DeleteButton(props = [ prop.onClick closeFn ]) ]
-                            ]
-                        | None -> Html.none
-                    ]
-                ]
+                DataHubBrowser.SectionHeading("Download ARC from DataHUB")
                 // tabs
                 DataHubBrowser.Tabs(
                     model.Tab,

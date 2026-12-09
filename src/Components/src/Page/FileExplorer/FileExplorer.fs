@@ -163,6 +163,7 @@ type FileExplorer =
             ?canDeleteItem: FileItem -> bool,
             ?onDeleteItem: FileItem -> unit,
             ?selectedItemId: string option,
+            ?selectionControlled: bool,
             ?onDirectoryExpansionChange: FileItem -> bool -> unit,
             ?onExpansionChange: FileItem -> bool -> unit,
             ?delegateHorizontalScrollToParent: bool,
@@ -226,8 +227,14 @@ type FileExplorer =
         let expandedIds = defaultArg expandedIds model.ExpandedIds
         let selectedPropId = selectedItemId |> Option.bind id
 
+        // Fable passes selectedItemId = None as undefined, which looks like a missing prop. selectionControlled = true
+        // keeps the selection controlled while the parent has nothing selected, so the explorer does not show its own
+        // last selection.
+        let isSelectionControlled =
+            defaultArg selectionControlled false || selectedItemId.IsSome
+
         let selectedId =
-            if selectedItemId.IsSome then
+            if isSelectionControlled then
                 selectedPropId
             else
                 model.SelectedId
@@ -271,7 +278,7 @@ type FileExplorer =
             Rows = rows
             ExpandedIds = expandedIds
             IsExpansionControlled = isExpansionControlled
-            IsSelectionControlled = selectedItemId.IsSome
+            IsSelectionControlled = isSelectionControlled
             OnItemClick = onItemClick
             OnDirectoryExpansionChange = onDirectoryExpansionChange
             OnExpandedIdsChange = onExpandedIdsChange

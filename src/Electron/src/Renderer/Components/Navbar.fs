@@ -324,6 +324,7 @@ type Navbar =
     [<ReactComponent>]
     static member private SettingsButton() =
         let pageStateCtx = Renderer.Context.PageStateContext.usePageStateCtx ()
+        let navigation = Renderer.Components.Helper.FileNavigation.useFileNavigation ()
 
         let isActive =
             match pageStateCtx.state with
@@ -332,7 +333,7 @@ type Navbar =
 
         let onToggleSettings _ =
             if isActive then
-                pageStateCtx.setState None
+                navigation.CloseFile() |> Promise.start
             else
                 pageStateCtx.setState (Some(PageState.SettingsPage(None, System.Guid.NewGuid().ToString())))
 
