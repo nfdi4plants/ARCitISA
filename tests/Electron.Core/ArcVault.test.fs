@@ -2281,6 +2281,27 @@ Vitest.describe (
         )
 
         Vitest.test (
+            "a watcher add event pushes no content change",
+            fun () ->
+                withTempArc
+                    ignore
+                    (fun arcPath -> promise {
+                        let windowState = createTestWindow (testWindowOptions 144)
+                        let vault = ArcVault(windowState.Window)
+                        vault.path <- Some arcPath
+                        do! vault.FileTree.EnqueueFileTreeScan()
+                        do! writeWatcherTextFileAsync (join [| arcPath; "tree-added.txt" |]) "added"
+
+                        do!
+                            vault.FileWatcher.ApplyWatcherFileTreeEvents [
+                                watcherEvent arcPath "add" "tree-added.txt"
+                            ]
+
+                        Vitest.expect(sentMessageTexts windowState "fileContentChanged").toEqual [||]
+                    })
+        )
+
+        Vitest.test (
             "a job that changes a zone and a new entity folder pushes one update with the zone first",
             fun () ->
                 withTempArc

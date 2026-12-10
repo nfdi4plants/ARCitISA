@@ -244,6 +244,7 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
 
     /// Checks the structural files against the known versions and loads them when they differ. It never rejects.
     /// While something else owns the vault it only records the request, which runs when that owner ends.
+    /// With announce set, the load tells the renderer that it starts.
     member this.RequestSync(announce: bool) : JS.Promise<unit> =
         match vault.GetPath() with
         | Some arcPath when context.GetArc().IsSome && not (vault.IsInitializingArc()) ->

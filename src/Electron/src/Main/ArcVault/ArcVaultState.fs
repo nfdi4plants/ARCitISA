@@ -49,6 +49,22 @@ type ArcVault(window: BrowserWindow) as self =
         IsInitializingArc = fun () -> self.isInitializingArc
     }
 
+    let largeObjects =
+        LargeObjectsService(window, vault, (fun () -> self.CanRevalidateFileTree))
+
+    let fileTree =
+        FileTreeService(
+            window,
+            vault,
+            defaultCaseInsensitive,
+            largeObjects,
+            {
+                LifecycleAllowsDirectoryLoad = fun () -> not self.IsRenamingRootOrClosing && not (window.isDestroyed ())
+                CanRevalidateFileTree = fun () -> self.CanRevalidateFileTree
+                GetFileWatcherStateDto = fun () -> fileWatcherStateToDto self.FileWatcher.FileWatcherState
+            }
+        )
+
     let sync =
         SyncService(
             window,
@@ -65,6 +81,9 @@ type ArcVault(window: BrowserWindow) as self =
         FileWatcherService(
             window,
             vault,
+            sync,
+            fileTree,
+            largeObjects,
             {
                 AdvanceRootToken = fun () -> rootToken <- rootToken + 1
                 IsCloseApproved = fun () -> self.isCloseApproved
@@ -73,29 +92,6 @@ type ArcVault(window: BrowserWindow) as self =
                         self.CanRevalidateFileTree
                         && not self.isWaitingForImportCleanup
                         && not self.isWaitingForOperationsOnClose
-                RequestSync = fun announce -> self.Sync.RequestSync announce
-                ReconcileDirectoriesIfCurrent =
-                    fun capturedRootToken directoryPaths ->
-                        self.FileTree.EnqueueFileTreeDirectoriesReconcileIfCurrent(capturedRootToken, directoryPaths)
-                PublishFileContentChanges = fun events -> self.FileTree.PublishFileContentChanges events
-                RevalidateLoadedDirectories = fun () -> self.FileTree.EnqueueFileTreeRevalidateLoaded()
-                InvalidateLargeObjectIndex = fun () -> self.LargeObjects.InvalidateLargeObjectIndex()
-            }
-        )
-
-    let largeObjects =
-        LargeObjectsService(window, vault, (fun () -> self.CanRevalidateFileTree))
-
-    let fileTree =
-        FileTreeService(
-            window,
-            vault,
-            defaultCaseInsensitive,
-            {
-                LifecycleAllowsDirectoryLoad = fun () -> not self.IsRenamingRootOrClosing && not (window.isDestroyed ())
-                CanRevalidateFileTree = fun () -> self.CanRevalidateFileTree
-                CheckLfsContentOf = fun directories -> self.LargeObjects.CheckLfsContentOf directories
-                GetFileWatcherStateDto = fun () -> fileWatcherStateToDto self.FileWatcher.FileWatcherState
             }
         )
 
