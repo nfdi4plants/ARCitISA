@@ -3,13 +3,12 @@ namespace Main.Services.FileTree
 open Fable.Core
 open Fable.Electron.Main
 open Main
-open Main.Bindings
 open Main.Bindings.Filesystem
 open Main.Bindings.Path
 open Main.Helper.ArcErrors
 open Main.Helper.WindowLog
-open Main.Services.FileWatcher
 open Main.Services.VaultContext
+open Main.Services.LargeObjects
 open Main.Services.FileTree.FileTreeContracts
 open Arcitisa.Components.Shared
 open Arcitisa.Electron.Shared.IPCTypes
@@ -18,8 +17,14 @@ open Arcitisa.Electron.Shared.IPCTypes.MainToRendererIpc
 /// Owns the main-process file tree of one vault: the single writer with its queue, and the scans, reconciles,
 /// directory loads and file stats on top of it. The constructor stores its arguments and builds the writer from the
 /// given case flag. It calls no callback, because the vault finishes its own setup afterwards.
-type FileTreeService(window: BrowserWindow, vault: VaultContext, initialCaseInsensitive: bool, context: FileTreeContext)
-    =
+type FileTreeService
+    (
+        window: BrowserWindow,
+        vault: VaultContext,
+        initialCaseInsensitive: bool,
+        largeObjects: LargeObjectsService,
+        context: FileTreeContext
+    ) =
 
     let writer =
         FileTreeWriter(
@@ -134,7 +139,7 @@ type FileTreeService(window: BrowserWindow, vault: VaultContext, initialCaseInse
                         reconcileLoadedDirectoriesAsync arcPath tree (logDirectoryError "revalidate") absolute
                     )
 
-                context.CheckLfsContentOf relativeDirectories
+                largeObjects.CheckLfsContentOf relativeDirectories
                 |> Promise.catch (fun error -> arcitisalogfn window.id "The lfs content check failed: %s" error.Message)
                 |> Promise.start
             }
@@ -216,17 +221,14 @@ type FileTreeService(window: BrowserWindow, vault: VaultContext, initialCaseInse
                         return Error error
     }
 
-    /// Tells the renderer about files that changed in place. The watcher only sees ARC structure files, so
-    /// payload files never come through here. A file that cannot be stat-ed is skipped.
-    member internal _.PublishFileContentChanges(events: ArcVaultFileSystemEvent list) = promise {
+    /// Tells the renderer about files that changed in place, given by absolute path. The watcher only sees ARC
+    /// structure files, so payload files never come through here. A file that cannot be stat-ed is skipped.
+    member internal _.PublishFileContentChanges(absolutePaths: string list) = promise {
         match vault.GetPath() with
         | None -> ()
         | Some root ->
             let changedFiles =
-                events
-                |> List.filter (fun event -> WatcherHelpers.eventNameEquals Chokidar.Events.Change event.EventName)
-                |> List.map _.AbsolutePath
-                |> List.distinctBy (PathKey.ofPath (vault.GetCaseInsensitive()))
+                absolutePaths |> List.distinctBy (PathKey.ofPath (vault.GetCaseInsensitive()))
 
             for absolutePath in changedFiles do
                 try

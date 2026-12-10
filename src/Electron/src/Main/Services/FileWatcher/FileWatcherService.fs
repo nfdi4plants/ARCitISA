@@ -9,6 +9,9 @@ open Main.Bindings.Filesystem
 open Main.Helper.ArcErrors
 open Main.Helper.WindowLog
 open Main.Services.VaultContext
+open Main.Services.LargeObjects
+open Main.Services.FileTree
+open Main.Services.Sync
 open Main.Services.FileWatcher.FileWatcherConfig
 open Main.Services.FileWatcher.FileWatcherContracts
 open Arcitisa.Components.Shared
@@ -17,7 +20,15 @@ open Arcitisa.Electron.Shared.IPCTypes.MainToRendererIpc
 
 /// Owns the permanent structural file watcher of one vault and all of its state, including the restart backoff and
 /// the events buffered while an ARC opens. The constructor only stores its arguments.
-type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: FileWatcherContext) =
+type FileWatcherService
+    (
+        window: BrowserWindow,
+        vault: VaultContext,
+        sync: SyncService,
+        fileTree: FileTreeService,
+        largeObjects: LargeObjectsService,
+        context: FileWatcherContext
+    ) =
 
     /// A restarted watcher that stays error-free this long starts its backoff over.
     static let fileWatcherStableAfterMs = 60000
@@ -86,6 +97,11 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
         let dirtyDirectories =
             WatcherHelpers.dirtyDirectoriesOfEvents caseInsensitive events
 
+        let changedFiles =
+            events
+            |> List.filter (fun event -> WatcherHelpers.eventNameEquals Chokidar.Events.Change event.EventName)
+            |> List.map _.AbsolutePath
+
         // A changed .gitattributes can change which files are LFS pointers.
         let gitAttributesKey = PathKey.ofPath caseInsensitive ".gitattributes"
 
@@ -93,13 +109,13 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
             events
             |> List.exists (fun event -> PathKey.ofPath caseInsensitive event.RelativePath = gitAttributesKey)
         then
-            context.InvalidateLargeObjectIndex()
+            largeObjects.InvalidateLargeObjectIndex()
 
         promise {
-            do! context.ReconcileDirectoriesIfCurrent capturedRootToken dirtyDirectories
+            do! fileTree.EnqueueFileTreeDirectoriesReconcileIfCurrent(capturedRootToken, dirtyDirectories)
 
             if capturedRootToken = vault.GetRootToken() then
-                do! context.PublishFileContentChanges events
+                do! fileTree.PublishFileContentChanges changedFiles
         }
 
     /// An event only starts a quiet timer. The sync decides what changed by comparing the files with the known versions.
@@ -129,7 +145,7 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
                 try
                     arcitisalogfn window.id "Scheduled ARC sync triggered by file watcher."
                     // Resolves at once while a write runs, so the tree is published immediately then.
-                    do! context.RequestSync true
+                    do! sync.RequestSync true
 
                     // A tree update is renderer-visible and can trigger an immediate openFile call.
                     // After a sync that call reads the state the tree shows. During a write it reads the
@@ -409,8 +425,8 @@ type FileWatcherService(window: BrowserWindow, vault: VaultContext, context: Fil
     member private this.EnqueueWatcherResync() : JS.Promise<unit> = promise {
         match vault.GetPath() with
         | Some _ ->
-            do! context.RequestSync true
-            do! context.RevalidateLoadedDirectories()
+            do! sync.RequestSync true
+            do! fileTree.EnqueueFileTreeRevalidateLoaded()
         | None -> ()
     }
 
