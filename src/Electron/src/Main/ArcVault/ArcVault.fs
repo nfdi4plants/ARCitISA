@@ -51,7 +51,7 @@ module ArcVaultExtensions =
                         )
                         |> Array.distinct
 
-                    do! this.FileTree.EnqueueFileTreeDirectoriesReconcile parents
+                    do! this.FileTree.EnqueueDirectoriesReconcile parents
                     return Ok()
         }
 
@@ -68,7 +68,7 @@ module ArcVaultExtensions =
                     PathKey.ofPath this.isCaseInsensitive (resolveArcPreviewPath normalizedRequest.path)
 
                 let isSyncing =
-                    match this.Sync.SyncMode with
+                    match this.Sync.Mode with
                     | ArcSyncMode.Syncing -> true
                     | _ -> false
 
@@ -191,7 +191,7 @@ module ArcVaultExtensions =
                     match added with
                     | Error error -> return Error error
                     | Ok(Some parentDirectory) ->
-                        do! this.FileTree.EnqueueFileTreeDirectoryReconcile parentDirectory
+                        do! this.FileTree.EnqueueDirectoryReconcile parentDirectory
                         return Ok()
                     | Ok None -> return Ok()
             | _ -> return Error(arcNotOpenError ())
@@ -214,8 +214,8 @@ module ArcVaultExtensions =
         }
 
         member internal this.RestoreEmptyVaultAfterFailedInitialization() = promise {
-            this.LargeObjects.DisposeLargeObjectIndex()
-            do! this.FileWatcher.StopFileWatcher()
+            this.LargeObjects.DisposeIndex()
+            do! this.FileWatcher.Stop()
 
             let hadUnsavedArcChanges = this.hasUnsavedArcChanges
 
@@ -257,28 +257,28 @@ module ArcVaultExtensions =
             | None -> ()
 
             // The watcher is ready before any snapshot is read. A readiness timeout or start error only degrades it.
-            match! this.FileWatcher.StartFileWatcherAsync() with
+            match! this.FileWatcher.StartAsync() with
             | FileWatcherStartOutcome.Ready -> ()
             | FileWatcherStartOutcome.TimedOut ->
                 arcitisalogfn
                     this.window.id
                     "The file watcher was not ready in time. The ARC opens without live file watching."
 
-                this.FileWatcher.ScheduleFileWatcherRestart None
+                this.FileWatcher.ScheduleRestart None
             | FileWatcherStartOutcome.Failed watcherError ->
                 arcitisalogfn
                     this.window.id
                     "The file watcher could not start. The ARC opens without live file watching: %s"
                     watcherError.Message
 
-                this.FileWatcher.ScheduleFileWatcherRestart(Some watcherError)
+                this.FileWatcher.ScheduleRestart(Some watcherError)
             | FileWatcherStartOutcome.Stopped -> ()
 
             try
                 do! this.LoadArc()
             with loadError ->
                 // The caller reports the failure. The watcher must not outlive an ARC that never loaded.
-                do! this.FileWatcher.StopFileWatcher()
+                do! this.FileWatcher.Stop()
                 return raise loadError
         }
 
@@ -290,7 +290,7 @@ module ArcVaultExtensions =
             | false, Some normalizedPath ->
                 // Events keep buffering until the tree is installed and the buffer is flushed, so none of them
                 // is applied to the old tree or overtakes an earlier one.
-                this.FileWatcher.IsFlushingBufferedFileWatcherEvents <- true
+                this.FileWatcher.IsFlushingBufferedEvents <- true
                 this.isInitializingArc <- false
 
                 // The renderer learns the path only once the tree is installed, so a pull on pathChange sees it.
@@ -312,7 +312,7 @@ module ArcVaultExtensions =
 
                 this.FileWatcher.FlushBufferedEvents()
 
-                this.LargeObjects.StartLargeObjectIndex()
+                this.LargeObjects.StartIndex()
 
                 // Every ARC open asks for the prewarm. It does nothing once the diff workers
                 // started, and a failed prewarm is tried again by the next open. Prewarming never
@@ -398,13 +398,13 @@ module ArcVaultExtensions =
             | Some currentPath ->
                 let hadWatcher = this.FileWatcher.Watcher.IsSome
                 // A watcher that went down and waits for its backoff restart must come back on the renamed folder.
-                let hadPendingRestart = this.FileWatcher.FileWatcherRestartTimeout.IsSome
+                let hadPendingRestart = this.FileWatcher.RestartTimeout.IsSome
 
                 if hadWatcher then
-                    do! this.FileWatcher.StopFileWatcher()
+                    do! this.FileWatcher.Stop()
                 else
-                    this.FileWatcher.CancelFileWatcherRestart()
-                    this.FileWatcher.ClearPendingFileWatcherState()
+                    this.FileWatcher.CancelRestart()
+                    this.FileWatcher.ClearPendingState()
 
                 // A running git ls-files can have the ARC folder as its working directory, which blocks the rename on
                 // Windows. The index is canceled and the rename waits (up to 3 s) until that call has returned.
@@ -456,12 +456,12 @@ module ArcVaultExtensions =
                         renameError.Message
 
                     if hadWatcher || hadPendingRestart then
-                        this.FileWatcher.RunFileWatcherRestart()
+                        this.FileWatcher.RunRestart()
 
                     // The renderer keeps the badges of the previous index while the replacement lists again.
                     match previousReady with
-                    | Some ready -> this.LargeObjects.StartLargeObjectIndex(ready)
-                    | None -> this.LargeObjects.StartLargeObjectIndex()
+                    | Some ready -> this.LargeObjects.StartIndex(ready)
+                    | None -> this.LargeObjects.StartIndex()
 
                     return Error renameError
                 | Ok renamedPath ->
@@ -480,15 +480,15 @@ module ArcVaultExtensions =
                                 loadError.Message
 
                     if hadWatcher || hadPendingRestart then
-                        this.FileWatcher.RunFileWatcherRestart()
+                        this.FileWatcher.RunRestart()
 
-                    do! this.FileTree.EnqueueFileTreeScan()
+                    do! this.FileTree.EnqueueScan()
 
                     // The index keys are ARC-relative, so the previous index still holds after the rename. It keeps the
                     // badges in place while the replacement lists again.
                     match previousReady with
-                    | Some ready -> this.LargeObjects.StartLargeObjectIndex(ready)
-                    | None -> this.LargeObjects.StartLargeObjectIndex()
+                    | Some ready -> this.LargeObjects.StartIndex(ready)
+                    | None -> this.LargeObjects.StartIndex()
 
                     try
                         WindowSend.send<IPathChangeRendererApi>
@@ -579,8 +579,8 @@ type ArcVaults() =
         match this.Vaults.TryGetValue(id) with
         | false, _ -> arcitisafailfn id "Failed to remove vault."
         | true, vault ->
-            vault.LargeObjects.DisposeLargeObjectIndex()
-            vault.FileWatcher.StopFileWatcher() |> Promise.start
+            vault.LargeObjects.DisposeIndex()
+            vault.FileWatcher.Stop() |> Promise.start
             this.Vaults.Remove(id) |> ignore
 
             match Main.VersionControl.WorkspaceSessionHost.tryCurrent (), vault.path with
@@ -644,8 +644,8 @@ type ArcVaults() =
     member this.OnCloseWindow(window: BrowserWindow, vault: ArcVault, id: int) =
         // Focus brings back a missing watcher and checks for Git changes made outside the app. Each vault guard checks that nothing else is in flight.
         window.onFocus (fun () ->
-            if vault.FileWatcher.CanRestartFileWatcherOnFocus then
-                vault.FileWatcher.RestartFileWatcherOnFocus()
+            if vault.FileWatcher.CanRestartOnFocus then
+                vault.FileWatcher.RestartOnFocus()
                 |> Promise.catch (fun restartError ->
                     arcitisalogfn id "Unable to restart the file watcher after window focus: %s" restartError.Message
                 )
@@ -853,8 +853,8 @@ type ArcVaults() =
         window.webContents.onDidNavigate (fun _ _ _ _ -> vault.hasUnsavedTextChanges <- false)
 
     member private this.CleanupFailedRegistration(window: BrowserWindow, vault: ArcVault, id: int) = promise {
-        vault.LargeObjects.DisposeLargeObjectIndex()
-        do! vault.FileWatcher.StopFileWatcher()
+        vault.LargeObjects.DisposeIndex()
+        do! vault.FileWatcher.Stop()
         this.Vaults.Remove(id) |> ignore
 
         if not (window.isDestroyed ()) then

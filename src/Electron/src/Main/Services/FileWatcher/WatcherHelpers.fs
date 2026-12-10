@@ -43,7 +43,7 @@ let buildWatcherEvent (arcPath: string) (eventName: string) (path: string) =
 
 /// The directories a batch of watcher events marks dirty, without duplicates. The parent of every event path is
 /// dirty. An added directory is dirty too, because its children are new. A removed directory only dirties its parent.
-let dirtyDirectoriesOfEvents (caseInsensitive: bool) (events: ArcVaultFileSystemEvent list) : string[] =
+let dirtyDirectoriesOfEvents (caseInsensitive: bool) (events: FileWatcherEvent list) : string[] =
     let dirty = Dictionary<string, string>()
 
     let mark (path: string) =

@@ -309,8 +309,8 @@ let private withMutatingSessionUsingRefreshPredicate
                             let! result = withSession operationName event operationId true operation mapValue
 
                             if shouldRefresh result then
-                                do! vault.FileTree.EnqueueFileTreeRevalidateLoaded()
-                                vault.LargeObjects.InvalidateLargeObjectIndex()
+                                do! vault.FileTree.EnqueueRevalidateLoaded()
+                                vault.LargeObjects.InvalidateIndex()
 
                             return result
                         }
@@ -719,8 +719,8 @@ let api (event: IpcMainInvokeEvent) : IVersionControlApi = {
                                         )
 
                                     if resultChangedState result then
-                                        do! vault.FileTree.EnqueueFileTreeRevalidateLoaded()
-                                        vault.LargeObjects.InvalidateLargeObjectIndex()
+                                        do! vault.FileTree.EnqueueRevalidateLoaded()
+                                        vault.LargeObjects.InvalidateIndex()
 
                                     return result
                             }

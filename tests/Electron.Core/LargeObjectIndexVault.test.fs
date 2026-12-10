@@ -77,7 +77,7 @@ let private waitUntil (what: string) (condition: unit -> bool) = promise {
 let private settle () = Promise.sleep 150
 
 let private isReady (vault: ArcVault) =
-    vault.LargeObjects.GetLargeObjectIndexSnapshot().state = LargeObjectIndexStatus.Ready
+    vault.LargeObjects.GetIndexSnapshot().state = LargeObjectIndexStatus.Ready
 
 /// Starts the index of a vault bound to an existing directory and waits for its first build.
 let private startVaultWith (caseInsensitive: bool) (root: string) (fake: FakeListing) = promise {
@@ -85,9 +85,9 @@ let private startVaultWith (caseInsensitive: bool) (root: string) (fake: FakeLis
     let vault = ArcVault(recordingWindow sent)
     vault.path <- Some root
     vault.isCaseInsensitive <- caseInsensitive
-    vault.LargeObjects.LargeObjectListing <- fake.List
-    vault.LargeObjects.LargeObjectInvalidationDebounceMs <- 20
-    vault.LargeObjects.StartLargeObjectIndex()
+    vault.LargeObjects.Listing <- fake.List
+    vault.LargeObjects.InvalidationDebounceMs <- 20
+    vault.LargeObjects.StartIndex()
 
     do! waitUntil "the first listing" (fun () -> fake.Count >= 1)
 
@@ -125,7 +125,7 @@ let private writeGitDir (gitDir: string) =
     TestHelpers.writeText (join [| gitDir; "HEAD" |]) "ref: refs/heads/main\n"
     TestHelpers.writeText (join [| gitDir; "index" |]) "index"
 
-let private watcherEvent (root: string) (relativePath: string) : ArcVaultFileSystemEvent = {
+let private watcherEvent (root: string) (relativePath: string) : FileWatcherEvent = {
     EventName = "change"
     RelativePath = relativePath
     AbsolutePath = join [| root; relativePath |]
@@ -145,12 +145,12 @@ Vitest.describe (
                     Vitest.expect(fake.Count).toBe 1
 
                     for _ in 1..3 do
-                        vault.LargeObjects.InvalidateLargeObjectIndex()
+                        vault.LargeObjects.InvalidateIndex()
                         do! Promise.sleep 5
 
                     do! settle ()
                     Vitest.expect(fake.Count).toBe 2
-                    vault.LargeObjects.DisposeLargeObjectIndex()
+                    vault.LargeObjects.DisposeIndex()
                 })
         )
 
@@ -181,7 +181,7 @@ Vitest.describe (
                     do! waitUntil "the rebuild" (fun () -> fake.Count = 2)
                     do! settle ()
                     Vitest.expect(fake.Count).toBe 2
-                    vault.LargeObjects.DisposeLargeObjectIndex()
+                    vault.LargeObjects.DisposeIndex()
                 })
         )
 
@@ -197,7 +197,7 @@ Vitest.describe (
                     do! vault.LargeObjects.CheckGitStateOnFocus()
                     do! settle ()
                     Vitest.expect(fake.Count).toBe 1
-                    vault.LargeObjects.DisposeLargeObjectIndex()
+                    vault.LargeObjects.DisposeIndex()
                 })
         )
 
@@ -220,7 +220,7 @@ Vitest.describe (
 
                     do! vault.LargeObjects.CheckGitStateOnFocus()
                     do! waitUntil "the rebuild" (fun () -> fake.Count = 2)
-                    vault.LargeObjects.DisposeLargeObjectIndex()
+                    vault.LargeObjects.DisposeIndex()
                 })
         )
 
@@ -239,7 +239,7 @@ Vitest.describe (
                     do! waitUntil "the rebuild" (fun () -> fake.Count = 2)
                     do! settle ()
                     Vitest.expect(fake.Count).toBe 2
-                    vault.LargeObjects.DisposeLargeObjectIndex()
+                    vault.LargeObjects.DisposeIndex()
                 })
         )
 
@@ -259,7 +259,7 @@ Vitest.describe (
                     do! waitUntil "the rebuild" (fun () -> fake.Count = 2)
                     do! settle ()
                     Vitest.expect(fake.Count).toBe 2
-                    vault.LargeObjects.DisposeLargeObjectIndex()
+                    vault.LargeObjects.DisposeIndex()
                 })
         )
 
@@ -279,7 +279,7 @@ Vitest.describe (
                     do! vault.LargeObjects.CheckGitStateOnFocus()
 
                     do! waitUntil "the rebuild" (fun () -> fake.Count = 2)
-                    vault.LargeObjects.DisposeLargeObjectIndex()
+                    vault.LargeObjects.DisposeIndex()
                 })
         )
 
@@ -289,17 +289,16 @@ Vitest.describe (
                 withTempDirectory (fun root -> promise {
                     let fake = FakeListing()
                     let! vault, sent = startVault root fake
-                    let lastOldVersion = vault.LargeObjects.GetLargeObjectIndexSnapshot().version
+                    let lastOldVersion = vault.LargeObjects.GetIndexSnapshot().version
 
-                    vault.LargeObjects.DisposeLargeObjectIndex()
+                    vault.LargeObjects.DisposeIndex()
                     sent.Clear()
-                    vault.LargeObjects.StartLargeObjectIndex()
+                    vault.LargeObjects.StartIndex()
                     do! waitUntil "the first push of the new index" (fun () -> sent |> Seq.exists isIndexPush)
 
-                    Vitest.expect(vault.LargeObjects.GetLargeObjectIndexSnapshot().version).toBeGreaterThan
-                        lastOldVersion
+                    Vitest.expect(vault.LargeObjects.GetIndexSnapshot().version).toBeGreaterThan lastOldVersion
 
-                    vault.LargeObjects.DisposeLargeObjectIndex()
+                    vault.LargeObjects.DisposeIndex()
                 })
         )
 
@@ -318,7 +317,7 @@ Vitest.describe (
 
                     ARC_VAULTS.DisposeVault 4242
                     Vitest.expect(fake.Contexts.[0].Cancellation.IsCancellationRequested()).toBe true
-                    Vitest.expect(vault.LargeObjects.LargeObjectIndex.IsNone).toBe true
+                    Vitest.expect(vault.LargeObjects.Index.IsNone).toBe true
 
                     for resolve in fake.Pending do
                         resolve (Ok [| entry "late.bin" |])
@@ -326,8 +325,7 @@ Vitest.describe (
                     do! settle ()
                     Vitest.expect(sent |> Seq.filter isIndexPush |> Seq.length).toBe pushesBeforeClose
 
-                    Vitest.expect(vault.LargeObjects.GetLargeObjectIndexSnapshot().state).toBe
-                        LargeObjectIndexStatus.NotLoaded
+                    Vitest.expect(vault.LargeObjects.GetIndexSnapshot().state).toBe LargeObjectIndexStatus.NotLoaded
                 })
         )
 
@@ -355,7 +353,7 @@ Vitest.describe (
                     let api = Main.IPC.ArcVaultsApi.api event
                     let! pulled = api.getLargeObjectIndex ()
                     ARC_VAULTS.Vaults.Remove 4242 |> ignore
-                    vault.LargeObjects.DisposeLargeObjectIndex()
+                    vault.LargeObjects.DisposeIndex()
 
                     match pulled with
                     | Error error -> failwith error.Message
@@ -389,7 +387,7 @@ Vitest.describe (
                         Vitest.expect(fake.Roots.[fake.Roots.Count - 1]).toBe renamedPath
                         Vitest.expect(vault.path).toEqual (Some renamedPath)
 
-                    vault.LargeObjects.DisposeLargeObjectIndex()
+                    vault.LargeObjects.DisposeIndex()
                 })
         )
 
@@ -411,7 +409,7 @@ Vitest.describe (
 
                     let! vault, _ = startVault root fake
                     let stats = ResizeArray<string>()
-                    vault.LargeObjects.LargeObjectContentStat <- countingStat stats
+                    vault.LargeObjects.ContentStat <- countingStat stats
 
                     do! vault.FileTree.RevalidateDirectories [| "data" |]
                     do! waitUntil "the second listing" (fun () -> fake.Count = 2)
@@ -419,7 +417,7 @@ Vitest.describe (
 
                     Vitest.expect(fake.Count).toBe 2
                     Vitest.expect(stats.Count).toBe 1
-                    vault.LargeObjects.DisposeLargeObjectIndex()
+                    vault.LargeObjects.DisposeIndex()
                 })
         )
 
@@ -445,14 +443,14 @@ Vitest.describe (
 
                     let! vault, _ = startVault root fake
                     let stats = ResizeArray<string>()
-                    vault.LargeObjects.LargeObjectContentStat <- countingStat stats
+                    vault.LargeObjects.ContentStat <- countingStat stats
 
                     do! vault.FileTree.RevalidateDirectories [| "data" |]
                     do! waitUntil "the content check" (fun () -> stats.Count = 1)
                     do! settle ()
 
                     Vitest.expect(fake.Count).toBe 1
-                    vault.LargeObjects.DisposeLargeObjectIndex()
+                    vault.LargeObjects.DisposeIndex()
                 })
         )
 
@@ -474,14 +472,14 @@ Vitest.describe (
 
                     let! vault, _ = startVault root fake
                     let stats = ResizeArray<string>()
-                    vault.LargeObjects.LargeObjectContentStat <- countingStat stats
+                    vault.LargeObjects.ContentStat <- countingStat stats
 
                     do! vault.FileTree.RevalidateDirectories [| "other"; "" |]
                     do! settle ()
 
                     Vitest.expect(stats.Count).toBe 0
                     Vitest.expect(fake.Count).toBe 1
-                    vault.LargeObjects.DisposeLargeObjectIndex()
+                    vault.LargeObjects.DisposeIndex()
                 })
         )
 
@@ -503,7 +501,7 @@ Vitest.describe (
 
                     let! vault, _ = startVault root fake
                     let stats = ResizeArray<string>()
-                    vault.LargeObjects.LargeObjectContentStat <- countingStat stats
+                    vault.LargeObjects.ContentStat <- countingStat stats
 
                     do! vault.FileTree.RevalidateDirectories [| "data" |]
                     do! waitUntil "the first content check" (fun () -> stats.Count = 1)
@@ -513,7 +511,7 @@ Vitest.describe (
                     do! settle ()
 
                     Vitest.expect(fake.Count).toBe 1
-                    vault.LargeObjects.DisposeLargeObjectIndex()
+                    vault.LargeObjects.DisposeIndex()
                 })
         )
 
@@ -540,7 +538,7 @@ Vitest.describe (
 
                     let! vault, _ = startVault root fake
                     let stats = ResizeArray<string>()
-                    vault.LargeObjects.LargeObjectContentStat <- countingStat stats
+                    vault.LargeObjects.ContentStat <- countingStat stats
 
                     do! vault.FileTree.RevalidateDirectories [| "data" |]
                     do! waitUntil "the first check" (fun () -> stats.Count = 1)
@@ -565,7 +563,7 @@ Vitest.describe (
                     do! settle ()
 
                     Vitest.expect(fake.Count).toBe 2
-                    vault.LargeObjects.DisposeLargeObjectIndex()
+                    vault.LargeObjects.DisposeIndex()
                 })
         )
 
@@ -586,11 +584,11 @@ Vitest.describe (
 
                     let! vault, _ = startVault root fake
                     let stats = ResizeArray<string>()
-                    vault.LargeObjects.LargeObjectContentStat <- countingStat stats
+                    vault.LargeObjects.ContentStat <- countingStat stats
 
                     // The Git state check of the same focus started a rebuild, and its listing is still under way.
                     fake.Gated <- true
-                    vault.LargeObjects.InvalidateLargeObjectIndex()
+                    vault.LargeObjects.InvalidateIndex()
                     do! waitUntil "the rebuild listing" (fun () -> fake.Count = 2)
 
                     do! vault.FileTree.RevalidateDirectories [| "data" |]
@@ -600,7 +598,7 @@ Vitest.describe (
 
                     Vitest.expect(fake.Count).toBe 2
                     Vitest.expect(stats.Count).toBe 0
-                    vault.LargeObjects.DisposeLargeObjectIndex()
+                    vault.LargeObjects.DisposeIndex()
                 })
         )
 
@@ -626,14 +624,14 @@ Vitest.describe (
                     let fake = FakeListing()
                     fake.Entries <- [| entry "a.bin" |]
                     let! vault, sent = startVault root fake
-                    let versionBefore = vault.LargeObjects.GetLargeObjectIndexSnapshot().version
+                    let versionBefore = vault.LargeObjects.GetIndexSnapshot().version
                     let pushesBefore = sent.Count
 
                     match! vault.RenameOpenArcRoot "arcB" with
                     | Error error -> failwith error.Message
                     | Ok _ -> ()
 
-                    let seeded = vault.LargeObjects.GetLargeObjectIndexSnapshot()
+                    let seeded = vault.LargeObjects.GetIndexSnapshot()
                     Vitest.expect(seeded.state).toBe LargeObjectIndexStatus.Ready
                     Vitest.expect(seeded.entries.Length).toBe 1
                     Vitest.expect(seeded.version).toBe versionBefore
@@ -657,7 +655,7 @@ Vitest.describe (
                         .toBe
                         false
 
-                    vault.LargeObjects.DisposeLargeObjectIndex()
+                    vault.LargeObjects.DisposeIndex()
                 })
         )
 
@@ -671,29 +669,29 @@ Vitest.describe (
                     let fake = FakeListing()
                     fake.Entries <- [| entry "a.bin" |]
                     let! vault, _ = startVault root fake
-                    let versionBefore = vault.LargeObjects.GetLargeObjectIndexSnapshot().version
+                    let versionBefore = vault.LargeObjects.GetIndexSnapshot().version
 
                     match! vault.RenameOpenArcRoot "arcB" with
                     | Ok _ -> failwith "The rename onto an existing folder should fail."
                     | Error _ -> ()
 
-                    let seeded = vault.LargeObjects.GetLargeObjectIndexSnapshot()
+                    let seeded = vault.LargeObjects.GetIndexSnapshot()
                     Vitest.expect(seeded.state).toBe LargeObjectIndexStatus.Ready
                     Vitest.expect(seeded.entries.Length).toBe 1
                     Vitest.expect(seeded.version).toBe versionBefore
 
                     let states = ResizeArray<LargeObjectIndexStatus>()
 
-                    vault.LargeObjects.LargeObjectIndex.Value.Subscribe(fun () ->
-                        states.Add(vault.LargeObjects.GetLargeObjectIndexSnapshot().state)
+                    vault.LargeObjects.Index.Value.Subscribe(fun () ->
+                        states.Add(vault.LargeObjects.GetIndexSnapshot().state)
                     )
                     |> ignore
 
                     do! waitUntil "the replacement listing" (fun () -> fake.Count = 2)
                     do! settle ()
                     Vitest.expect(states.Contains LargeObjectIndexStatus.Loading).toBe false
-                    Vitest.expect(vault.LargeObjects.GetLargeObjectIndexSnapshot().version).toBe (versionBefore + 1)
-                    vault.LargeObjects.DisposeLargeObjectIndex()
+                    Vitest.expect(vault.LargeObjects.GetIndexSnapshot().version).toBe (versionBefore + 1)
+                    vault.LargeObjects.DisposeIndex()
                 })
         )
 
@@ -725,7 +723,7 @@ Vitest.describe (
                     let! result = renaming
                     Vitest.expect(finished.Value).toBe true
                     Vitest.expect(result.IsOk).toBe true
-                    vault.LargeObjects.DisposeLargeObjectIndex()
+                    vault.LargeObjects.DisposeIndex()
                 })
         )
 
@@ -738,7 +736,7 @@ Vitest.describe (
 
                     do! vault.RestoreEmptyVaultAfterFailedInitialization()
 
-                    Vitest.expect(vault.LargeObjects.LargeObjectIndex.IsNone).toBe true
+                    Vitest.expect(vault.LargeObjects.Index.IsNone).toBe true
                 })
         )
 
@@ -770,7 +768,7 @@ Vitest.describe (
 
                     do! vault.LargeObjects.CheckGitStateOnFocus()
                     do! waitUntil "the rebuild" (fun () -> fake.Count = 2)
-                    vault.LargeObjects.DisposeLargeObjectIndex()
+                    vault.LargeObjects.DisposeIndex()
                 })
         )
 
@@ -798,7 +796,7 @@ bbbb refs/heads/main
 
                     do! vault.LargeObjects.CheckGitStateOnFocus()
                     do! waitUntil "the rebuild" (fun () -> fake.Count = 2)
-                    vault.LargeObjects.DisposeLargeObjectIndex()
+                    vault.LargeObjects.DisposeIndex()
                 })
         )
 
@@ -840,7 +838,7 @@ bbbb refs/heads/main
 
                     finishWrite.Value()
                     do! writing
-                    vault.LargeObjects.DisposeLargeObjectIndex()
+                    vault.LargeObjects.DisposeIndex()
                 })
         )
 

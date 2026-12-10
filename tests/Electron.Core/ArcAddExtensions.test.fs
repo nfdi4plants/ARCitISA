@@ -135,7 +135,7 @@ Vitest.describe (
                         let vault = ArcVault(testWindow ())
                         vault.path <- Some arcPath
                         vault.SetArc arc
-                        do! vault.FileTree.EnqueueFileTreeScan()
+                        do! vault.FileTree.EnqueueScan()
 
                         let request =
                             FileContentDTO.fromArcFile (ArcFiles.DataMap(Some parentInfo, Datamap.init ()))
