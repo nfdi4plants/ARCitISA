@@ -5,7 +5,6 @@ open Main.ARCtrlExtensions
 open Main.ArcMerge
 open Main.Bindings.Filesystem
 open Main.Bindings.Path
-open Main.Services.FileSystem
 open Arcitisa.Components.Shared
 
 /// The stat data that tells two versions of a file apart. Reading it needs no workbook parsing.
@@ -33,7 +32,7 @@ let internal scanWithAsync
             try
                 return! readEntries path options
             with error ->
-                if path <> arcPath && FileSystemIO.isMissingPathError error then
+                if path <> arcPath && isMissingPathError error then
                     return [||]
                 else
                     return raise error
@@ -56,7 +55,7 @@ let internal scanWithAsync
                             }
                         }
                 with error ->
-                    if FileSystemIO.isMissingPathError error then
+                    if isMissingPathError error then
                         return None
                     else
                         return raise error
