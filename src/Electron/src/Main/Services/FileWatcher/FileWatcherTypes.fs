@@ -3,7 +3,7 @@ module Main.Services.FileWatcher.FileWatcherTypes
 
 open Arcitisa.Electron.Shared.IPCTypes
 
-type ArcVaultFileSystemEvent = {
+type FileWatcherEvent = {
     EventName: string
     RelativePath: string
     AbsolutePath: string

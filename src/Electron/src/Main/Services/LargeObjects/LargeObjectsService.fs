@@ -30,47 +30,47 @@ type LargeObjectsService(window: BrowserWindow, vault: VaultContext, canRevalida
     /// Files are stat-ed in groups of this size.
     static let lfsContentStatConcurrency = 8
 
-    let mutable largeObjectIndex: Main.LargeObjectIndex.LargeObjectIndex option = None
+    let mutable currentIndex: Main.LargeObjectIndex.LargeObjectIndex option = None
 
     /// True while the index is still the one this service holds. Work that ends late checks it before it changes state.
     let isCurrent (index: Main.LargeObjectIndex.LargeObjectIndex) =
-        largeObjectIndex
+        currentIndex
         |> Option.exists (fun current -> obj.ReferenceEquals(current, index))
 
     /// Memoized LFS state of the open ARC. None while no ARC is open.
-    member internal _.LargeObjectIndex = largeObjectIndex
+    member internal _.Index = currentIndex
 
     /// Lists the LFS objects of a repository. Tests replace it to avoid a real session.
-    member val internal LargeObjectListing: string
+    member val internal Listing: string
         -> VersionControlService.Abstractions.OperationContext
         -> JS.Promise<Result<Arcitisa.Electron.Shared.VersionControlTypes.ObjectStateDto[], string>> =
         Main.LargeObjectIndex.listObjectsFromSession with get, set
 
     /// Invalidations within this window cause one listing.
-    member val internal LargeObjectInvalidationDebounceMs: int = 500 with get, set
+    member val internal InvalidationDebounceMs: int = 500 with get, set
 
     /// True while a content check of the large objects runs, so checks do not overlap.
     member val private LfsContentCheckRunning: bool = false with get, set
 
     /// Reads the size of a file for the content check of the large object index. Tests replace it to count calls.
-    member val internal LargeObjectContentStat: string -> JS.Promise<float option> = statFileSize with get, set
+    member val internal ContentStat: string -> JS.Promise<float option> = statFileSize with get, set
 
-    member val private LargeObjectInvalidationTimeout: int option = None with get, set
+    member val private InvalidationTimeout: int option = None with get, set
     /// The Git state at the start of the last listing or at the previous focus check. None when it could not be read.
     member val private GitStateStamp: GitStateStamp option = None with get, set
     member val private ResolvedGitDir: (string * string) option = None with get, set
     /// The next index starts here, so versions never fall below what the renderer has applied.
-    member val private LargeObjectVersionFloor: int = 0 with get, set
+    member val private VersionFloor: int = 0 with get, set
     member val private GitStateCheckErrorLogged: bool = false with get, set
 
-    member private this.PushLargeObjectIndex(index: Main.LargeObjectIndex.LargeObjectIndex) =
+    member private this.PushIndex(index: Main.LargeObjectIndex.LargeObjectIndex) =
         if isCurrent index then
             let snapshot = index.Snapshot(vault.GetCaseInsensitive())
             WindowSend.send<IFileTreeRendererApi> window (fun api -> api.largeObjectIndexUpdate snapshot)
 
     /// Answers the pull of the renderer. A vault without an index is not loaded.
-    member this.GetLargeObjectIndexSnapshot() : LargeObjectIndexSnapshot =
-        match this.LargeObjectIndex with
+    member this.GetIndexSnapshot() : LargeObjectIndexSnapshot =
+        match this.Index with
         | Some index -> index.Snapshot(vault.GetCaseInsensitive())
         | None -> {|
             version = 0
@@ -80,17 +80,17 @@ type LargeObjectsService(window: BrowserWindow, vault: VaultContext, canRevalida
           |}
 
     /// Cancels a running listing and removes the index. The renderer receives no further updates from it.
-    member this.DisposeLargeObjectIndex() =
-        this.LargeObjectInvalidationTimeout |> Option.iter JS.clearTimeout
-        this.LargeObjectInvalidationTimeout <- None
+    member this.DisposeIndex() =
+        this.InvalidationTimeout |> Option.iter JS.clearTimeout
+        this.InvalidationTimeout <- None
 
-        this.LargeObjectIndex
+        this.Index
         |> Option.iter (fun index ->
-            this.LargeObjectVersionFloor <- max this.LargeObjectVersionFloor (index.Version + 1)
+            this.VersionFloor <- max this.VersionFloor (index.Version + 1)
             index.Dispose()
         )
 
-        largeObjectIndex <- None
+        currentIndex <- None
         this.GitStateStamp <- None
         this.ResolvedGitDir <- None
         this.GitStateCheckErrorLogged <- false
@@ -98,7 +98,7 @@ type LargeObjectsService(window: BrowserWindow, vault: VaultContext, canRevalida
     /// Disposes the index for a root rename and waits up to 3 s until a running listing has returned, because a
     /// running git ls-files can hold the ARC folder on Windows. Returns the ready state to seed the next index with.
     member internal this.SuspendForRootRename() : JS.Promise<Main.LargeObjectIndex.ReadyIndex option> =
-        let previousIndex = this.LargeObjectIndex
+        let previousIndex = this.Index
 
         let previousReady =
             previousIndex
@@ -108,7 +108,7 @@ type LargeObjectsService(window: BrowserWindow, vault: VaultContext, canRevalida
                 | _ -> None
             )
 
-        this.DisposeLargeObjectIndex()
+        this.DisposeIndex()
 
         match previousIndex with
         | Some index -> index.CancelAndWaitAsync 3000 |> Promise.map (fun () -> previousReady)
@@ -116,26 +116,26 @@ type LargeObjectsService(window: BrowserWindow, vault: VaultContext, canRevalida
 
     /// Replaces the index with a new one for the current root and builds it in the background. A seed keeps
     /// the previous ready state and version visible while the new listing runs.
-    member internal this.StartLargeObjectIndex(?seed: Main.LargeObjectIndex.ReadyIndex) =
-        this.DisposeLargeObjectIndex()
+    member internal this.StartIndex(?seed: Main.LargeObjectIndex.ReadyIndex) =
+        this.DisposeIndex()
 
         match vault.GetPath() with
         | Some root when not (window.isDestroyed ()) ->
             let index =
                 Main.LargeObjectIndex.LargeObjectIndex(
-                    (fun listingContext -> this.LargeObjectListing root listingContext),
+                    (fun listingContext -> this.Listing root listingContext),
                     vault.GetCaseInsensitive,
                     (fun message -> arcitisalogfn window.id "%s" message),
                     Main.LargeObjectIndex.DefaultTimeLimitMs,
                     (seed
                      |> Option.map (fun ready -> ready.Version)
-                     |> Option.defaultValue this.LargeObjectVersionFloor),
+                     |> Option.defaultValue this.VersionFloor),
                     seed
                 )
 
-            largeObjectIndex <- Some index
+            currentIndex <- Some index
 
-            index.Subscribe(fun () -> this.PushLargeObjectIndex index) |> ignore
+            index.Subscribe(fun () -> this.PushIndex index) |> ignore
 
             // The Git state is recorded first, so a change made while or after the listing runs is seen by the next focus check.
             promise {
@@ -183,16 +183,16 @@ type LargeObjectsService(window: BrowserWindow, vault: VaultContext, canRevalida
     }
 
     /// Marks the index stale. Calls within the debounce window cause one rebuild.
-    member this.InvalidateLargeObjectIndex() =
-        if this.LargeObjectIndex.IsSome then
-            this.LargeObjectInvalidationTimeout |> Option.iter JS.clearTimeout
+    member this.InvalidateIndex() =
+        if this.Index.IsSome then
+            this.InvalidationTimeout |> Option.iter JS.clearTimeout
 
-            this.LargeObjectInvalidationTimeout <-
+            this.InvalidationTimeout <-
                 JS.setTimeout
                     (fun () ->
-                        this.LargeObjectInvalidationTimeout <- None
+                        this.InvalidationTimeout <- None
 
-                        match this.LargeObjectIndex with
+                        match this.Index with
                         | Some index ->
                             promise {
                                 do! this.RecordGitStateStamp index
@@ -203,17 +203,16 @@ type LargeObjectsService(window: BrowserWindow, vault: VaultContext, canRevalida
                             |> Promise.start
                         | None -> ()
                     )
-                    this.LargeObjectInvalidationDebounceMs
+                    this.InvalidationDebounceMs
                 |> Some
 
     /// True when a window focus should compare the Git state with the previous check.
-    member this.CanCheckGitStateOnFocus =
-        this.LargeObjectIndex.IsSome && canRevalidateFileTree ()
+    member this.CanCheckGitStateOnFocus = this.Index.IsSome && canRevalidateFileTree ()
 
     /// Invalidates the index when HEAD or the index file of the repository changed since the previous check.
     /// Without a baseline from the start of the last listing, the check only records the state. Errors are logged once.
     member this.CheckGitStateOnFocus() : JS.Promise<unit> = promise {
-        match vault.GetPath(), this.LargeObjectIndex with
+        match vault.GetPath(), this.Index with
         | Some root, Some index ->
             try
                 let! gitDir = this.ResolveGitDirAsync root
@@ -244,7 +243,7 @@ type LargeObjectsService(window: BrowserWindow, vault: VaultContext, canRevalida
                                 "The Git state changed after window focus (%s), so the large object index is rebuilt."
                                 signals
 
-                            this.InvalidateLargeObjectIndex()
+                            this.InvalidateIndex()
                         | _ -> ()
             with error ->
                 if not this.GitStateCheckErrorLogged then
@@ -259,9 +258,9 @@ type LargeObjectsService(window: BrowserWindow, vault: VaultContext, canRevalida
     /// stays out of the way of a rebuild that is pending or running, and one check runs at a time.
     member internal this.CheckLfsContentOf(relativeDirectories: string[]) : JS.Promise<unit> = promise {
         let isRebuildUnderWay (index: Main.LargeObjectIndex.LargeObjectIndex) =
-            this.LargeObjectInvalidationTimeout.IsSome || index.IsListing
+            this.InvalidationTimeout.IsSome || index.IsListing
 
-        match vault.GetPath(), this.LargeObjectIndex with
+        match vault.GetPath(), this.Index with
         | Some root, Some index when not this.LfsContentCheckRunning && not (isRebuildUnderWay index) ->
             match index.State with
             | Main.LargeObjectIndex.LargeObjectIndexState.Ready ready ->
@@ -294,7 +293,7 @@ type LargeObjectsService(window: BrowserWindow, vault: VaultContext, canRevalida
                         let! sizes =
                             group
                             |> Array.map (fun entry ->
-                                this.LargeObjectContentStat(join [| root; entry.Path |])
+                                this.ContentStat(join [| root; entry.Path |])
                                 |> Promise.map (fun size -> entry, size)
                             )
                             |> Promise.all
@@ -321,7 +320,7 @@ type LargeObjectsService(window: BrowserWindow, vault: VaultContext, canRevalida
                             window.id
                             "A Git LFS file no longer matches the large object index after window focus, so the index is rebuilt."
 
-                        this.InvalidateLargeObjectIndex()
+                        this.InvalidateIndex()
                 finally
                     this.LfsContentCheckRunning <- false
             | _ -> ()

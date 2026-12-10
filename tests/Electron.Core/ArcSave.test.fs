@@ -365,7 +365,7 @@ for enabled in [ false; true ] do
             let vault = ArcVault(TestHelpers.testWindow ())
 
             let cleanup () = promise {
-                do! vault.FileWatcher.StopFileWatcher()
+                do! vault.FileWatcher.Stop()
                 Vitest.vi.unstubAllEnvs ()
                 do! TestHelpers.removeDirectoryAsync root
             }

@@ -32,7 +32,7 @@ type ArcVault(window: BrowserWindow) as self =
 
     let mutable arcPath: string option = None
 
-    /// VaultContext.GetRootToken returns this value, and its docstring says when the token moves.
+    /// VaultContext.GetRootToken returns this value, and its docstring says when the root token moves.
     let mutable rootToken = 0
 
     let defaultCaseInsensitive =
@@ -61,7 +61,7 @@ type ArcVault(window: BrowserWindow) as self =
             {
                 LifecycleAllowsDirectoryLoad = fun () -> not self.IsRenamingRootOrClosing && not (window.isDestroyed ())
                 CanRevalidateFileTree = fun () -> self.CanRevalidateFileTree
-                GetFileWatcherStateDto = fun () -> fileWatcherStateToDto self.FileWatcher.FileWatcherState
+                GetFileWatcherStateDto = fun () -> fileWatcherStateToDto self.FileWatcher.State
             }
         )
 

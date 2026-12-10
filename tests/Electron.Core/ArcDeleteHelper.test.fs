@@ -1068,7 +1068,7 @@ Vitest.describe (
                                     do!
                                         TestHelpers.waitForCondition
                                             "the vault is idle"
-                                            (fun () -> vault.Sync.SyncMode = ArcSyncMode.Idle)
+                                            (fun () -> vault.Sync.Mode = ArcSyncMode.Idle)
 
                                     let! diskArc = loadArcAsync arcPath
                                     let diskStudies = diskArc.RegisteredStudyIdentifiers |> Seq.toArray

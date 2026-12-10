@@ -33,7 +33,7 @@ let private waitUntilIndexReady (vault: ArcVault) = promise {
     let mutable waited = 0
 
     let isReady () =
-        vault.LargeObjects.GetLargeObjectIndexSnapshot().state = LargeObjectIndexStatus.Ready
+        vault.LargeObjects.GetIndexSnapshot().state = LargeObjectIndexStatus.Ready
 
     while not (isReady ()) && waited < 30000 do
         do! Promise.sleep 50
@@ -804,7 +804,7 @@ let private withCreateArcSetup
             // Creating the ARC starts a file watcher. Leaving it running while the folder is deleted makes
             // chokidar reject with EPERM on Windows after the test has finished.
             for vault in Seq.toArray ARC_VAULTS.Vaults.Values do
-                do! vault.FileWatcher.StopFileWatcher()
+                do! vault.FileWatcher.Stop()
 
             ARC_VAULTS.Vaults.Clear()
 
@@ -1770,17 +1770,17 @@ Vitest.describe (
                     Vitest.expect(attributes.Contains(datasetPath)).toBe true
 
                     // The index lists the saved file as a large object whose content is on disk.
-                    vault.LargeObjects.StartLargeObjectIndex()
+                    vault.LargeObjects.StartIndex()
                     do! waitUntilIndexReady vault
 
                     let listed =
-                        vault.LargeObjects.GetLargeObjectIndexSnapshot().entries
+                        vault.LargeObjects.GetIndexSnapshot().entries
                         |> Array.tryFind (fun dto -> dto.Path = datasetPath)
                         |> Option.defaultWith (fun () -> failwith "The large object index omitted the dataset file.")
 
                     Vitest.expect(listed.IsMaterialized).toBe true
                     Vitest.expect(listed.ObjectId.IsSome).toBe true
-                    vault.LargeObjects.DisposeLargeObjectIndex()
+                    vault.LargeObjects.DisposeIndex()
                 })
         )
 
@@ -1793,14 +1793,14 @@ Vitest.describe (
                     let api = Main.IPC.IVersionControlApi.api (ipcEvent 64)
                     let listings = ref 0
 
-                    vault.LargeObjects.LargeObjectListing <-
+                    vault.LargeObjects.Listing <-
                         fun _ _ -> promise {
                             listings.Value <- listings.Value + 1
                             return Ok [||]
                         }
 
-                    vault.LargeObjects.LargeObjectInvalidationDebounceMs <- 20
-                    vault.LargeObjects.StartLargeObjectIndex()
+                    vault.LargeObjects.InvalidationDebounceMs <- 20
+                    vault.LargeObjects.StartIndex()
                     do! waitUntilIndexReady vault
                     Vitest.expect(listings.Value).toBe 1
 
@@ -1825,7 +1825,7 @@ Vitest.describe (
                         waited <- waited + 20
 
                     Vitest.expect(listings.Value).toBe 2
-                    vault.LargeObjects.DisposeLargeObjectIndex()
+                    vault.LargeObjects.DisposeIndex()
                 })
         )
 

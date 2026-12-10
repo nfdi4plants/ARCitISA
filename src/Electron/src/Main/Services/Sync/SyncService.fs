@@ -26,19 +26,19 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
     static let loadingBusyError () : exn =
         VaultBusyError "ARCitISA is still loading external changes. Please wait a moment and try again." :> exn
 
-    let mutable syncMode = ArcSyncMode.Idle
+    let mutable mode = ArcSyncMode.Idle
     let mutable arcRevision = 0
     let mutable fileRevisions: Map<PathKey, int> = Map.empty
     let ownerWaiters = ResizeArray<unit -> unit>()
 
-    member internal _.SyncMode = syncMode
+    member internal _.Mode = mode
 
     /// Runs the retry when the current owner releases the vault. The retry runs in the tick of the release, so no other caller can get in between.
     member private this.WaitForOwnerRelease(retry: unit -> unit) = ownerWaiters.Add retry
 
     /// Ends the current ownership and lets the waiting callers try again in order.
     member private this.ReleaseOwnership() =
-        syncMode <- ArcSyncMode.Idle
+        mode <- ArcSyncMode.Idle
         let waiting = ownerWaiters.ToArray()
         ownerWaiters.Clear()
 
@@ -47,7 +47,7 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
 
     /// False while the vault is idle or a check runs. A check only reads.
     member this.IsBusyWriting =
-        match syncMode with
+        match mode with
         | ArcSyncMode.OwnWrite
         | ArcSyncMode.RootRename
         | ArcSyncMode.ExternalOperation _
@@ -129,25 +129,25 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
     /// Loads the ARC until a scan after the load matches the scan before it, at most three times.
     /// Ok None means the root changed meanwhile.
     member private this.LoadStableSnapshot
-        (arcPath: string, token: int, before: ArcDiskSnapshot, attempt: int)
+        (arcPath: string, rootToken: int, before: ArcDiskSnapshot, attempt: int)
         : JS.Promise<Result<(ARC * ArcDiskSnapshot) option, exn>> =
         promise {
             match! this.SnapshotLoad arcPath with
             | Error errors -> return Error(exn (PathHelpers.formatContractErrors errors))
             | Ok snapshot ->
-                if token <> vault.GetRootToken() then
+                if rootToken <> vault.GetRootToken() then
                     return Ok None
                 else
                     let! after = this.DiskScan (vault.GetCaseInsensitive()) arcPath
 
-                    if token <> vault.GetRootToken() then
+                    if rootToken <> vault.GetRootToken() then
                         return Ok None
                     elif (diff before after).IsEmpty then
                         return Ok(Some(snapshot, after))
                     elif attempt >= 3 then
                         return Error(exn "The ARC files kept changing while they were loading.")
                     else
-                        return! this.LoadStableSnapshot(arcPath, token, after, attempt + 1)
+                        return! this.LoadStableSnapshot(arcPath, rootToken, after, attempt + 1)
         }
 
     /// Bumps the revision once and stamps the given ARC-relative paths with it.
@@ -176,7 +176,7 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
 
     /// The load and merge of a sync. The caller owns the vault and has set the mode to Syncing.
     member private this.SyncFromDisk(before: ArcDiskSnapshot, announce: bool) : JS.Promise<ArcSyncOutcome> = promise {
-        let token = vault.GetRootToken()
+        let rootToken = vault.GetRootToken()
 
         match vault.GetPath() with
         | None -> return Discarded
@@ -196,9 +196,9 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
                 if announce then
                     this.ReportSyncStarted()
 
-                match! this.LoadStableSnapshot(arcPath, token, before, 1) with
+                match! this.LoadStableSnapshot(arcPath, rootToken, before, 1) with
                 // A vault that closed during a failing load has no ARC left to report on.
-                | Error _ when token <> vault.GetRootToken() -> return discard ()
+                | Error _ when rootToken <> vault.GetRootToken() -> return discard ()
                 | Error error -> return fail error
                 | Ok None -> return discard ()
                 | Ok(Some(snapshot, after)) ->
@@ -248,24 +248,24 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
     member this.RequestSync(announce: bool) : JS.Promise<unit> =
         match vault.GetPath() with
         | Some arcPath when context.GetArc().IsSome && not (vault.IsInitializingArc()) ->
-            match this.SyncMode with
+            match this.Mode with
             | ArcSyncMode.Idle ->
-                syncMode <- ArcSyncMode.Checking
+                mode <- ArcSyncMode.Checking
                 let shouldAnnounce = announce || this.SyncRequestAnnounces
                 this.SyncRequested <- false
                 this.SyncRequestAnnounces <- false
-                let token = vault.GetRootToken()
+                let rootToken = vault.GetRootToken()
 
                 promise {
                     try
                         let! before = this.DiskScan (vault.GetCaseInsensitive()) arcPath
 
-                        if token = vault.GetRootToken() && this.NeedsSyncFor before then
-                            syncMode <- ArcSyncMode.Syncing
+                        if rootToken = vault.GetRootToken() && this.NeedsSyncFor before then
+                            mode <- ArcSyncMode.Syncing
                             let! _ = this.SyncFromDisk(before, shouldAnnounce)
                             ()
                     with error ->
-                        if token = vault.GetRootToken() then
+                        if rootToken = vault.GetRootToken() then
                             this.ReportSyncFailed error.Message
 
                     this.ReleaseOwnership()
@@ -281,7 +281,7 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
             Promise.lift ()
 
     member private this.RunRequestedSync() : JS.Promise<unit> =
-        match this.SyncMode with
+        match this.Mode with
         | ArcSyncMode.Idle when this.SyncRequested -> this.RequestSync false
         | _ -> Promise.lift ()
 
@@ -289,9 +289,9 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
     member private this.AcquireOwnWrite(exclusive: bool) : JS.Promise<Result<unit, exn>> =
         JS.Constructors.Promise.Create(fun resolve _ ->
             let rec tryAcquire () : unit =
-                match this.SyncMode with
+                match this.Mode with
                 | ArcSyncMode.Idle ->
-                    syncMode <- ArcSyncMode.OwnWrite
+                    mode <- ArcSyncMode.OwnWrite
                     resolve (Ok())
                 | ArcSyncMode.Checking -> this.WaitForOwnerRelease tryAcquire
                 | ArcSyncMode.Syncing -> resolve (Error(loadingBusyError ()))
@@ -306,9 +306,9 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
         )
 
     member private this.LeaveExternalOperation() : JS.Promise<unit> =
-        match this.SyncMode with
+        match this.Mode with
         | ArcSyncMode.ExternalOperation depth when depth > 1 ->
-            syncMode <- ArcSyncMode.ExternalOperation(depth - 1)
+            mode <- ArcSyncMode.ExternalOperation(depth - 1)
             Promise.lift ()
         | _ ->
             this.ExclusiveExternalOperation <- false
@@ -351,9 +351,9 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
                         let! prepared = promise {
                             match this.KnownDisk with
                             | Some known when syncFirst && not (diff known pre).IsEmpty ->
-                                syncMode <- ArcSyncMode.Syncing
+                                mode <- ArcSyncMode.Syncing
                                 let! outcome = this.SyncFromDisk(pre, true)
-                                syncMode <- ArcSyncMode.OwnWrite
+                                mode <- ArcSyncMode.OwnWrite
 
                                 // The load can take seconds, so the files are compared again after it failed.
                                 let failedSync (syncError: exn) = promise {
@@ -427,9 +427,9 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
                 |> Promise.start
 
             let rec tryAcquire () : unit =
-                match this.SyncMode with
+                match this.Mode with
                 | ArcSyncMode.Idle ->
-                    syncMode <- ArcSyncMode.ExternalOperation 1
+                    mode <- ArcSyncMode.ExternalOperation 1
                     this.ExclusiveExternalOperation <- exclusive
                     run ()
                 | ArcSyncMode.Checking -> this.WaitForOwnerRelease tryAcquire
@@ -448,7 +448,7 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
                 | ArcSyncMode.ExternalOperation _ when this.ExclusiveExternalOperation ->
                     this.WaitForOwnerRelease tryAcquire
                 | ArcSyncMode.ExternalOperation depth ->
-                    syncMode <- ArcSyncMode.ExternalOperation(depth + 1)
+                    mode <- ArcSyncMode.ExternalOperation(depth + 1)
                     run ()
 
             tryAcquire ()
@@ -501,9 +501,9 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
             let! acquired =
                 JS.Constructors.Promise.Create(fun resolve _ ->
                     let rec tryAcquire () : unit =
-                        match this.SyncMode with
+                        match this.Mode with
                         | ArcSyncMode.Idle ->
-                            syncMode <- ArcSyncMode.RootRename
+                            mode <- ArcSyncMode.RootRename
                             resolve true
                         | ArcSyncMode.Checking -> this.WaitForOwnerRelease tryAcquire
                         | _ -> resolve false
@@ -529,15 +529,15 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
 
     /// Loads changes while an import owns the vault, so the import can act on a failed load. The scope is exclusive, so no other operation can end during the load and release the vault.
     member internal this.SyncWithinExternalOperation(announce: bool) : JS.Promise<Result<unit, exn>> = promise {
-        match this.SyncMode, vault.GetPath() with
+        match this.Mode, vault.GetPath() with
         | ArcSyncMode.ExternalOperation 1, Some arcPath when this.ExclusiveExternalOperation ->
             try
                 let! before = this.DiskScan (vault.GetCaseInsensitive()) arcPath
 
                 if this.NeedsSyncFor before then
-                    syncMode <- ArcSyncMode.Syncing
+                    mode <- ArcSyncMode.Syncing
                     let! outcome = this.SyncFromDisk(before, announce)
-                    syncMode <- ArcSyncMode.ExternalOperation 1
+                    mode <- ArcSyncMode.ExternalOperation 1
 
                     match outcome with
                     | Synced _ -> return Ok()

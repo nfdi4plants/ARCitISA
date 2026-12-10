@@ -306,7 +306,7 @@ Vitest.describe (
                     do! mkdirAsync' (join [| root; "studies" |])
                     let vault = ArcVault(TestHelpers.testWindow ())
                     vault.path <- Some root
-                    do! vault.FileTree.EnqueueFileTreeScan()
+                    do! vault.FileTree.EnqueueScan()
 
                     let mutable publishCount = 0
                     vault.FileTree.Writer.Publish <- fun _ -> publishCount <- publishCount + 1
@@ -315,7 +315,7 @@ Vitest.describe (
                     do! mkdirAsync' (join [| root; "studies"; "S2" |])
                     do! writeAsync (join [| root; "studies"; "S1"; "isa.study.xlsx" |])
 
-                    let event name relative : ArcVaultFileSystemEvent = {
+                    let event name relative : FileWatcherEvent = {
                         EventName = name
                         RelativePath = relative
                         AbsolutePath = join [| root; relative |]
@@ -354,7 +354,7 @@ Vitest.describe (
 )
 
 Vitest.describe (
-    "SaveArc and EnqueueFileTreeRevalidateLoaded",
+    "SaveArc and EnqueueRevalidateLoaded",
     fun () ->
         let withTempArc =
             TestHelpers.withTempArcWith "arcitisa-indexed-save-" "IndexedSaveArc"
@@ -363,7 +363,7 @@ Vitest.describe (
             let vault = ArcVault(TestHelpers.testWindow ())
             vault.path <- Some arcPath
             do! vault.LoadArc()
-            do! vault.FileTree.EnqueueFileTreeScan()
+            do! vault.FileTree.EnqueueScan()
             return vault
         }
 
@@ -453,7 +453,7 @@ Vitest.describe (
                         do! writeAsync (join [| dataset; "sub"; "second.txt" |])
                         do! rmAsync (join [| dataset; "old" |]) (RmOptions(recursive = true, force = true))
 
-                        do! vault.FileTree.EnqueueFileTreeRevalidateLoaded()
+                        do! vault.FileTree.EnqueueRevalidateLoaded()
 
                         Vitest.expect((tree.TryFind(root + "/assays/A1/dataset/sub/second.txt")).IsSome).toBe (true)
                         Vitest.expect((tree.TryFind(root + "/assays/A1/dataset/old")).IsSome).toBe (false)
@@ -574,7 +574,7 @@ Vitest.describe (
                     do! writeAsync (join [| arcPath; "assays"; "A1"; "dataset"; "move-me.txt" |])
                     let vault = TestHelpers.registerVault windowId arcPath
                     do! vault.LoadArc()
-                    do! vault.FileTree.EnqueueFileTreeScan()
+                    do! vault.FileTree.EnqueueScan()
 
                     try
                         do! body vault
@@ -795,7 +795,7 @@ Vitest.describe (
                     do! writeAsync (join [| arcPath; "assays"; "A1"; "dataset"; "raw.txt" |])
                     let vault = TestHelpers.registerVault windowId arcPath
                     do! vault.LoadArc()
-                    do! vault.FileTree.EnqueueFileTreeScan()
+                    do! vault.FileTree.EnqueueScan()
 
                     try
                         do! body vault
@@ -1231,7 +1231,7 @@ Vitest.describe (
                 (fun arcPath -> promise {
                     let vault = TestHelpers.registerVault windowId arcPath
                     do! vault.LoadArc()
-                    do! vault.FileTree.EnqueueFileTreeScan()
+                    do! vault.FileTree.EnqueueScan()
 
                     try
                         do! body vault

@@ -72,7 +72,7 @@ type FileTreeService
     member _.Writer: FileTreeWriter = writer
 
     /// Queues a structural scan of the ARC folder. The scanned tree replaces the current one.
-    member _.EnqueueFileTreeScan() : JS.Promise<unit> =
+    member _.EnqueueScan() : JS.Promise<unit> =
         match vault.GetPath() with
         | Some arcPath ->
             let caseInsensitive = vault.GetCaseInsensitive()
@@ -80,7 +80,7 @@ type FileTreeService
         | None -> promise { return () }
 
     /// Queues one writer job that reconciles several directories, each through its nearest loaded ancestor.
-    member _.EnqueueFileTreeDirectoriesReconcile(directoryPaths: string[]) : JS.Promise<unit> =
+    member _.EnqueueDirectoriesReconcile(directoryPaths: string[]) : JS.Promise<unit> =
         match vault.GetPath() with
         | Some arcPath ->
             writer.Enqueue(fun tree ->
@@ -88,10 +88,10 @@ type FileTreeService
             )
         | None -> promise { return () }
 
-    /// Like EnqueueFileTreeDirectoriesReconcile, but the job runs only while the root token is still the given one.
+    /// Like EnqueueDirectoriesReconcile, but the job runs only while the root token is still the given one.
     /// The check and the path read happen inside the writer job, so the job does nothing when the root token changed
     /// between this call and its turn in the writer.
-    member internal _.EnqueueFileTreeDirectoriesReconcileIfCurrent
+    member internal _.EnqueueDirectoriesReconcileIfCurrent
         (rootToken: int, directoryPaths: string[])
         : JS.Promise<unit> =
         writer.Enqueue(fun tree -> promise {
@@ -102,14 +102,14 @@ type FileTreeService
         })
 
     /// Queues a reconcile of one directory, or of its nearest loaded ancestor.
-    member this.EnqueueFileTreeDirectoryReconcile(directoryPath: string) : JS.Promise<unit> =
-        this.EnqueueFileTreeDirectoriesReconcile [| directoryPath |]
+    member this.EnqueueDirectoryReconcile(directoryPath: string) : JS.Promise<unit> =
+        this.EnqueueDirectoriesReconcile [| directoryPath |]
 
     /// Queues one writer job that reconciles the root and every loaded directory, from the root down.
     /// It makes no LFS call, because the renderer joins LFS state by path from the large object index. An empty tree gets a structural scan.
-    member this.EnqueueFileTreeRevalidateLoaded() : JS.Promise<unit> =
+    member this.EnqueueRevalidateLoaded() : JS.Promise<unit> =
         if writer.Tree.Count = 0 then
-            this.EnqueueFileTreeScan()
+            this.EnqueueScan()
         else
             match vault.GetPath() with
             | Some arcPath ->
@@ -255,11 +255,11 @@ type FileTreeService
 
     /// The structural file tree for the renderer pull. While the ARC initializes the snapshot is empty. The
     /// renderer pulls again when pathChange announces the installed tree.
-    member this.GetFileTreeSnapshot() : JS.Promise<FileTreeSnapshotDto> = promise {
+    member this.GetSnapshot() : JS.Promise<FileTreeSnapshotDto> = promise {
         match vault.GetPath() with
         | Some arcPath when not (vault.IsInitializingArc()) ->
             if writer.Tree.Count = 0 then
-                do! this.EnqueueFileTreeScan()
+                do! this.EnqueueScan()
 
             // Read inside the writer queue, so a job that is still running is never seen half done.
             let! outcome =

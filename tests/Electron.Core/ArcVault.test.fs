@@ -50,7 +50,7 @@ let private ipcEventWithSenderId senderId : IpcMainInvokeEvent =
 let private withTempArc =
     TestHelpers.withTempArcWith "arcitisa-watcher-merge-validation-" "WatcherMergeValidationArc"
 
-let private watcherEvent arcPath eventName relativePath : ArcVaultFileSystemEvent = {
+let private watcherEvent arcPath eventName relativePath : FileWatcherEvent = {
     EventName = eventName
     RelativePath = relativePath
     AbsolutePath = join [| arcPath; relativePath |]
@@ -741,7 +741,7 @@ Vitest.describe (
                         let vault = ArcVault(windowState.Window)
                         vault.path <- Some arcPath
                         vault.SetArc loadedArc
-                        do! vault.FileTree.EnqueueFileTreeScan()
+                        do! vault.FileTree.EnqueueScan()
 
                         let loadCalls = ref 0
                         let realLoad = vault.Sync.SnapshotLoad
@@ -786,7 +786,7 @@ Vitest.describe (
                         let vault = ArcVault(TestHelpers.testWindow ())
                         vault.path <- Some arcPath
                         vault.SetArc loadedArc
-                        do! vault.FileTree.EnqueueFileTreeScan()
+                        do! vault.FileTree.EnqueueScan()
 
                         do!
                             writeWatcherTextFileAsync
@@ -880,7 +880,7 @@ Vitest.describe (
                         do!
                             TestHelpers.waitForCondition
                                 "the vault is idle"
-                                (fun () -> vault.Sync.SyncMode = ArcSyncMode.Idle)
+                                (fun () -> vault.Sync.Mode = ArcSyncMode.Idle)
 
                         let! workbookExists =
                             TestHelpers.pathExistsAsync (join [| failedAssayFolder; "isa.assay.xlsx" |])
@@ -949,7 +949,7 @@ Vitest.describe (
                         let vault = ArcVault(TestHelpers.testWindow ())
                         vault.path <- Some arcPath
                         vault.SetArc loadedArc
-                        do! vault.FileTree.EnqueueFileTreeScan()
+                        do! vault.FileTree.EnqueueScan()
 
                         vault.arc.Value.GetAssay("SavedAssay").Title <- Some "Edited title"
 
@@ -1091,7 +1091,7 @@ Vitest.describe (
                         vault.Sync.SnapshotLoad <-
                             fun path ->
                                 loadCalls.Value <- loadCalls.Value + 1
-                                modeDuringLoad.Value <- vault.Sync.SyncMode
+                                modeDuringLoad.Value <- vault.Sync.Mode
                                 saveFinishedDuringLoad.Value <- saveFinished.Value
                                 realLoad path
 
@@ -1141,7 +1141,7 @@ Vitest.describe (
 
                         do! vault.Sync.RequestSync true
 
-                        Vitest.expect(vault.Sync.SyncMode = ArcSyncMode.Idle).toBe true
+                        Vitest.expect(vault.Sync.Mode = ArcSyncMode.Idle).toBe true
                         Vitest.expect(vault.arc.Value.GetAssay("DiskAssay").Title).toEqual (Some "Old title")
 
                         vault.Sync.DiskScan <- realScan
@@ -1288,7 +1288,7 @@ Vitest.describe (
                         let sync = vault.Sync.RequestSync true
                         do! TestHelpers.waitForCondition "the load started" (fun () -> loadStarted.Value)
 
-                        vault.FileWatcher.ClearPendingFileWatcherState()
+                        vault.FileWatcher.ClearPendingState()
                         releaseLoad ()
                         do! sync
 
@@ -1334,7 +1334,7 @@ Vitest.describe (
                         do! TestHelpers.seedKnownDisk vault
 
                         // A pending restart keeps the focus handler from starting a real watcher.
-                        vault.FileWatcher.FileWatcherRestartTimeout <- Some 0
+                        vault.FileWatcher.RestartTimeout <- Some 0
                         ARC_VAULTS.OnCloseWindow(windowState.Window, vault, 96)
 
                         Vitest.expect(vault.FileWatcher.Watcher.IsNone).toBe true
@@ -1459,7 +1459,7 @@ Vitest.describe (
                                 return Ok()
                             })
 
-                        Vitest.expect(vault.Sync.SyncMode).toEqual ArcSyncMode.RootRename
+                        Vitest.expect(vault.Sync.Mode).toEqual ArcSyncMode.RootRename
                         Vitest.expect(vault.Sync.IsBusyWriting).toBe true
 
                         let externalStarted = ref false
@@ -1502,7 +1502,7 @@ Vitest.describe (
                         do!
                             TestHelpers.waitForCondition
                                 "the vault is idle"
-                                (fun () -> vault.Sync.SyncMode = ArcSyncMode.Idle)
+                                (fun () -> vault.Sync.Mode = ArcSyncMode.Idle)
 
                         Vitest.expect(externalStarted.Value).toBe true
                         Vitest.expect(ownWriteStarted.Value).toBe true
@@ -1602,7 +1602,7 @@ Vitest.describe (
                         do!
                             TestHelpers.waitForCondition
                                 "the vault is idle"
-                                (fun () -> vault.Sync.SyncMode = ArcSyncMode.Idle)
+                                (fun () -> vault.Sync.Mode = ArcSyncMode.Idle)
 
                         Vitest.expect(vault.path).toEqual (Some targetPath)
                         // The check saw the change, but its root moved. Only the sync after the rename loads it.
@@ -1860,7 +1860,7 @@ Vitest.describe (
                                         TestHelpers.waitForCondition
                                             "the sync loaded the written workbook"
                                             (fun () ->
-                                                vault.Sync.SyncMode = ArcSyncMode.Idle
+                                                vault.Sync.Mode = ArcSyncMode.Idle
                                                 && not (vault.arc.Value.GetAssay("AssayA").hasInMemoryChanges ())
                                             )
 
@@ -1994,7 +1994,7 @@ Vitest.describe (
                         do!
                             TestHelpers.waitForCondition
                                 "the vault is idle"
-                                (fun () -> vault.Sync.SyncMode = ArcSyncMode.Idle)
+                                (fun () -> vault.Sync.Mode = ArcSyncMode.Idle)
 
                         Vitest.expect(loadCalls.Value).toBe 0
                         Vitest.expect(vault.arc.Value.GetAssay("DiskAssay").Title).toEqual (Some "Old title")
@@ -2045,7 +2045,7 @@ Vitest.describe (
                         do!
                             TestHelpers.waitForCondition
                                 "the vault is idle"
-                                (fun () -> vault.Sync.SyncMode = ArcSyncMode.Idle)
+                                (fun () -> vault.Sync.Mode = ArcSyncMode.Idle)
 
                         Vitest.expect(deleted.IsOk).toBe true
                         Vitest.expect(vault.arc.Value.GetAssay("A").Title).toEqual (Some "Pulled title")
@@ -2103,7 +2103,7 @@ Vitest.describe (
                         let vault = ArcVault(TestHelpers.testWindow ())
                         vault.path <- Some arcPath
 
-                        do! vault.FileTree.EnqueueFileTreeScan()
+                        do! vault.FileTree.EnqueueScan()
 
                         let firstPath = join [| arcPath; "tree-first.txt" |]
                         let secondPath = join [| arcPath; "tree-second.txt" |]
@@ -2166,7 +2166,7 @@ Vitest.describe (
                         do! expectWatcherAssayTitle vault "Changed on disk"
 
                         do! waitForWatcherIdle loadingChanges
-                        Vitest.expect(vault.FileWatcher.FileWatcherPendingEvents.Count).toBe (0)
+                        Vitest.expect(vault.FileWatcher.PendingEvents.Count).toBe (0)
                         Vitest.expect(loadingChanges.[loadingChanges.Count - 1]).toBe (false)
                     })
         )
@@ -2177,7 +2177,7 @@ Vitest.describe (
                 withSyncVault
                     (fun arc -> arc.AddAssay(ArcAssay("DiskAssay", title = "Old title")))
                     (fun vault arcPath -> promise {
-                        do! vault.FileTree.EnqueueFileTreeScan()
+                        do! vault.FileTree.EnqueueScan()
                         do! changeAssayOnDisk arcPath "DiskAssay" "Changed on disk"
 
                         let treeEntryPath = join [| arcPath; "watcher-deferred-tree.txt" |]
@@ -2224,7 +2224,7 @@ Vitest.describe (
                         let vault = ArcVault(TestHelpers.testWindow ())
                         vault.path <- Some arcPath
 
-                        do! vault.FileTree.EnqueueFileTreeScan()
+                        do! vault.FileTree.EnqueueScan()
 
                         let filePath = join [| arcPath; "tree-kept.txt" |]
                         do! writeWatcherTextFileAsync filePath "kept"
@@ -2259,7 +2259,7 @@ Vitest.describe (
                         let windowState = createTestWindow (testWindowOptions 90)
                         let vault = ArcVault(windowState.Window)
                         vault.path <- Some arcPath
-                        do! vault.FileTree.EnqueueFileTreeScan()
+                        do! vault.FileTree.EnqueueScan()
 
                         do!
                             vault.FileWatcher.ApplyWatcherFileTreeEvents [
@@ -2289,7 +2289,7 @@ Vitest.describe (
                         let windowState = createTestWindow (testWindowOptions 144)
                         let vault = ArcVault(windowState.Window)
                         vault.path <- Some arcPath
-                        do! vault.FileTree.EnqueueFileTreeScan()
+                        do! vault.FileTree.EnqueueScan()
                         do! writeWatcherTextFileAsync (join [| arcPath; "tree-added.txt" |]) "added"
 
                         do!
@@ -2310,14 +2310,14 @@ Vitest.describe (
                         let windowState = createTestWindow (testWindowOptions 91)
                         let vault = ArcVault(windowState.Window)
                         vault.path <- Some arcPath
-                        do! vault.FileTree.EnqueueFileTreeScan()
+                        do! vault.FileTree.EnqueueScan()
 
                         do! mkdirWatcherDirectoryAsync (join [| arcPath; "assays"; "A9"; "dataset" |])
                         do! writeWatcherTextFileAsync (join [| arcPath; "assays"; "A9"; "isa.assay.xlsx" |]) "x"
 
                         // The entity folder is listed before its zone.
                         do!
-                            vault.FileTree.EnqueueFileTreeDirectoriesReconcile [|
+                            vault.FileTree.EnqueueDirectoriesReconcile [|
                                 join [| arcPath; "assays"; "A9" |]
                                 join [| arcPath; "assays" |]
                             |]
@@ -2352,7 +2352,7 @@ Vitest.describe (
                         let vault = ArcVault(windowState.Window)
                         vault.path <- Some arcPath
 
-                        let! outcome = vault.FileWatcher.StartFileWatcherAsync()
+                        let! outcome = vault.FileWatcher.StartAsync()
 
                         Vitest.expect(outcome).toEqual FileWatcherStartOutcome.Stopped
                         Vitest.expect(vault.FileWatcher.Watcher.IsNone).toBe true
@@ -2369,8 +2369,8 @@ Vitest.describe (
                         let vault = ArcVault(windowState.Window)
                         vault.path <- Some arcPath
 
-                        vault.FileWatcher.FileWatcherState <- FileWatcherState.Unavailable "ENOSPC: no watches left"
-                        vault.FileWatcher.FileWatcherState <- FileWatcherState.Running
+                        vault.FileWatcher.State <- FileWatcherState.Unavailable "ENOSPC: no watches left"
+                        vault.FileWatcher.State <- FileWatcherState.Running
 
                         let pushes =
                             windowState.SentMessages
@@ -2394,7 +2394,7 @@ Vitest.describe (
                         let vault = ArcVault(TestHelpers.testWindow ())
                         vault.path <- Some arcPath
 
-                        do! vault.FileTree.EnqueueFileTreeScan()
+                        do! vault.FileTree.EnqueueScan()
 
                         let filePath = join [| arcPath; "tree-reset.txt" |]
                         do! writeWatcherTextFileAsync filePath "reset"
@@ -2416,7 +2416,7 @@ Vitest.describe (
                                 watcherEvent arcPath "add" "tree-reset.txt"
                             ]
 
-                        vault.FileWatcher.ClearPendingFileWatcherState()
+                        vault.FileWatcher.ClearPendingState()
                         releaseTail ()
                         do! update
 
@@ -2707,7 +2707,7 @@ Vitest.describe (
                         )
 
                         let cleanup () = promise {
-                            do! callingVault.FileWatcher.StopFileWatcher()
+                            do! callingVault.FileWatcher.Stop()
                             vaults.Vaults.Remove(callingWindowId) |> ignore
                         }
 
@@ -2795,7 +2795,7 @@ Vitest.describe (
 
                         let cleanup () = promise {
                             match vaults.TryGetVault(targetWindowId) with
-                            | Some vault -> do! vault.FileWatcher.StopFileWatcher()
+                            | Some vault -> do! vault.FileWatcher.Stop()
                             | None -> ()
 
                             vaults.Vaults.Clear()
@@ -2874,7 +2874,7 @@ Vitest.describe (
 
                 let cleanup () = promise {
                     match vaults.TryGetVault(targetWindowId) with
-                    | Some vault -> do! vault.FileWatcher.StopFileWatcher()
+                    | Some vault -> do! vault.FileWatcher.Stop()
                     | None -> ()
 
                     vaults.Vaults.Clear()
@@ -2945,7 +2945,7 @@ Vitest.describe (
                         vaults.Vaults.Add(54, vault)
 
                         let cleanup () = promise {
-                            do! vault.FileWatcher.StopFileWatcher()
+                            do! vault.FileWatcher.Stop()
                             vaults.Vaults.Clear()
 
                             if existsSync movedPath then
@@ -2994,7 +2994,7 @@ Vitest.describe (
                 vaults.Vaults.Add(55, vault)
 
                 let cleanup () = promise {
-                    do! vault.FileWatcher.StopFileWatcher()
+                    do! vault.FileWatcher.Stop()
                     vaults.Vaults.Clear()
                     do! TestHelpers.removeDirectoryAsync rootPath
                 }
@@ -3167,7 +3167,7 @@ Vitest.describe (
                         vaults.Vaults.Add(60, vault)
 
                         let cleanup () = promise {
-                            do! vault.FileWatcher.StopFileWatcher()
+                            do! vault.FileWatcher.Stop()
                             vaults.Vaults.Clear()
                         }
 
@@ -3231,7 +3231,7 @@ Vitest.describe (
 
                         let cleanup () = promise {
                             match registeredVault with
-                            | Some vault -> do! vault.FileWatcher.StopFileWatcher()
+                            | Some vault -> do! vault.FileWatcher.Stop()
                             | None -> ()
                         }
 
@@ -3325,7 +3325,7 @@ Vitest.describe (
                             Vitest.expect(windowState.TitleWritesAfterDestroy()).toBe (0)
                         with error ->
                             match loadingVault with
-                            | Some vault -> do! vault.FileWatcher.StopFileWatcher()
+                            | Some vault -> do! vault.FileWatcher.Stop()
                             | None -> ()
 
                             return raise error
@@ -3381,7 +3381,7 @@ Vitest.describe (
                             Vitest.expect(vaults.Vaults.ContainsKey(targetWindowId)).toBe (false)
                         with error ->
                             match vaultAtLoad with
-                            | Some vault -> do! vault.FileWatcher.StopFileWatcher()
+                            | Some vault -> do! vault.FileWatcher.Stop()
                             | None -> ()
 
                             return raise error
@@ -3651,7 +3651,7 @@ Vitest.describe (
 
                         let cleanup () = promise {
                             match targetVault with
-                            | Some vault -> do! vault.FileWatcher.StopFileWatcher()
+                            | Some vault -> do! vault.FileWatcher.Stop()
                             | None -> ()
 
                             ARC_VAULTS.Vaults.Remove(originatingWindowId) |> ignore
@@ -3792,7 +3792,7 @@ Vitest.describe (
                                 Vitest.expect(dialogCount).toBe (0)
                         with error ->
                             ARC_VAULTS.Vaults.Remove(windowId) |> ignore
-                            do! vault.FileWatcher.StopFileWatcher()
+                            do! vault.FileWatcher.Stop()
                             return raise error
                     })
         )
@@ -3886,7 +3886,7 @@ Vitest.describe (
                             Vitest.expect(dialogCount).toBe (0)
                         with error ->
                             ARC_VAULTS.Vaults.Remove(windowId) |> ignore
-                            do! vault.FileWatcher.StopFileWatcher()
+                            do! vault.FileWatcher.Stop()
                             return raise error
                     })
         )
@@ -4173,7 +4173,7 @@ Vitest.describe (
 
                 let cleanup () = promise {
                     match targetVault with
-                    | Some vault -> do! vault.FileWatcher.StopFileWatcher()
+                    | Some vault -> do! vault.FileWatcher.Stop()
                     | None -> ()
 
                     ARC_VAULTS.Vaults.Remove(originatingWindowId) |> ignore
@@ -4484,7 +4484,7 @@ Vitest.describe (
 
                 let cleanup () = promise {
                     match loadingVault with
-                    | Some vault -> do! vault.FileWatcher.StopFileWatcher()
+                    | Some vault -> do! vault.FileWatcher.Stop()
                     | None -> ()
 
                     ARC_VAULTS.Vaults.Remove(originatingWindowId) |> ignore
@@ -4616,7 +4616,7 @@ Vitest.describe (
 
                 let cleanup () = promise {
                     match targetVault with
-                    | Some vault -> do! vault.FileWatcher.StopFileWatcher()
+                    | Some vault -> do! vault.FileWatcher.Stop()
                     | None -> ()
 
                     ARC_VAULTS.Vaults.Remove(originatingWindowId) |> ignore
@@ -4772,7 +4772,7 @@ Vitest.describe (
 
                 let cleanup () = promise {
                     match registeredVault with
-                    | Some vault -> do! vault.FileWatcher.StopFileWatcher()
+                    | Some vault -> do! vault.FileWatcher.Stop()
                     | None -> ()
 
                     do! TestHelpers.removeDirectoryAsync rootPath
@@ -5333,9 +5333,9 @@ Vitest.describe (
 
                         let timeoutId = Fable.Core.JS.setTimeout (fun () -> ()) 60000
 
-                        vault.FileWatcher.FileWatcherReloadArcTimeout <- Some timeoutId
+                        vault.FileWatcher.ReloadArcTimeout <- Some timeoutId
 
-                        vault.FileWatcher.FileWatcherPendingEvents.Add {
+                        vault.FileWatcher.PendingEvents.Add {
                             EventName = "change"
                             RelativePath = "isa.investigation.xlsx"
                             AbsolutePath = join [| arcPath; "isa.investigation.xlsx" |]
@@ -5345,11 +5345,10 @@ Vitest.describe (
                             match! vault.RenameOpenArcRoot "renamed-arc-watcher" with
                             | Error error -> failwith error.Message
                             | Ok _ ->
-                                Vitest.expect(vault.FileWatcher.FileWatcherReloadArcTimeout).toEqual (None)
-                                Vitest.expect(vault.FileWatcher.FileWatcherPendingEvents.Count).toBe (0)
+                                Vitest.expect(vault.FileWatcher.ReloadArcTimeout).toEqual (None)
+                                Vitest.expect(vault.FileWatcher.PendingEvents.Count).toBe (0)
                         finally
-                            vault.FileWatcher.FileWatcherReloadArcTimeout
-                            |> Option.iter Fable.Core.JS.clearTimeout
+                            vault.FileWatcher.ReloadArcTimeout |> Option.iter Fable.Core.JS.clearTimeout
                     })
         )
 
@@ -5556,10 +5555,10 @@ Vitest.describe (
                     Vitest.expect(vault.arc.IsSome).toBe (true)
                     Vitest.expect(vault.FileWatcher.Watcher.IsSome).toBe (true)
 
-                    do! vault.FileWatcher.StopFileWatcher()
+                    do! vault.FileWatcher.Stop()
                     do! TestHelpers.removeDirectoryAsync rootPath
                 with error ->
-                    do! vault.FileWatcher.StopFileWatcher()
+                    do! vault.FileWatcher.Stop()
                     do! TestHelpers.removeDirectoryAsync rootPath
                     return raise error
             }
@@ -5614,7 +5613,7 @@ Vitest.describe (
 
                     do! TestHelpers.removeDirectoryAsync rootPath
                 with error ->
-                    do! vault.FileWatcher.StopFileWatcher()
+                    do! vault.FileWatcher.Stop()
                     do! TestHelpers.removeDirectoryAsync rootPath
                     return raise error
             }
@@ -5679,7 +5678,7 @@ Vitest.describe (
 
                     do! TestHelpers.removeDirectoryAsync rootPath
                 with error ->
-                    do! vault.FileWatcher.StopFileWatcher()
+                    do! vault.FileWatcher.Stop()
                     do! TestHelpers.removeDirectoryAsync rootPath
                     return raise error
             }
@@ -5893,7 +5892,7 @@ let private withImportVault
 
             let cleanup () = promise {
                 ARC_VAULTS.Vaults.Remove(windowId) |> ignore
-                vault.FileWatcher.ClearPendingFileWatcherState()
+                vault.FileWatcher.ClearPendingState()
                 resetElectronMock ()
             }
 
@@ -6112,7 +6111,7 @@ Vitest.describe (
                 withImportVault
                     None
                     (fun vault api windowState arcPath _ -> promise {
-                        do! vault.FileTree.EnqueueFileTreeScan()
+                        do! vault.FileTree.EnqueueScan()
 
                         match! vault.FileTree.LoadDirectory importTarget with
                         | Ok _ -> ()
@@ -6200,7 +6199,7 @@ Vitest.describe (
                     (fun vault api _ arcPath sourcePath -> promise {
                         do! mkdirWatcherDirectoryAsync (join [| sourcePath; "empty" |])
                         do! writeWatcherTextFileAsync (join [| sourcePath; ".gitattributes" |]) "*.bin filter=lfs"
-                        do! vault.FileTree.EnqueueFileTreeScan()
+                        do! vault.FileTree.EnqueueScan()
 
                         match! vault.FileTree.LoadDirectory importTarget with
                         | Ok _ -> ()
@@ -6568,7 +6567,7 @@ Vitest.describe (
                         let sync = vault.Sync.RequestSync true
                         do! TestHelpers.waitForCondition "the load started" (fun () -> loadStarted.Value)
 
-                        vault.FileWatcher.ClearPendingFileWatcherState()
+                        vault.FileWatcher.ClearPendingState()
                         releaseLoad ()
                         do! sync
 
@@ -6599,7 +6598,7 @@ Vitest.describe (
                         let sync = vault.Sync.RequestSync true
                         do! TestHelpers.waitForCondition "the load started" (fun () -> loadStarted.Value)
 
-                        vault.FileWatcher.ClearPendingFileWatcherState()
+                        vault.FileWatcher.ClearPendingState()
                         releaseLoad ()
                         do! sync
 
@@ -7076,7 +7075,7 @@ Vitest.describe (
                         releaseLoad ()
                         do! sync
 
-                        Vitest.expect(vault.Sync.SyncMode = ArcSyncMode.Idle).toBe true
+                        Vitest.expect(vault.Sync.Mode = ArcSyncMode.Idle).toBe true
                     })
         )
 
@@ -7515,13 +7514,13 @@ Vitest.describe (
                     let vault = ArcVault(TestHelpers.testWindow ())
                     vault.path <- Some root
                     vault.SetArc(ARC("lifecycle"))
-                    vault.LargeObjects.LargeObjectListing <- fun _ _ -> promise { return Ok [||] }
-                    vault.LargeObjects.StartLargeObjectIndex()
+                    vault.LargeObjects.Listing <- fun _ _ -> promise { return Ok [||] }
+                    vault.LargeObjects.StartIndex()
 
                     try
                         do! check vault
                     finally
-                        vault.LargeObjects.DisposeLargeObjectIndex()
+                        vault.LargeObjects.DisposeIndex()
                 })
 
         let expectDirectoryLoadAllowed (vault: ArcVault) = promise {
@@ -7532,7 +7531,7 @@ Vitest.describe (
 
         let focusChecks (vault: ArcVault) = {|
             Sync = vault.Sync.CanRequestSyncOnFocus
-            WatcherRestart = vault.FileWatcher.CanRestartFileWatcherOnFocus
+            WatcherRestart = vault.FileWatcher.CanRestartOnFocus
             GitState = vault.LargeObjects.CanCheckGitStateOnFocus
         |}
 
