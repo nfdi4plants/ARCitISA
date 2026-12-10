@@ -3,7 +3,11 @@ module ElectronCore.FileSystemIOTests
 open Fable.Core
 open Main.Bindings.Path
 open Main.Services.FileSystem.FileSystemIO
+open Arcitisa.Components.Shared
 open Vitest
+
+let private withTempArc =
+    TestHelpers.withTempArcWith "arcitisa-real-path-" "RealPathArc" ignore
 
 Vitest.describe (
     "FileSystemIO retries",
@@ -131,5 +135,40 @@ Vitest.describe (
 
                     Vitest.expect(mapped.Message).toBe
                         "Cannot rename 'assays/A1' to 'assays/A2' because the destination already exists."
+        )
+)
+
+Vitest.describe (
+    "FileSystemIO real paths",
+    fun () ->
+        Vitest.test (
+            "resolves a path through a link to its real path",
+            fun () ->
+                withTempArc (fun arcPath -> promise {
+                    let linkedArcPath = join [| dirname arcPath; "linked-arc" |]
+                    do! TestHelpers.createFolderLinkAsync arcPath linkedArcPath
+
+                    let! realArcPath = tryResolveRealPathAsync arcPath
+                    let! resolvedLinkedArcPath = tryResolveRealPathAsync linkedArcPath
+
+                    Vitest
+                        .expect(PathHelpers.normalizePathForFsComparison resolvedLinkedArcPath)
+                        .toBe (PathHelpers.normalizePathForFsComparison realArcPath)
+                })
+        )
+
+        Vitest.test (
+            "returns a path that cannot be resolved as given",
+            fun () ->
+                withTempArc (fun arcPath -> promise {
+                    let linkedArcPath = join [| dirname arcPath; "linked-arc" |]
+                    do! TestHelpers.createFolderLinkAsync arcPath linkedArcPath
+
+                    // Resolving a missing path fails like it does on drives that cannot resolve real paths.
+                    let missingPath = join [| linkedArcPath; "missing" |]
+                    let! resolvedPath = tryResolveRealPathAsync missingPath
+
+                    Vitest.expect(resolvedPath).toBe (missingPath)
+                })
         )
 )

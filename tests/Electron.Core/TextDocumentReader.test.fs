@@ -142,6 +142,28 @@ Vitest.describe (
                     Vitest.expect(info).toEqual None
                 })
         )
+
+        Vitest.test (
+            "opens UTF-16 with a lone surrogate as read-only",
+            fun () ->
+                withDirectory (fun dir -> promise {
+                    do!
+                        TestHelpers.writeBufferAsync (join [| dir; "a.txt" |]) [|
+                            0xFFuy
+                            0xFEuy
+                            0x61uy
+                            0uy
+                            0uy
+                            0xD8uy
+                            0x62uy
+                            0uy
+                        |]
+
+                    let! _, info = TestHelpers.readTextFileAsync dir "a.txt"
+                    Vitest.expect(info.encoding).toEqual TextFileEncoding.Utf16LE
+                    Vitest.expect(info.readOnly).toEqual (Some TextReadOnlyReason.InvalidUtf16)
+                })
+        )
 )
 
 let private withPreviewFile (name: string) (content: string) (check: string -> JS.Promise<unit>) =
@@ -222,5 +244,29 @@ Vitest.describe (
                     Vitest.expect(dto.fileType).toEqual FileContentType.NoPreview
                     Vitest.expect(dto.noPreview.Value.reason).toEqual NoPreviewReason.Binary
                 })
+        )
+)
+
+Vitest.describe (
+    "describeTextBytes",
+    fun () ->
+        let lowSurrogateFile = [| 0xFFuy; 0xFEuy; 0x61uy; 0uy; 0uy; 0xD8uy; 0x62uy; 0uy |]
+
+        Vitest.test (
+            "describeTextBytes marks a read that saw a change as read-only, over the other reasons",
+            fun () ->
+                let reasonOf (bytes: byte[]) (changed: bool) =
+                    describeTextBytes bytes bytes.Length changed
+                    |> Option.bind (fun (_, info) -> info.readOnly)
+
+                Vitest.expect(reasonOf (TestHelpers.utf8 "abc") false).toEqual None
+
+                Vitest
+                    .expect(reasonOf (TestHelpers.utf8 "abc") true)
+                    .toEqual (Some TextReadOnlyReason.ChangedWhileReading)
+
+                Vitest.expect(reasonOf lowSurrogateFile false).toEqual (Some TextReadOnlyReason.InvalidUtf16)
+                Vitest.expect(reasonOf lowSurrogateFile true).toEqual (Some TextReadOnlyReason.ChangedWhileReading)
+                Vitest.expect(describeTextBytes [| 0x61uy; 0uy |] 2 true).toEqual None
         )
 )

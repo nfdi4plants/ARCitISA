@@ -1936,37 +1936,6 @@ Vitest.describe (
         )
 
         Vitest.test (
-            "resolves a path through a link to its real path",
-            fun () ->
-                withAssayArc (fun arcPath -> promise {
-                    let linkedArcPath = join [| dirname arcPath; "linked-arc" |]
-                    do! TestHelpers.createFolderLinkAsync arcPath linkedArcPath
-
-                    let! realArcPath = tryResolveRealPathAsync arcPath
-                    let! resolvedLinkedArcPath = tryResolveRealPathAsync linkedArcPath
-
-                    Vitest
-                        .expect(PathHelpers.normalizePathForFsComparison resolvedLinkedArcPath)
-                        .toBe (PathHelpers.normalizePathForFsComparison realArcPath)
-                })
-        )
-
-        Vitest.test (
-            "returns a path that cannot be resolved as given",
-            fun () ->
-                withAssayArc (fun arcPath -> promise {
-                    let linkedArcPath = join [| dirname arcPath; "linked-arc" |]
-                    do! TestHelpers.createFolderLinkAsync arcPath linkedArcPath
-
-                    // Resolving a missing path fails like it does on drives that cannot resolve real paths.
-                    let missingPath = join [| linkedArcPath; "missing" |]
-                    let! resolvedPath = tryResolveRealPathAsync missingPath
-
-                    Vitest.expect(resolvedPath).toBe (missingPath)
-                })
-        )
-
-        Vitest.test (
             "rejects importing a folder into itself when the ARC is opened through a link",
             fun () ->
                 withAssayArc (fun arcPath -> promise {

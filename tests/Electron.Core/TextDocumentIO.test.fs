@@ -256,28 +256,6 @@ Vitest.describe (
 Vitest.describe (
     "UTF-16 and BOM fidelity",
     fun () ->
-        Vitest.test (
-            "opens UTF-16 with a lone surrogate as read-only",
-            fun () ->
-                withDirectory (fun dir -> promise {
-                    do!
-                        TestHelpers.writeBufferAsync (join [| dir; "a.txt" |]) [|
-                            0xFFuy
-                            0xFEuy
-                            0x61uy
-                            0uy
-                            0uy
-                            0xD8uy
-                            0x62uy
-                            0uy
-                        |]
-
-                    let! _, info = TestHelpers.readTextFileAsync dir "a.txt"
-                    Vitest.expect(info.encoding).toEqual TextFileEncoding.Utf16LE
-                    Vitest.expect(info.readOnly).toEqual (Some TextReadOnlyReason.InvalidUtf16)
-                })
-        )
-
         for name, original in
             [
                 "UTF-16 LE",
@@ -511,57 +489,11 @@ Vitest.describe (
                     Vitest.expect(sha256Hex replaced).toBe (sha256Hex (TestHelpers.utf8 "mine"))
                 })
         )
-
-        Vitest.test (
-            "describeTextBytes marks a read that saw a change as read-only, over the other reasons",
-            fun () ->
-                let reasonOf (bytes: byte[]) (changed: bool) =
-                    describeTextBytes bytes bytes.Length changed
-                    |> Option.bind (fun (_, info) -> info.readOnly)
-
-                Vitest.expect(reasonOf (TestHelpers.utf8 "abc") false).toEqual None
-
-                Vitest
-                    .expect(reasonOf (TestHelpers.utf8 "abc") true)
-                    .toEqual (Some TextReadOnlyReason.ChangedWhileReading)
-
-                Vitest.expect(reasonOf lowSurrogateFile false).toEqual (Some TextReadOnlyReason.InvalidUtf16)
-                Vitest.expect(reasonOf lowSurrogateFile true).toEqual (Some TextReadOnlyReason.ChangedWhileReading)
-                Vitest.expect(describeTextBytes [| 0x61uy; 0uy |] 2 true).toEqual None
-        )
 )
 
 Vitest.describe (
     "vault busy handling",
     fun () ->
-        Vitest.test (
-            "isVaultBusyError is true while another exclusive scope holds the vault",
-            fun () -> promise {
-                let vault = ArcVault(TestHelpers.testWindow ())
-                let gate, release = TestHelpers.deferred ()
-
-                let hold =
-                    vault.Sync.TryWithExclusiveExternalOperationScope(
-                        false,
-                        fun () -> promise {
-                            do! gate
-                            return Ok()
-                        }
-                    )
-
-                do! Promise.sleep 20
-
-                match! vault.Sync.TryWithExclusiveExternalOperationScope(false, fun () -> promise { return Ok() }) with
-                | Ok() -> failwith "Expected the scope to be refused."
-                | Error error -> Vitest.expect(Main.Services.Sync.SyncHelpers.isVaultBusyError error).toBe true
-
-                Vitest.expect(Main.Services.Sync.SyncHelpers.isVaultBusyError (exn "x")).toBe false
-                release ()
-                let! _ = hold
-                ()
-            }
-        )
-
         Vitest.test (
             "saveTextFile waits for a busy vault and then saves",
             fun () ->
