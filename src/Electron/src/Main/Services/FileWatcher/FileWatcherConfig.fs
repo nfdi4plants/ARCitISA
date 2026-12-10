@@ -6,7 +6,8 @@ open Arcitisa.Electron.Shared.FileIOHelper
 open Fable.Core.JsInterop
 open Main.Bindings
 
-/// Chokidar passes cwd-relative paths without telling files from directories, so the shared rule runs as for a file.
+/// isStructuralFileWatcherPath passes the ARC-relative path. Chokidar often asks before it has stat data, so the
+/// shared rule always runs as for a file and gives a path the same answer with or without stats.
 /// Import staging folders stay hidden here only, because they exist for the length of an import.
 let isFileWatcherPathIgnored (path: string) =
     let normalizedPath = PathHelpers.normalizeSeparators path
