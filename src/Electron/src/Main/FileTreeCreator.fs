@@ -6,7 +6,6 @@ open System.Collections.Generic
 open Fable.Core
 open Main.Bindings.Filesystem
 open Main.Bindings.Path
-open Main.Services.FileSystem
 open Main.VersionControl
 open Arcitisa.Components.Shared
 open Arcitisa.Electron.Shared.FileIOHelper
@@ -201,7 +200,7 @@ let rec private loadStructuralAsync
                             all <- nested :: all
 
                 return mergeChangedDirectories tree.CaseInsensitive all
-            with error when FileSystemIO.isMissingPathError error ->
+            with error when isMissingPathError error ->
                 return [||]
     }
 
@@ -240,11 +239,11 @@ let rec reconcileFileTreeDirectoryAsync
                         try
                             let! reloaded = readDirectoryChildrenAsync arcRoot directory.path
                             all <- tree.ReplaceChildren(directory.path, reloaded) :: all
-                        with error when FileSystemIO.isMissingPathError error ->
+                        with error when isMissingPathError error ->
                             ()
 
                 return Ok(mergeChangedDirectories tree.CaseInsensitive all)
-            with error when FileSystemIO.isMissingPathError error ->
+            with error when isMissingPathError error ->
                 return Error error
         }
 

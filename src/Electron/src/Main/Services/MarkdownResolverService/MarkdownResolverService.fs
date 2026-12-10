@@ -6,7 +6,6 @@ open Fetch
 open Main.Bindings
 open Main.Bindings.Filesystem
 open Main.Helper
-open Main.Services.FileSystem
 open Arcitisa.Components.Shared
 open Arcitisa.Electron.Shared
 open Arcitisa.Electron.Shared.DTOs.MarkdownResolverDto
@@ -60,7 +59,7 @@ type MarkdownResolverService
     }
 
     let refusalOfError (error: exn) =
-        if FileSystemIO.isMissingPathError error then
+        if isMissingPathError error then
             AssetRefusal.NotFound
         else
             AssetRefusal.Unreadable error.Message
@@ -253,7 +252,7 @@ type MarkdownResolverService
                                     else
                                         return PathCheck.File
                             with error ->
-                                if FileSystemIO.isMissingPathError error then
+                                if isMissingPathError error then
                                     return PathCheck.Missing
                                 else
                                     return PathCheck.Unreadable error.Message
@@ -291,7 +290,7 @@ type MarkdownResolverService
                             let! realPath = realpathAsync absolutePath
                             return Some realPath
                         with error ->
-                            if FileSystemIO.isMissingPathError error then
+                            if isMissingPathError error then
                                 return None
                             else
                                 return raise error

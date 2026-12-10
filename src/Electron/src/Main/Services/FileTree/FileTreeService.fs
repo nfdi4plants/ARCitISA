@@ -6,7 +6,6 @@ open Main
 open Main.Bindings
 open Main.Bindings.Filesystem
 open Main.Bindings.Path
-open Main.Services.FileSystem
 open Main.Helper.ArcErrors
 open Main.Helper.WindowLog
 open Main.Services.FileWatcher
@@ -211,7 +210,7 @@ type FileTreeService(window: BrowserWindow, vault: VaultContext, initialCaseInse
                     else
                         return Ok None
                 with error ->
-                    if FileSystemIO.isMissingPathError error then
+                    if isMissingPathError error then
                         return Ok None
                     else
                         return Error error

@@ -5,7 +5,6 @@ open ARCtrl
 open ARCtrl.Contract
 open Main.Bindings.Path
 open Main.Bindings.Filesystem
-open Main.Services.FileSystem
 open Arcitisa.Components.Shared
 open Arcitisa.Electron.Shared.FileIOHelper
 
@@ -105,7 +104,7 @@ module ArcLoadExtensions =
                         try
                             return! readDirectory entityPath (ReaddirOptions(withFileTypes = true))
                         with readError ->
-                            if FileSystemIO.isMissingPathError readError then
+                            if isMissingPathError readError then
                                 return [||]
                             else
                                 return raise readError
