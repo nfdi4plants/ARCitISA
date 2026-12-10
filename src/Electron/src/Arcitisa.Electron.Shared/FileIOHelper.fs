@@ -33,9 +33,9 @@ let textSaveTempPattern = """(^|/)\.arcitisa-save-[0-9a-fA-F]{32}\.tmp$"""
 /// True for entries that are not part of the ARC inventory. Git metadata (a `.git` directory or a `.git`
 /// gitlink file, anywhere on the path) counts for files and folders. Lock files of Office and LibreOffice count
 /// as files only, and so do LFS backups, the temporary files of a text save and the legacy `isa_datamap` file, so a folder with such a name stays in
-/// the inventory. The tree scan and the note search pass the real entry kind. The file watcher cannot tell files
-/// from folders and always passes false (`FileWatcherConfig.isFileWatcherPathIgnored`). `relativePath` is relative
-/// to the ARC root.
+/// the inventory. The tree scan and the note search pass the real entry kind. Chokidar often asks the file watcher
+/// before it has stat data, so the watcher always passes false and gives a path the same answer with or without
+/// stats (`FileWatcherConfig.isFileWatcherPathIgnored`). `relativePath` is relative to the ARC root.
 let isIgnoredInventoryEntry (name: string) (relativePath: string) (isDirectory: bool) =
     let normalizedPath = PathHelpers.normalizeSeparators relativePath
 
