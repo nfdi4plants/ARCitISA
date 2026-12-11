@@ -59,13 +59,14 @@ module private FileExplorerHelper =
         else
             Some(unbox<Browser.Types.Element> targetObj)
 
-    let private copyPathToClipboard (path: string) =
+    let private copyPathToClipboard (onCopyPathError: (string -> exn -> unit) option) (path: string) =
         promise {
             try
-                let windowObj: obj = Browser.Dom.window
-                do! windowObj?navigator?clipboard?writeText (path)
+                do! Arcitisa.Components.GlobalBindings.navigator.clipboard.writeText path
             with ex ->
-                Browser.Dom.console.warn ($"Could not copy file path: {path}", ex)
+                match onCopyPathError with
+                | Some report -> report path ex
+                | None -> Browser.Dom.console.warn ($"Could not copy file path: {path}", ex)
         }
         |> Promise.start
 
@@ -75,6 +76,7 @@ module private FileExplorerHelper =
         (selectItem: FileItem -> unit)
         (getCopyPath: FileItem -> string option)
         (getCopyRelativePath: FileItem -> string option)
+        (onCopyPathError: (string -> exn -> unit) option)
         (setExpanded: FileItem -> bool -> unit)
         (onRefreshDirectory: (FileItem -> unit) option)
         : Arcitisa.Components.Page.FileExplorer.Types.ContextMenuItem list =
@@ -89,7 +91,7 @@ module private FileExplorerHelper =
                     ContextMenuItem.create
                         "Copy Path"
                         "swt:fluent--copy-24-regular"
-                        (fun () -> copyPathToClipboard path)
+                        (fun () -> copyPathToClipboard onCopyPathError path)
                 | None -> ()
 
                 match getCopyRelativePath item with
@@ -97,7 +99,7 @@ module private FileExplorerHelper =
                     ContextMenuItem.create
                         "Copy Relative Path"
                         "swt:fluent--copy-24-regular"
-                        (fun () -> copyPathToClipboard path)
+                        (fun () -> copyPathToClipboard onCopyPathError path)
                 | None -> ()
             | None -> ()
 
@@ -124,6 +126,7 @@ module private FileExplorerHelper =
         (onContextMenu: (FileItem -> Arcitisa.Components.Page.FileExplorer.Types.ContextMenuItem list) option)
         (getCopyPath: FileItem -> string option)
         (getCopyRelativePath: FileItem -> string option)
+        (onCopyPathError: (string -> exn -> unit) option)
         (includeDefaultContextMenuItems: bool)
         (setExpanded: FileItem -> bool -> unit)
         (onRefreshDirectory: (FileItem -> unit) option)
@@ -136,6 +139,7 @@ module private FileExplorerHelper =
                     selectItem
                     getCopyPath
                     getCopyRelativePath
+                    onCopyPathError
                     setExpanded
                     onRefreshDirectory
             else
@@ -171,6 +175,7 @@ type FileExplorer =
             ?getItemIconClass: FileItem -> string option,
             ?getCopyPath: FileItem -> string option,
             ?getCopyRelativePath: FileItem -> string option,
+            ?onCopyPathError: string -> exn -> unit,
             ?includeDefaultContextMenuItems: bool,
             ?expandedIds: Set<string>,
             ?onExpandedIdsChange: Set<string> -> unit,
@@ -540,6 +545,7 @@ type FileExplorer =
                 onContextMenu
                 getCopyPath
                 getCopyRelativePath
+                onCopyPathError
                 includeDefaultContextMenuItems
                 (fun item willExpand -> setExpandedById item.Id willExpand)
                 onRefreshDirectory

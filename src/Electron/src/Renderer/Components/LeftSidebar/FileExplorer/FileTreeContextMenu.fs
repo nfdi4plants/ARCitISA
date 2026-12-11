@@ -61,12 +61,14 @@ let private runPathAction
     |> Promise.catch (fun exn -> applyPathActionError config title exn.Message)
     |> Promise.start
 
-let private copyTextToClipboard (text: string) =
+/// A failed write opens the "Copy path failed" dialog.
+/// The ARC menu uses this function too, so both show the same dialog.
+let copyPathToClipboard (enqueueError: ErrorModalRequest -> unit) (path: string) =
     promise {
         try
-            do! navigator.clipboard.writeText text
+            do! navigator.clipboard.writeText path
         with ex ->
-            Browser.Dom.console.warn ($"Could not copy filetree path: {text}", ex)
+            enqueueError (ErrorModalRequest.create ($"Failed to copy path: {ex.Message}", title = "Copy path failed"))
     }
     |> Promise.start
 
@@ -126,17 +128,30 @@ let refreshContextMenuItems (refreshDirectory: FileItem -> unit) (item: FileItem
         ContextMenuItem.create "Refresh folder" "swt:fluent--arrow-sync-24-regular" (fun () -> refreshDirectory item)
 ]
 
-let copyPathContextMenuItems (arcRootPath: string option) (item: FileItem) = [
-    match tryGetRelativeItemPath item with
-    | Some relativePath ->
-        ContextMenuItem.create "Copy Path" "swt:fluent--copy-24-regular" (fun () -> copyTextToClipboard relativePath)
-    | None -> ()
-
+let copyPathContextMenuItems (enqueueError: ErrorModalRequest -> unit) (arcRootPath: string option) (item: FileItem) = [
     match tryGetAbsoluteItemPath arcRootPath item with
     | Some fullPath ->
-        ContextMenuItem.create "Copy Full Path" "swt:fluent--copy-24-regular" (fun () -> copyTextToClipboard fullPath)
+        ContextMenuItem.create
+            "Copy Path"
+            "swt:fluent--copy-24-regular"
+            (fun () -> copyPathToClipboard enqueueError fullPath)
+    | None -> ()
+
+    match tryGetRelativeItemPath item with
+    | Some relativePath ->
+        ContextMenuItem.create
+            "Copy Relative Path"
+            "swt:fluent--copy-24-regular"
+            (fun () -> copyPathToClipboard enqueueError relativePath)
     | None -> ()
 ]
+
+/// A new entity always lands in the top-level folder of its kind, for example assays/<name>.
+/// So its "Add" entry shows only on the ARC root and on that folder.
+let private fitsArcCreateLocation (config: ArcCreateKindConfig) (item: FileItem) =
+    item.Path
+    |> Option.exists (PathHelpers.normalizeCanonicalRelativePath >> String.IsNullOrEmpty)
+    || tryGetInlineArcCreateKind "" item = Some config.Kind
 
 let arcCreateContextMenuItems
     (openCreateModal: ArcFilesDiscriminate -> unit)
@@ -147,6 +162,7 @@ let arcCreateContextMenuItems
         [
             yield!
                 arcCreateKinds
+                |> List.filter (fun config -> fitsArcCreateLocation config item)
                 |> List.map (fun config ->
                     ContextMenuItem.create $"Add {config.Label}" config.Icon (fun () -> openCreateModal config.Kind)
                 )
@@ -289,7 +305,7 @@ let createContextMenuItems (config: ContextMenuConfig) arcScopeId =
         withDividers [
             openContextMenuItems config item
             refreshContextMenuItems config.refreshDirectory item
-            copyPathContextMenuItems config.arcRootPath item
+            copyPathContextMenuItems config.enqueueError config.arcRootPath item
             fileSystemCreateContextMenuItems config.openFileSystemCreateModal item
             dataMapContextMenuItems config.createDataMap config.requestDeleteItem config.tryFindDataMapItemByPath item
             [
