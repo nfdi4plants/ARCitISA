@@ -1,20 +1,20 @@
-namespace Swate.Components.Page.FileViewer
+namespace Arcitisa.Components.Page.FileViewer
 
 open Fable.Core
 open Feliz
-open Swate.Components
-open Swate.Components.Util
-open Swate.Components.Composite.TextEditor
-open Swate.Components.Composite.TextEditor.Types
-open Swate.Components.Composite.TextEditor.SchemaValidation
-open Swate.Components.Composite.EditorToolbar
-open Swate.Components.Composite.MarkdownText
-open Swate.Components.Composite.MarkdownText.Editing
-open Swate.Components.Composite.MarkdownText.Editing.Types
-open Swate.Components.Composite.MarkdownText.Links
-open Swate.Components.Composite.MarkdownText.Links.Types
-open Swate.Components.Page.FileViewer.Helper
-open Swate.Components.Page.FileViewer.Types
+open Arcitisa.Components
+open Arcitisa.Components.Util
+open Arcitisa.Components.Composite.TextEditor
+open Arcitisa.Components.Composite.TextEditor.Types
+open Arcitisa.Components.Composite.TextEditor.SchemaValidation
+open Arcitisa.Components.Composite.EditorToolbar
+open Arcitisa.Components.Composite.MarkdownText
+open Arcitisa.Components.Composite.MarkdownText.Editing
+open Arcitisa.Components.Composite.MarkdownText.Editing.Types
+open Arcitisa.Components.Composite.MarkdownText.Links
+open Arcitisa.Components.Composite.MarkdownText.Links.Types
+open Arcitisa.Components.Page.FileViewer.Helper
+open Arcitisa.Components.Page.FileViewer.Types
 
 [<Erase; Mangle(false)>]
 type TextDocument =
@@ -47,7 +47,7 @@ type TextDocument =
     /// document, which localStorage keeps. Before the first choice Markdown opens for writing, HTML and SVG open as
     /// they look. readOnlyReason makes the editor read-only and says why. notices are the host's warnings, such as a
     /// change on disk. onModeChange hears a switch between the editor and the rendered side. onClose adds the Close
-    /// file button next to Save. For Markdown, linkContext resolves the links and images of the rendered side,
+    /// page button next to Save. For Markdown, linkContext resolves the links and images of the rendered side,
     /// checkLinkTargets marks broken links in the editor and listFolder completes paths. Pass the same function
     /// instances across renders, a new instance checks or lists again. handleRef gives the host replaceText, save and
     /// isDirty.
@@ -272,7 +272,7 @@ type TextDocument =
                                 ]
                                 match onClose with
                                 | Some close ->
-                                    EditorToolbar.ToolbarButton("Close file", "swt:fluent--dismiss-24-regular", close)
+                                    EditorToolbar.ToolbarButton("Close page", "swt:fluent--dismiss-24-regular", close)
                                 | None -> Html.none
                             ]
                         ]

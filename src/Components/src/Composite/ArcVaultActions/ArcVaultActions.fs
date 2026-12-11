@@ -1,9 +1,9 @@
-namespace Swate.Components.Composite.ArcVaultActions
+namespace Arcitisa.Components.Composite.ArcVaultActions
 
 open Fable.Core
 open Feliz
-open Swate.Components
-open Swate.Components.Primitive.Popover
+open Arcitisa.Components
+open Arcitisa.Components.Primitive.Popover
 open ARCtrl
 
 [<Erase; Mangle(false)>]
@@ -66,7 +66,7 @@ type ArcVaultActions =
                                     prop.onClick (fun _ -> onCopyPath arcRootPath)
                                     prop.children [
                                         Html.i [ prop.className "swt:iconify swt:fluent--copy-24-regular" ]
-                                        Html.span [ prop.text "Copy path" ]
+                                        Html.span [ prop.text "Copy Path" ]
                                     ]
                                 ]
                                 Html.button [
@@ -77,7 +77,7 @@ type ArcVaultActions =
                                         Html.i [
                                             prop.className "swt:iconify swt:fluent--folder-open-24-regular"
                                         ]
-                                        Html.span [ prop.text "Open folder" ]
+                                        Html.span [ prop.text "Open Folder" ]
                                     ]
                                 ]
                             ]

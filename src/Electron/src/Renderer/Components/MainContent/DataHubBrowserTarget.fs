@@ -2,14 +2,15 @@ module Renderer.Components.MainContent.DataHubBrowserTarget
 
 open System
 open Feliz
+open Renderer.Components.MainContent.ClosablePage
 open Renderer.Components.Helper.ArcVaultHelper
-open Swate.Components
-open Swate.Components.Page.DataHub
-open Swate.Components.Page.DataHub.DataHubTypes
-open Swate.Components.Api.GitLabApi
-open Swate.Components.Composite.Actionbar.Types
-open Swate.Components.Primitive.ErrorModal.Context
-open Swate.Electron.Shared.VersionControlTypes
+open Arcitisa.Components
+open Arcitisa.Components.Page.DataHub
+open Arcitisa.Components.Page.DataHub.DataHubTypes
+open Arcitisa.Components.Api.GitLabApi
+open Arcitisa.Components.Composite.Actionbar.Types
+open Arcitisa.Components.Primitive.ErrorModal.Context
+open Arcitisa.Electron.Shared.VersionControlTypes
 
 module DataHubBrowserHelper =
     let toRepositoryFolderName (projectInfo: ExploreProjectDto) =
@@ -99,28 +100,29 @@ let DataHubBrowserTarget () =
         }
         |> Promise.start
 
-    Html.div [
-        prop.className "swt:size-full swt:flex swt:flex-col swt:overflow-hidden"
-        prop.children [
-            Swate.Components.Page.GitSidebar.OperationStatusNotice(
-                ?runStatus = runStatus,
-                ?errorNotice = gitStateCtx.state.ErrorNotice,
-                ?warningNotice = gitStateCtx.state.WarningNotice,
-                ?lastLog = lastLog,
-                busyTestId = "DataHubCloneProgressNotice",
-                errorTestId = "DataHubCloneErrorNotice",
-                ?onCancelOperation =
-                    (match gitStateCtx.state.BusyOperation with
-                     | Some(Renderer.Context.GitWorkflow.GitBusyOperation.CloningRepository _) ->
-                         Some gitStateCtx.cancelOperation
-                     | _ -> None)
-            )
-            DataHubBrowser.ExplorePanel(
-                accounts = authCtx,
-                loaders = loaders,
-                projectActionBtns = DataHubBrowserHelper.createActionBtns cloneAndOpenRepo,
-                classNames = "swt:grow swt:flex swt:flex-col swt:gap-2 swt:p-2 swt:overflow-hidden",
-                onClose = (fun _ -> pageCtx.setState None)
-            )
+    ClosablePage(
+        Html.div [
+            prop.className "swt:size-full swt:flex swt:flex-col swt:overflow-hidden"
+            prop.children [
+                Arcitisa.Components.Page.GitSidebar.OperationStatusNotice(
+                    ?runStatus = runStatus,
+                    ?errorNotice = gitStateCtx.state.ErrorNotice,
+                    ?warningNotice = gitStateCtx.state.WarningNotice,
+                    ?lastLog = lastLog,
+                    busyTestId = "DataHubCloneProgressNotice",
+                    errorTestId = "DataHubCloneErrorNotice",
+                    ?onCancelOperation =
+                        (match gitStateCtx.state.BusyOperation with
+                         | Some(Renderer.Context.GitWorkflow.GitBusyOperation.CloningRepository _) ->
+                             Some gitStateCtx.cancelOperation
+                         | _ -> None)
+                )
+                DataHubBrowser.ExplorePanel(
+                    accounts = authCtx,
+                    loaders = loaders,
+                    projectActionBtns = DataHubBrowserHelper.createActionBtns cloneAndOpenRepo,
+                    classNames = "swt:grow swt:flex swt:flex-col swt:gap-2 swt:p-2 swt:overflow-hidden"
+                )
+            ]
         ]
-    ]
+    )

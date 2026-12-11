@@ -1,0 +1,39 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="DTOs\NoteSearchDto.fs" />
+    <Compile Include="DTOs\ProvenanceGroupingDto.fs" />
+    <Compile Include="DTOs\ArcNodesDto.fs" />
+    <Compile Include="DTOs\MarkdownResolverDto.fs" />
+    <Compile Include="ARCtrlJsonObject.fs" />
+    <Compile Include="VersionControlTypes.fs" />
+    <Compile Include="FileIOTypes.fs" />
+    <Compile Include="AuthTypes.fs" />
+    <Compile Include="ApplicationVersion.fs" />
+    <Compile Include="MarkdownAssetUrl.fs" />
+    <Compile Include="IPCTypes.fs" />
+    <Compile Include="Types.fs" />
+    <Compile Include="RenamePathRules.fs" />
+    <Compile Include="FileIOHelper.fs" />
+    <Compile Include="TextDocumentHelper.fs" />
+    <Compile Include="TextDocumentSchemas.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ARCtrl.Javascript" />
+    <PackageReference Include="YAMLicious" />
+    <PackageReference Include="Fable.Electron" />
+    <PackageReference Include="Fable.Electron.Forge" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\Components\src\Arcitisa.Components.fsproj" />
+    <ProjectReference Include="..\..\..\Fable.Electron.Remoting.Compatibility\Fable.Electron.Remoting.fsproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,7 +1,7 @@
 module ElectronCore.RenamePathRulesTests
 
-open Swate.Electron.Shared.RenamePathRules
-open Swate.Components.Shared
+open Arcitisa.Electron.Shared.RenamePathRules
+open Arcitisa.Components.Shared
 open Vitest
 
 let private mainFolderMessage =
@@ -436,7 +436,7 @@ Vitest.describe (
         Vitest.test (
             "names the file tree hides and import staging names are accepted for new items and renames",
             fun () ->
-                let stagingName = $".swate-import-{hex32 'a'}"
+                let stagingName = $".arcitisa-import-{hex32 'a'}"
                 let stagingFolder = $"data/{stagingName}"
 
                 let acceptedNames = [

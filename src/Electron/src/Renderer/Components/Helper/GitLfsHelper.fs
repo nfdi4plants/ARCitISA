@@ -5,8 +5,8 @@
 module Renderer.Components.Helper.GitLfsHelper
 
 open Fable.Core
-open Swate.Components.Shared
-open Swate.Electron.Shared.VersionControlTypes
+open Arcitisa.Components.Shared
+open Arcitisa.Electron.Shared.VersionControlTypes
 
 let private toUnitResult = Renderer.Context.GitWorkflow.toUnitResult
 
@@ -22,7 +22,7 @@ let runToggleLfsMark (relativePath: string) (markAsLfs: bool) : JS.Promise<Resul
 }
 
 /// The caller picks the operation id, so it can follow the progress of the action. Both single file
-/// actions always refresh the tree. The library answers NoOp when the file is already in the requested
+/// actions always refresh the tree. The library answers Unchanged when the file is already in the requested
 /// state, and the file explorer may still show the old state then.
 let runFreeLocalLfsCopy (operationId: string) (relativePath: string) : JS.Promise<Result<unit, string>> = promise {
     let! result =

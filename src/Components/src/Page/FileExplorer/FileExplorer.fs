@@ -1,7 +1,7 @@
-namespace Swate.Components.Page.FileExplorer
+namespace Arcitisa.Components.Page.FileExplorer
 
-open Swate.Components
-open Swate.Components.Page.FileExplorer.Types
+open Arcitisa.Components
+open Arcitisa.Components.Page.FileExplorer.Types
 open Fable.Core
 open Fable.Core.JsInterop
 open Feliz
@@ -19,8 +19,8 @@ module private FileExplorerTypes =
         OnDirectoryExpansionChange: (FileItem -> bool -> unit) option
         OnExpandedIdsChange: (Set<string> -> unit) option
         GetItemIconClass: FileItem -> string option
-        GetItemActions: FileItem -> Swate.Components.Page.FileExplorer.Types.ContextMenuItem list
-        GetItemStatusAction: FileItem -> Swate.Components.Page.FileExplorer.Types.ContextMenuItem option
+        GetItemActions: FileItem -> Arcitisa.Components.Page.FileExplorer.Types.ContextMenuItem list
+        GetItemStatusAction: FileItem -> Arcitisa.Components.Page.FileExplorer.Types.ContextMenuItem option
         CanCreateItem: FileItem -> bool
         OnCreateItem: (FileItem -> unit) option
         CanDeleteItem: FileItem -> bool
@@ -59,13 +59,14 @@ module private FileExplorerHelper =
         else
             Some(unbox<Browser.Types.Element> targetObj)
 
-    let private copyPathToClipboard (path: string) =
+    let private copyPathToClipboard (onCopyPathError: (string -> exn -> unit) option) (path: string) =
         promise {
             try
-                let windowObj: obj = Browser.Dom.window
-                do! windowObj?navigator?clipboard?writeText (path)
+                do! Arcitisa.Components.GlobalBindings.navigator.clipboard.writeText path
             with ex ->
-                Browser.Dom.console.warn ($"Could not copy file path: {path}", ex)
+                match onCopyPathError with
+                | Some report -> report path ex
+                | None -> Browser.Dom.console.warn ($"Could not copy file path: {path}", ex)
         }
         |> Promise.start
 
@@ -75,9 +76,10 @@ module private FileExplorerHelper =
         (selectItem: FileItem -> unit)
         (getCopyPath: FileItem -> string option)
         (getCopyRelativePath: FileItem -> string option)
+        (onCopyPathError: (string -> exn -> unit) option)
         (setExpanded: FileItem -> bool -> unit)
         (onRefreshDirectory: (FileItem -> unit) option)
-        : Swate.Components.Page.FileExplorer.Types.ContextMenuItem list =
+        : Arcitisa.Components.Page.FileExplorer.Types.ContextMenuItem list =
         [
             if not item.IsDirectory then
                 ContextMenuItem.create "Open" "swt:fluent--open-24-regular" (fun () -> selectItem item)
@@ -89,7 +91,7 @@ module private FileExplorerHelper =
                     ContextMenuItem.create
                         "Copy Path"
                         "swt:fluent--copy-24-regular"
-                        (fun () -> copyPathToClipboard path)
+                        (fun () -> copyPathToClipboard onCopyPathError path)
                 | None -> ()
 
                 match getCopyRelativePath item with
@@ -97,7 +99,7 @@ module private FileExplorerHelper =
                     ContextMenuItem.create
                         "Copy Relative Path"
                         "swt:fluent--copy-24-regular"
-                        (fun () -> copyPathToClipboard path)
+                        (fun () -> copyPathToClipboard onCopyPathError path)
                 | None -> ()
             | None -> ()
 
@@ -121,9 +123,10 @@ module private FileExplorerHelper =
         (item: FileItem)
         (isExpanded: bool)
         (selectItem: FileItem -> unit)
-        (onContextMenu: (FileItem -> Swate.Components.Page.FileExplorer.Types.ContextMenuItem list) option)
+        (onContextMenu: (FileItem -> Arcitisa.Components.Page.FileExplorer.Types.ContextMenuItem list) option)
         (getCopyPath: FileItem -> string option)
         (getCopyRelativePath: FileItem -> string option)
+        (onCopyPathError: (string -> exn -> unit) option)
         (includeDefaultContextMenuItems: bool)
         (setExpanded: FileItem -> bool -> unit)
         (onRefreshDirectory: (FileItem -> unit) option)
@@ -136,6 +139,7 @@ module private FileExplorerHelper =
                     selectItem
                     getCopyPath
                     getCopyRelativePath
+                    onCopyPathError
                     setExpanded
                     onRefreshDirectory
             else
@@ -155,14 +159,15 @@ type FileExplorer =
         (
             ?initialItems: FileItem list,
             ?onItemClick: FileItem -> unit,
-            ?onContextMenu: FileItem -> Swate.Components.Page.FileExplorer.Types.ContextMenuItem list,
+            ?onContextMenu: FileItem -> Arcitisa.Components.Page.FileExplorer.Types.ContextMenuItem list,
             ?canCreateItem: FileItem -> bool,
             ?onCreateItem: FileItem -> unit,
-            ?getItemActions: FileItem -> Swate.Components.Page.FileExplorer.Types.ContextMenuItem list,
-            ?getItemStatusAction: FileItem -> Swate.Components.Page.FileExplorer.Types.ContextMenuItem option,
+            ?getItemActions: FileItem -> Arcitisa.Components.Page.FileExplorer.Types.ContextMenuItem list,
+            ?getItemStatusAction: FileItem -> Arcitisa.Components.Page.FileExplorer.Types.ContextMenuItem option,
             ?canDeleteItem: FileItem -> bool,
             ?onDeleteItem: FileItem -> unit,
             ?selectedItemId: string option,
+            ?selectionControlled: bool,
             ?onDirectoryExpansionChange: FileItem -> bool -> unit,
             ?onExpansionChange: FileItem -> bool -> unit,
             ?delegateHorizontalScrollToParent: bool,
@@ -170,6 +175,7 @@ type FileExplorer =
             ?getItemIconClass: FileItem -> string option,
             ?getCopyPath: FileItem -> string option,
             ?getCopyRelativePath: FileItem -> string option,
+            ?onCopyPathError: string -> exn -> unit,
             ?includeDefaultContextMenuItems: bool,
             ?expandedIds: Set<string>,
             ?onExpandedIdsChange: Set<string> -> unit,
@@ -226,8 +232,14 @@ type FileExplorer =
         let expandedIds = defaultArg expandedIds model.ExpandedIds
         let selectedPropId = selectedItemId |> Option.bind id
 
+        // Fable passes selectedItemId = None as undefined, which looks like a missing prop. selectionControlled = true
+        // keeps the selection controlled while the parent has nothing selected, so the explorer does not show its own
+        // last selection.
+        let isSelectionControlled =
+            defaultArg selectionControlled false || selectedItemId.IsSome
+
         let selectedId =
-            if selectedItemId.IsSome then
+            if isSelectionControlled then
                 selectedPropId
             else
                 model.SelectedId
@@ -271,7 +283,7 @@ type FileExplorer =
             Rows = rows
             ExpandedIds = expandedIds
             IsExpansionControlled = isExpansionControlled
-            IsSelectionControlled = selectedItemId.IsSome
+            IsSelectionControlled = isSelectionControlled
             OnItemClick = onItemClick
             OnDirectoryExpansionChange = onDirectoryExpansionChange
             OnExpandedIdsChange = onExpandedIdsChange
@@ -533,12 +545,13 @@ type FileExplorer =
                 onContextMenu
                 getCopyPath
                 getCopyRelativePath
+                onCopyPathError
                 includeDefaultContextMenuItems
                 (fun item willExpand -> setExpandedById item.Id willExpand)
                 onRefreshDirectory
 
         let contextMenu =
-            Swate.Components.Primitive.ContextMenu.ContextMenu.ContextMenu(
+            Arcitisa.Components.Primitive.ContextMenu.ContextMenu.ContextMenu(
                 (fun data ->
                     data
                     |> unbox<FileItem>

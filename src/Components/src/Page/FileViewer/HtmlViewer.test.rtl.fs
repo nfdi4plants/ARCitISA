@@ -1,0 +1,29 @@
+module internal Arcitisa.Components.Page.FileViewer.HtmlViewerRtlTests
+
+open Browser.Dom
+open Vitest
+
+let private content = "PHA+SGk8L3A+"
+
+let private largeContent = window.btoa (String.replicate 3072 "a")
+
+Vitest.afterEach (fun () -> RTL.cleanup ())
+
+Vitest.test (
+    "shows the decoded page in the preview frame",
+    fun () ->
+        RTL.render (HtmlViewer.Main(content, "a.html")) |> ignore
+
+        Vitest.expect((RTL.screen.getByTitle "HTML preview").getAttribute "srcdoc").toContain "<p>Hi</p>"
+)
+
+Vitest.test (
+    "lists the file in the metadata",
+    fun () ->
+        let rendered = RTL.render (HtmlViewer.Main(largeContent, "a.html"))
+        let text = rendered.container.querySelector("pre").textContent
+
+        Vitest.expect(text).toContain "File: a.html"
+        Vitest.expect(text).toContain "MIME type: text/html"
+        Vitest.expect(text).toContain "File size: 3 kB"
+)
