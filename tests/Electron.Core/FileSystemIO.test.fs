@@ -1,0 +1,174 @@
+module ElectronCore.FileSystemIOTests
+
+open Fable.Core
+open Main.Bindings.Path
+open Main.Services.FileSystem.FileSystemIO
+open Arcitisa.Components.Shared
+open Vitest
+
+let private withTempArc =
+    TestHelpers.withTempArcWith "arcitisa-real-path-" "RealPathArc" ignore
+
+Vitest.describe (
+    "FileSystemIO retries",
+    fun () ->
+
+        Vitest.test (
+            "retries transient recursive remove errors",
+            fun () -> promise {
+                let mutable attempts = 0
+                let targetPath = "/tmp/arcitisa-retry-target"
+
+                let removePathAsync path = promise {
+                    attempts <- attempts + 1
+                    Vitest.expect(path).toBe (targetPath)
+
+                    if attempts < 3 then
+                        return raise (TestHelpers.nodeError "directory is still changing" "ENOTEMPTY")
+                }
+
+                match! removePathWithRetriesAsync removePathAsync targetPath with
+                | Error error -> failwith error.Message
+                | Ok() -> Vitest.expect(attempts).toBe (3)
+            }
+        )
+
+        Vitest.test (
+            "retryWhileTransientAsync stops at the first error that is not transient",
+            fun () -> promise {
+                let mutable attempts = 0
+
+                let operation () = promise {
+                    attempts <- attempts + 1
+                    return raise (TestHelpers.nodeError "missing" "ENOENT")
+                }
+
+                match! retryWhileTransientAsync [| 0; 0; 0 |] (fun code -> code = Some "EBUSY") operation with
+                | Ok() -> failwith "Expected a non-transient error to end in Error."
+                | Error _ -> Vitest.expect(attempts).toBe (1)
+            }
+        )
+
+        Vitest.test (
+            "retryWhileTransientAsync waits each delay before its attempt and returns the last error",
+            fun () -> promise {
+                let attemptTimes = ResizeArray<float>()
+
+                let operation () = promise {
+                    attemptTimes.Add(JS.Constructors.Date.now ())
+                    return raise (TestHelpers.nodeError $"busy {attemptTimes.Count}" "EBUSY")
+                }
+
+                match! retryWhileTransientAsync [| 0; 20; 60 |] (fun code -> code = Some "EBUSY") operation with
+                | Ok() -> failwith "Expected a lasting transient error to end in Error."
+                | Error error ->
+                    Vitest.expect(attemptTimes.Count).toBe (3)
+                    Vitest.expect(attemptTimes.[1] - attemptTimes.[0]).toBeGreaterThan (18.0)
+                    Vitest.expect(attemptTimes.[2] - attemptTimes.[1]).toBeGreaterThan (58.0)
+                    Vitest.expect(error.Message).toBe ("busy 3")
+            }
+        )
+)
+
+Vitest.describe (
+    "FileSystemIO path checks",
+    fun () ->
+
+        Vitest.test (
+            "requireDirectoryAsync accepts a folder and rejects a file or a missing path",
+            fun () ->
+                TestHelpers.withTempDirectory
+                    "arcitisa-require-directory-"
+                    (fun directory -> promise {
+                        let filePath = join [| directory; "note.txt" |]
+                        let missingPath = join [| directory; "missing" |]
+                        do! ARCtrl.FileSystemHelper.writeFileTextAsync filePath ""
+
+                        match! requireDirectoryAsync directory "Expected a folder to be accepted." with
+                        | Ok path -> Vitest.expect(path).toBe (directory)
+                        | Error error -> failwith error.Message
+
+                        match! requireDirectoryAsync filePath "file message" with
+                        | Ok _ -> failwith "Expected a file to be rejected."
+                        | Error error -> Vitest.expect(error.Message).toBe ("file message")
+
+                        match! requireDirectoryAsync missingPath "missing message" with
+                        | Ok _ -> failwith "Expected a missing path to be rejected."
+                        | Error error -> Vitest.expect(error.Message).toBe ("missing message")
+                    })
+        )
+
+        Vitest.test (
+            "requirePathAbsentAsync accepts a missing path and rejects a file or a folder",
+            fun () ->
+                TestHelpers.withTempDirectory
+                    "arcitisa-require-absent-"
+                    (fun directory -> promise {
+                        let filePath = join [| directory; "note.txt" |]
+                        let missingPath = join [| directory; "missing" |]
+                        do! ARCtrl.FileSystemHelper.writeFileTextAsync filePath ""
+
+                        match! requirePathAbsentAsync missingPath "Expected a missing path to be accepted." with
+                        | Ok() -> ()
+                        | Error error -> failwith error.Message
+
+                        match! requirePathAbsentAsync filePath "file exists" with
+                        | Ok() -> failwith "Expected an existing file to be rejected."
+                        | Error error -> Vitest.expect(error.Message).toBe ("file exists")
+
+                        match! requirePathAbsentAsync directory "folder exists" with
+                        | Ok() -> failwith "Expected an existing folder to be rejected."
+                        | Error error -> Vitest.expect(error.Message).toBe ("folder exists")
+                    })
+        )
+)
+
+Vitest.describe (
+    "FileSystemIO rename messages",
+    fun () ->
+        Vitest.test (
+            "a rename that finds the destination taken reports source and target in order",
+            fun () ->
+                for code in [ "EEXIST"; "ENOTEMPTY" ] do
+                    let mapped =
+                        mapRenameDiskError "assays/A1" "assays/A2" (TestHelpers.nodeError "taken" code)
+
+                    Vitest.expect(mapped.Message).toBe
+                        "Cannot rename 'assays/A1' to 'assays/A2' because the destination already exists."
+        )
+)
+
+Vitest.describe (
+    "FileSystemIO real paths",
+    fun () ->
+        Vitest.test (
+            "resolves a path through a link to its real path",
+            fun () ->
+                withTempArc (fun arcPath -> promise {
+                    let linkedArcPath = join [| dirname arcPath; "linked-arc" |]
+                    do! TestHelpers.createFolderLinkAsync arcPath linkedArcPath
+
+                    let! realArcPath = tryResolveRealPathAsync arcPath
+                    let! resolvedLinkedArcPath = tryResolveRealPathAsync linkedArcPath
+
+                    Vitest
+                        .expect(PathHelpers.normalizePathForFsComparison resolvedLinkedArcPath)
+                        .toBe (PathHelpers.normalizePathForFsComparison realArcPath)
+                })
+        )
+
+        Vitest.test (
+            "returns a path that cannot be resolved as given",
+            fun () ->
+                withTempArc (fun arcPath -> promise {
+                    let linkedArcPath = join [| dirname arcPath; "linked-arc" |]
+                    do! TestHelpers.createFolderLinkAsync arcPath linkedArcPath
+
+                    // Resolving a missing path fails like it does on drives that cannot resolve real paths.
+                    let missingPath = join [| linkedArcPath; "missing" |]
+                    let! resolvedPath = tryResolveRealPathAsync missingPath
+
+                    Vitest.expect(resolvedPath).toBe (missingPath)
+                })
+        )
+)

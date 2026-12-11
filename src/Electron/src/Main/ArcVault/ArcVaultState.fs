@@ -1,30 +1,17 @@
-/// The ArcVault class, its state types and the ARC lifecycle exceptions that the ArcVault modules share.
+/// The ArcVault class and the two ARC lifecycle exceptions that ArcVault.fs and IPC/IArcVaultsApi.fs use.
 module Main.ArcVaultState
 
-open System.Collections.Generic
-open Fable.Core
-open Fable.Core.JsInterop
-open Fable.Electron
 open Fable.Electron.Main
-open Main
-open Main.Bindings.PromiseRace
 open Main.ARCtrlExtensions
-open Main.Bindings
-open Main.Bindings.Filesystem
-open Main.Bindings.Path
-open Main.ArcMerge
 open Main.ArcVaultHelper
-open Main.ArcDiskState
-open Main.FileImportCoordinator
+open Main.Services.VaultContext
+open Main.Services.FileWatcher
+open Main.Services.LargeObjects
+open Main.Services.FileTree
+open Main.Services.Sync
+open Main.Services.FileImport.FileImportCoordinator
 open Main.Services.MarkdownResolverService
-open Arcitisa.Components.Shared
-open Arcitisa.Electron.Shared.IPCTypes
-open Arcitisa.Electron.Shared.IPCTypes.IPCTypesHelper
-open Arcitisa.Electron.Shared.IPCTypes.MainToRendererIpc
-open Arcitisa.Electron.Shared.FileIOTypes
-open Arcitisa.Electron.Shared.FileIOHelper
 open ARCtrl
-open Main.GitStateStamp
 
 type ArcLoadCancelledException(targetWindowId: int) =
     inherit exn($"Loading the ARC was cancelled because window {targetWindowId} was closed.")
@@ -37,114 +24,75 @@ let (|ArcLoadCancelledException|_|) (error: exn) =
 
 exception ArcCreatedButClosedException of targetWindowId: int
 
-/// State of the permanent structural file watcher of a vault.
-type FileWatcherState =
-    | Stopped
-    | Starting
-    | Running
-    /// The watcher is absent after a failed start, a readiness timeout or an error. Focus and the restart backoff bring it back.
-    | Degraded of reason: string
-    /// Restarts stopped after the last backoff step because the system ran out of watches or file descriptors.
-    | Unavailable of reason: string
-
-/// The watcher state as the renderer sees it. Only unavailable asks the user for anything.
-let fileWatcherStateToDto (state: FileWatcherState) : FileWatcherStateDto =
-    match state with
-    | FileWatcherState.Degraded reason -> {|
-        state = FileWatcherStatus.Degraded
-        reason = reason
-      |}
-    | FileWatcherState.Unavailable reason -> {|
-        state = FileWatcherStatus.Unavailable
-        reason = reason
-      |}
-    | FileWatcherState.Stopped
-    | FileWatcherState.Starting
-    | FileWatcherState.Running -> {|
-        state = FileWatcherStatus.Running
-        reason = ""
-      |}
-
-/// The size of a file, or None when it is gone or not a file.
-let private statFileSize (path: string) : Fable.Core.JS.Promise<float option> = promise {
-    try
-        let! stats = statAsync path
-        return (if stats.isFile () then Some stats.size else None)
-    with _ ->
-        return None
-}
-
-type FileWatcherStartOutcome =
-    | Ready
-    | TimedOut
-    | Failed of exn
-    /// The watcher was stopped, replaced or retired while the start was running, so the caller owns nothing.
-    | Stopped
-
-/// Who owns the files of the vault. Own writes and syncs exclude everything else. External operations can overlap each other.
-type ArcSyncMode =
-    | Idle
-    /// A scan is looking for changes. Edits are accepted and no notice shows.
-    | Checking
-    | Syncing
-    | OwnWrite
-    | ExternalOperation of depth: int
-    /// The ARC folder moves. Callers that ask meanwhile wait or are refused.
-    | RootRename
-
 /// <summary>
 /// Represents a vault window in the application, optionally associated with a file path.
 /// </summary>
 /// <param name="path">Can be None if not opened ARC.</param>
-type ArcVault(window: BrowserWindow) =
-
-    let mutable syncMode = ArcSyncMode.Idle
-    let ownerWaiters = ResizeArray<unit -> unit>()
+type ArcVault(window: BrowserWindow) as self =
 
     let mutable arcPath: string option = None
-    let mutable fileWatcherStateValue = FileWatcherState.Stopped
+
+    /// VaultContext.GetRootToken returns this value, and its docstring says when the root token moves.
+    let mutable rootToken = 0
 
     let defaultCaseInsensitive =
         match Main.VersionControl.ProviderComposition.currentPathCaseSensitivity () with
         | VersionControlService.Abstractions.CaseInsensitive -> true
         | VersionControlService.Abstractions.CaseSensitive -> false
 
-    /// Every change of the main-process file tree runs through this writer. After a job with changes it sends
-    /// one fileTreeDirectoryUpdate that lists every changed directory, parents first, with the version of the job.
-    let fileTreeWriter =
-        FileTreeWriter(
+    /// Every closure passed to the services below reads or calls the vault. The closures run only after construction,
+    /// so `self` is set by then.
+    let vault: VaultContext = {
+        GetPath = fun () -> arcPath
+        GetCaseInsensitive = fun () -> self.isCaseInsensitive
+        GetRootToken = fun () -> rootToken
+        IsInitializingArc = fun () -> self.isInitializingArc
+    }
+
+    let largeObjects =
+        LargeObjectsService(window, vault, (fun () -> self.CanRevalidateFileTree))
+
+    let fileTree =
+        FileTreeService(
+            window,
+            vault,
             defaultCaseInsensitive,
-            (fun message -> arcitisalogfn window.id "%s" message),
-            (fun change ->
-                match arcPath with
-                | Some root ->
-                    // A directory that left the tree has nothing to send. Its parent is in the same change.
-                    let directories =
-                        change.ChangedDirectories
-                        |> Array.choose (fun directory ->
-                            match
-                                toTreeRelativePath change.Tree.CaseInsensitive root directory,
-                                change.Tree.Children directory
-                            with
-                            | Some relativeDirectory, Some children ->
-                                let entry: FileTreeDirectoryChildrenDto = {|
-                                    directoryPath = relativeDirectory
-                                    children = toRendererEntries change.Tree.CaseInsensitive root children
-                                |}
+            largeObjects,
+            {
+                LifecycleAllowsDirectoryLoad = fun () -> not self.IsRenamingRootOrClosing && not (window.isDestroyed ())
+                CanRevalidateFileTree = fun () -> self.CanRevalidateFileTree
+                GetFileWatcherStateDto = fun () -> fileWatcherStateToDto self.FileWatcher.State
+            }
+        )
 
-                                Some entry
-                            | _ -> None
-                        )
+    let sync =
+        SyncService(
+            window,
+            vault,
+            {
+                GetArc = fun () -> self.arc
+                SetArc = fun arc -> self.SetArc arc
+                RefreshHasUnsavedArcChangesFlag = fun () -> self.RefreshHasUnsavedArcChangesFlag()
+                LifecycleAllowsFocusSync = fun () -> not self.IsRenamingRootOrClosing
+            }
+        )
 
-                    if directories.Length > 0 then
-                        let update: FileTreeDirectoryUpdateDto = {|
-                            treeVersion = change.TreeVersion
-                            directories = directories
-                        |}
-
-                        WindowSend.send<IFileTreeRendererApi> window (fun api -> api.fileTreeDirectoryUpdate update)
-                | None -> ()
-            )
+    let fileWatcher =
+        FileWatcherService(
+            window,
+            vault,
+            sync,
+            fileTree,
+            largeObjects,
+            {
+                AdvanceRootToken = fun () -> rootToken <- rootToken + 1
+                IsCloseApproved = fun () -> self.isCloseApproved
+                LifecycleAllowsFocusRestart =
+                    fun () ->
+                        self.CanRevalidateFileTree
+                        && not self.isWaitingForImportCleanup
+                        && not self.isWaitingForOperationsOnClose
+            }
         )
 
     member val window: BrowserWindow = window with get
@@ -168,74 +116,14 @@ type ArcVault(window: BrowserWindow) =
     //I am not sure if performance of calculating changes or precision should be more important. Lets see in the future. Maybe you can add this comment as /// comment on this member?
     /// Dirty marker for unsaved in-memory ARC mutations.
     member val hasUnsavedArcChanges: bool = false with get, private set
-    member this.FileTreeWriter = fileTreeWriter
-    member val watcher: Chokidar.IWatcher option = None with get, set
+    member this.Sync: SyncService = sync
+    member this.FileTree: FileTreeService = fileTree
+    member this.FileWatcher: FileWatcherService = fileWatcher
+    member this.LargeObjects: LargeObjectsService = largeObjects
 
-    /// What the watcher is doing. Unavailable is the "file watching unavailable" state.
-    member this.fileWatcherState
-        with get () = fileWatcherStateValue
-        and set (value: FileWatcherState) =
-            if value <> fileWatcherStateValue then
-                fileWatcherStateValue <- value
-
-                if not (window.isDestroyed ()) then
-                    WindowSend.send<IFileTreeRendererApi>
-                        window
-                        (fun api -> api.fileWatcherStateChanged (fileWatcherStateToDto value))
-
-    /// Identifies the current watcher instance. Listeners capture it and drop events once it has changed.
-    member val internal FileWatcherToken: int = 0 with get, set
-    /// Events that arrive while the ARC is initializing. They run after the initial tree snapshot is installed.
-    member val internal BufferedFileWatcherEvents: ResizeArray<unit -> unit> = ResizeArray() with get
-    /// True from the end of initialization until the buffered events are flushed. Events keep buffering meanwhile.
-    member val internal IsFlushingBufferedFileWatcherEvents: bool = false with get, set
-    /// Settles the start that still waits for the watcher to become ready. StopFileWatcher calls it.
-    member val internal PendingFileWatcherStart: (FileWatcherStartOutcome -> unit) option = None with get, set
-    /// Permission errors already logged, as code and path. A repeated error stays quiet.
-    member val internal ReportedFileWatcherPermissionErrors: HashSet<string> = HashSet() with get
-    member val internal FileWatcherReadinessTimeoutMs: int = 10000 with get, set
-    member val internal FileWatcherRestartBackoffMs: int[] = [| 1000; 5000; 30000 |] with get, set
-    /// A restarted watcher that stays error-free this long starts its backoff over.
-    member val internal FileWatcherStableAfterMs: int = 60000 with get, set
-    member val internal FileWatcherRestartAttempt: int = 0 with get, set
-    member val internal FileWatcherRestartTimeout: int option = None with get, set
-    member val internal FileWatcherStableTimeout: int option = None with get, set
     /// True while RenameOpenArcRoot runs. The focus handler leaves the watcher alone then.
     member val isRenamingArcRoot: bool = false with get, set
 
-    /// Memoized LFS state of the open ARC. None while no ARC is open.
-    member val LargeObjectIndex: Main.LargeObjectIndex.LargeObjectIndex option = None with get, set
-
-    /// Lists the LFS objects of a repository. Tests replace it to avoid a real session.
-    member val internal LargeObjectListing: string
-        -> VersionControlService.Abstractions.OperationContext
-        -> Fable.Core.JS.Promise<Result<Arcitisa.Electron.Shared.VersionControlTypes.ObjectStateDto[], string>> =
-        Main.LargeObjectIndex.listObjectsFromSession with get, set
-
-    /// Invalidations within this window cause one listing.
-    member val internal LargeObjectInvalidationDebounceMs: int = 500 with get, set
-
-    /// True while a content check of the large objects runs, so checks do not overlap.
-    member val internal LfsContentCheckRunning: bool = false with get, set
-
-    /// Reads the size of a file for the content check of the large object index. Tests replace it to count calls.
-    member val internal LargeObjectContentStat: string -> Fable.Core.JS.Promise<float option> =
-        statFileSize with get, set
-
-    member val internal LargeObjectInvalidationTimeout: int option = None with get, set
-    /// The Git state at the start of the last listing or at the previous focus check. None when it could not be read.
-    member val internal GitStateStamp: GitStateStamp option = None with get, set
-    member val internal ResolvedGitDir: (string * string) option = None with get, set
-    /// The next index starts here, so versions never fall below what the renderer has applied.
-    member val internal LargeObjectVersionFloor: int = 0 with get, set
-    member val internal GitStateCheckErrorLogged: bool = false with get, set
-
-    /// Creates the file watcher. Tests replace it to observe or fake the watcher.
-    member val internal FileWatcherFactory: (string -> bool option -> Chokidar.IWatcher) =
-        (fun path usePolling -> createFileWatcher path usePolling) with get, set
-
-    member val fileWatcherReloadArcTimeout: int option = None with get, set
-    member val fileWatcherPendingEvents: ResizeArray<ArcVaultFileSystemEvent> = ResizeArray() with get
     member val activeFileImport: ActiveFileImport option = None with get, set
     member val isWaitingForImportCleanup = false with get, set
     /// True only while an ARC is being opened or initially created in this vault.
@@ -243,55 +131,19 @@ type ArcVault(window: BrowserWindow) =
     member val isWaitingForOperationsOnClose = false with get, set
     member val isOperationCloseApproved = false with get, set
 
-    member internal this.SyncMode
-        with get () = syncMode
-        and set value = syncMode <- value
+    /// True while RenameOpenArcRoot runs or a close is pending or approved.
+    member private this.IsRenamingRootOrClosing =
+        this.isRenamingArcRoot || this.isCloseRequestPending || this.isCloseApproved
 
-    /// Runs the retry when the current owner releases the vault. The retry runs in the tick of the release, so no other caller can get in between.
-    member internal this.WaitForOwnerRelease(retry: unit -> unit) = ownerWaiters.Add retry
-
-    /// Ends the current ownership and lets the waiting callers try again in order.
-    member internal this.ReleaseOwnership() =
-        syncMode <- ArcSyncMode.Idle
-        let waiting = ownerWaiters.ToArray()
-        ownerWaiters.Clear()
-
-        for retry in waiting do
-            retry ()
-
-    /// False while the vault is idle or a check runs. A check only reads.
-    member this.isBusyWriting =
-        match syncMode with
-        | ArcSyncMode.OwnWrite
-        | ArcSyncMode.RootRename
-        | ArcSyncMode.ExternalOperation _
-        | ArcSyncMode.Syncing -> true
-        | ArcSyncMode.Idle
-        | ArcSyncMode.Checking -> false
-
-    /// The file versions memory was last in sync with. None until a load or a first scan set it, which only a vault opened without Startup sees.
-    member val internal KnownDisk: ArcDiskSnapshot option = None with get, set
-    /// Grows each time a sync changes memory.
-    member val internal ArcRevision = 0 with get, set
-    /// The revision at which a sync last changed each file. A DataMap counts as its parent workbook through resolveArcPreviewPath, because one page edits both.
-    member val internal FileRevisions: Map<PathKey, int> = Map.empty with get, set
-    /// True while an entity delete or an import holds the vault. Other external operations, rename and DataMap delete wait for it to end. Save and add are refused.
-    member val internal ExclusiveExternalOperation = false with get, set
-    /// A sync was asked for while it could not run.
-    member val internal SyncRequested = false with get, set
-    member val internal SyncRequestAnnounces = false with get, set
-    /// A sync failed and no sync has finished since.
-    member val internal LastSyncFailed = false with get, set
-    /// Moves when the pending watcher state is cleared, which a root rename and a close do. A running check or sync compares it after each await and discards its result if it moved.
-    member val internal RootToken = 0 with get, set
-
-    /// Scans the structural files. Tests replace it to gate or fail a scan.
-    member val internal DiskScan: bool -> string -> Fable.Core.JS.Promise<ArcDiskSnapshot> =
-        ArcDiskState.scan with get, set
-
-    /// Loads the ARC for a sync. Tests replace it to gate a load or count loads.
-    member val internal SnapshotLoad: string -> Fable.Core.JS.Promise<Result<ARC, string[]>> =
-        (fun arcPath -> ARC.LoadAsyncArcitisa arcPath) with get, set
+    /// True when the renderer may ask for a revalidation. During a write, a root rename, an initialization or a
+    /// pending close the tree is about to change anyway, so the request is skipped.
+    /// The large object checks and the focus watcher restart use it too, so a change here changes them.
+    member private this.CanRevalidateFileTree =
+        this.path.IsSome
+        && not this.isInitializingArc
+        && not this.Sync.IsBusyWriting
+        && not this.IsRenamingRootOrClosing
+        && not (this.window.isDestroyed ())
 
     /// The text editor of the window has unsaved edits, as the renderer last reported. A reload resets it.
     member val hasUnsavedTextChanges: bool = false with get, set

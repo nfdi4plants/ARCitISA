@@ -9,7 +9,6 @@ open Main.ARCtrlExtensions.ContractExecutor
 open Main.ArcMerge
 open Main.ArcVault
 open Main.ArcVaultState
-open Main.ArcVaultFileWatcher
 open Main.Bindings.Filesystem
 open Main.Bindings.Path
 open Arcitisa.Components.Shared
@@ -366,7 +365,7 @@ for enabled in [ false; true ] do
             let vault = ArcVault(TestHelpers.testWindow ())
 
             let cleanup () = promise {
-                do! vault.StopFileWatcher()
+                do! vault.FileWatcher.Stop()
                 Vitest.vi.unstubAllEnvs ()
                 do! TestHelpers.removeDirectoryAsync root
             }

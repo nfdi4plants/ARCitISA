@@ -14,7 +14,12 @@ open Main.Bindings.Filesystem
 open Main.Bindings.Path
 open Main.ArcMerge
 open Main.ArcVaultHelper
-open Main.FileImportCoordinator
+open Main.Helper.WindowLog
+open Main.Helper.ArcErrors
+open Main.Services.FileSystem.ArcRootRename
+open Main.Services.Window.WindowFactory
+open Main.Services.FileWatcher
+open Main.Services.Sync
 open Arcitisa.Components.Shared
 open Arcitisa.Electron.Shared.IPCTypes
 open Arcitisa.Electron.Shared.IPCTypes.IPCTypesHelper
@@ -46,7 +51,7 @@ module ArcVaultExtensions =
                         )
                         |> Array.distinct
 
-                    do! this.EnqueueFileTreeDirectoriesReconcile parents
+                    do! this.FileTree.EnqueueDirectoriesReconcile parents
                     return Ok()
         }
 
@@ -63,12 +68,12 @@ module ArcVaultExtensions =
                     PathKey.ofPath this.isCaseInsensitive (resolveArcPreviewPath normalizedRequest.path)
 
                 let isSyncing =
-                    match this.SyncMode with
+                    match this.Sync.Mode with
                     | ArcSyncMode.Syncing -> true
                     | _ -> false
 
                 let isStale =
-                    this.FileRevisions
+                    this.Sync.FileRevisions
                     |> Map.tryFind key
                     |> Option.exists (fun revision -> revision > request.baseRevision)
 
@@ -87,7 +92,7 @@ module ArcVaultExtensions =
         member this.WriteArc() : Fable.Core.JS.Promise<Result<string[], exn>> =
             match this.path, this.arc with
             | Some _, Some _ ->
-                this.RunOwnWrite(
+                this.Sync.RunOwnWrite(
                     exclusive = true,
                     syncFirst = true,
                     operation =
@@ -107,7 +112,7 @@ module ArcVaultExtensions =
                                                 |> Array.map (PathKey.ofPath this.isCaseInsensitive)
 
                                             changes
-                                            |> List.map changedPath
+                                            |> List.map _.Path
                                             |> List.filter (fun changed ->
                                                 let key = PathKey.ofPath this.isCaseInsensitive changed
                                                 writtenKeys |> Array.exists (fun written -> written = key)
@@ -152,7 +157,7 @@ module ArcVaultExtensions =
                 | Some arcFile ->
                     // The tree reconciles after the scope ended, as SaveArc does.
                     let! added =
-                        this.WithOwnWriteScope(
+                        this.Sync.WithOwnWriteScope(
                             exclusive = true,
                             operation =
                                 fun () -> promise {
@@ -186,7 +191,7 @@ module ArcVaultExtensions =
                     match added with
                     | Error error -> return Error error
                     | Ok(Some parentDirectory) ->
-                        do! this.EnqueueFileTreeDirectoryReconcile parentDirectory
+                        do! this.FileTree.EnqueueDirectoryReconcile parentDirectory
                         return Ok()
                     | Ok None -> return Ok()
             | _ -> return Error(arcNotOpenError ())
@@ -195,33 +200,30 @@ module ArcVaultExtensions =
         member this.LoadArc() = promise {
             if this.path.IsSome then
                 // The scan runs first, so a change during the load still shows as a difference.
-                let! knownDisk = this.DiskScan this.isCaseInsensitive this.path.Value
+                let! knownDisk = this.Sync.DiskScan this.isCaseInsensitive this.path.Value
 
                 match! ARC.LoadAsyncArcitisaZeroByteRepair this.path.Value with
                 | Error e -> arcitisafailfn this.window.id "Unable to load ARC: %s" (PathHelpers.formatContractErrors e)
                 | Ok _ when this.window.isDestroyed () -> return raise (ArcLoadCancelledException this.window.id)
                 | Ok arc ->
-                    this.KnownDisk <- Some knownDisk
+                    this.Sync.KnownDisk <- Some knownDisk
                     this.SetArc(arc)
                     this.RefreshHasUnsavedArcChangesFlag()
             else
-                arcitisafailfn this.window.id "No path set for StartFileWatcher."
+                arcitisafailfn this.window.id "No path set for LoadArc."
         }
 
         member internal this.RestoreEmptyVaultAfterFailedInitialization() = promise {
-            this.DisposeLargeObjectIndex()
-            do! this.StopFileWatcher()
+            this.LargeObjects.DisposeIndex()
+            do! this.FileWatcher.Stop()
 
             let hadUnsavedArcChanges = this.hasUnsavedArcChanges
 
             this.isInitializingArc <- false
             this.MarkdownResolver.Renew()
             this.path <- None
-            this.KnownDisk <- None
-            this.LastSyncFailed <- false
-            this.ArcRevision <- 0
-            this.FileRevisions <- Map.empty
-            this.FileTreeWriter.Reset(this.isCaseInsensitive)
+            this.Sync.ResetDiskBaseline()
+            this.FileTree.Writer.Reset(this.isCaseInsensitive)
 
             try
                 this.ClearArc()
@@ -243,7 +245,7 @@ module ArcVaultExtensions =
             | Some arcRoot ->
                 let! isCaseInsensitive = detectCaseInsensitiveAsync arcRoot
                 this.isCaseInsensitive <- isCaseInsensitive
-                this.FileTreeWriter.Reset(isCaseInsensitive)
+                this.FileTree.Writer.Reset(isCaseInsensitive)
 
                 arcitisalogfn
                     this.window.id
@@ -255,28 +257,28 @@ module ArcVaultExtensions =
             | None -> ()
 
             // The watcher is ready before any snapshot is read. A readiness timeout or start error only degrades it.
-            match! this.StartFileWatcherAsync() with
+            match! this.FileWatcher.StartAsync() with
             | FileWatcherStartOutcome.Ready -> ()
             | FileWatcherStartOutcome.TimedOut ->
                 arcitisalogfn
                     this.window.id
                     "The file watcher was not ready in time. The ARC opens without live file watching."
 
-                this.ScheduleFileWatcherRestart None
+                this.FileWatcher.ScheduleRestart None
             | FileWatcherStartOutcome.Failed watcherError ->
                 arcitisalogfn
                     this.window.id
                     "The file watcher could not start. The ARC opens without live file watching: %s"
                     watcherError.Message
 
-                this.ScheduleFileWatcherRestart(Some watcherError)
+                this.FileWatcher.ScheduleRestart(Some watcherError)
             | FileWatcherStartOutcome.Stopped -> ()
 
             try
                 do! this.LoadArc()
             with loadError ->
                 // The caller reports the failure. The watcher must not outlive an ARC that never loaded.
-                do! this.StopFileWatcher()
+                do! this.FileWatcher.Stop()
                 return raise loadError
         }
 
@@ -288,12 +290,12 @@ module ArcVaultExtensions =
             | false, Some normalizedPath ->
                 // Events keep buffering until the tree is installed and the buffer is flushed, so none of them
                 // is applied to the old tree or overtakes an earlier one.
-                this.IsFlushingBufferedFileWatcherEvents <- true
+                this.FileWatcher.IsFlushingBufferedEvents <- true
                 this.isInitializingArc <- false
 
                 // The renderer learns the path only once the tree is installed, so a pull on pathChange sees it.
                 do!
-                    this.FileTreeWriter.EnqueueReplace(
+                    this.FileTree.Writer.EnqueueReplace(
                         (fun () -> promise { return fileTree }),
                         fun () ->
                             WindowSend.send<IPathChangeRendererApi>
@@ -308,12 +310,9 @@ module ArcVaultExtensions =
                                 )
                     )
 
-                let bufferedEvents = this.BufferedFileWatcherEvents.ToArray()
-                this.BufferedFileWatcherEvents.Clear()
-                this.IsFlushingBufferedFileWatcherEvents <- false
-                bufferedEvents |> Array.iter (fun applyEvent -> applyEvent ())
+                this.FileWatcher.FlushBufferedEvents()
 
-                this.StartLargeObjectIndex()
+                this.LargeObjects.StartIndex()
 
                 // Every ARC open asks for the prewarm. It does nothing once the diff workers
                 // started, and a failed prewarm is tried again by the next open. Prewarming never
@@ -355,7 +354,7 @@ module ArcVaultExtensions =
                     this.RefreshHasUnsavedArcChangesFlag()
 
                     do!
-                        this.WithExternalOperationScope(
+                        this.Sync.WithExternalOperationScope(
                             announce = false,
                             operation =
                                 fun () -> promise {
@@ -395,47 +394,33 @@ module ArcVaultExtensions =
 
             match this.path with
             | None -> return Error(arcNotOpenError ())
-            | Some _ when this.isBusyWriting -> return Error(busyWritingError ())
+            | Some _ when this.Sync.IsBusyWriting -> return Error(busyWritingError ())
             | Some currentPath ->
-                let hadWatcher = this.watcher.IsSome
+                let hadWatcher = this.FileWatcher.Watcher.IsSome
                 // A watcher that went down and waits for its backoff restart must come back on the renamed folder.
-                let hadPendingRestart = this.FileWatcherRestartTimeout.IsSome
+                let hadPendingRestart = this.FileWatcher.RestartTimeout.IsSome
 
                 if hadWatcher then
-                    do! this.StopFileWatcher()
+                    do! this.FileWatcher.Stop()
                 else
-                    this.CancelFileWatcherRestart()
-                    this.ClearPendingFileWatcherState()
+                    this.FileWatcher.CancelRestart()
+                    this.FileWatcher.ClearPendingState()
 
                 // A running git ls-files can have the ARC folder as its working directory, which blocks the rename on
                 // Windows. The index is canceled and the rename waits (up to 3 s) until that call has returned.
-                let previousIndex = this.LargeObjectIndex
-
-                let previousReady =
-                    previousIndex
-                    |> Option.bind (fun index ->
-                        match index.State with
-                        | Main.LargeObjectIndex.Ready ready -> Some ready
-                        | _ -> None
-                    )
-
-                this.DisposeLargeObjectIndex()
-
-                match previousIndex with
-                | Some index -> do! index.CancelAndWaitAsync 3000
-                | None -> ()
+                let! previousReady = this.LargeObjects.SuspendForRootRename()
 
                 // A write can start while the watcher stops.
                 let! renameResult =
-                    if this.isBusyWriting then
+                    if this.Sync.IsBusyWriting then
                         promise { return Error(busyWritingError ()) }
                     else
                         promise {
                             // A queued scan or reconcile would enumerate the folder while it moves.
-                            do! this.FileTreeWriter.Enqueue(fun _ -> promise { return [||] })
+                            do! this.FileTree.Writer.Enqueue(fun _ -> promise { return [||] })
 
                             // A write can start while the queue drains.
-                            if this.isBusyWriting then
+                            if this.Sync.IsBusyWriting then
                                 return Error(busyWritingError ())
                             else
                                 // The rename owns the vault alone while the folder moves. A non-exclusive caller waits and
@@ -443,14 +428,14 @@ module ArcVaultExtensions =
                                 let started = ref false
 
                                 let! scoped =
-                                    this.TryRunRootRename(fun () -> promise {
+                                    this.Sync.TryRunRootRename(fun () -> promise {
                                         started.Value <- true
                                         let! renamed = renameOpenArcRootDirectoryOnDisk currentPath newName
 
                                         match renamed with
                                         | Ok renamedPath ->
                                             this.path <- Some renamedPath
-                                            this.FileTreeWriter.Reset(this.isCaseInsensitive)
+                                            this.FileTree.Writer.Reset(this.isCaseInsensitive)
                                         | Error _ -> ()
 
                                         return renamed
@@ -471,12 +456,12 @@ module ArcVaultExtensions =
                         renameError.Message
 
                     if hadWatcher || hadPendingRestart then
-                        this.RunFileWatcherRestart()
+                        this.FileWatcher.RunRestart()
 
                     // The renderer keeps the badges of the previous index while the replacement lists again.
                     match previousReady with
-                    | Some ready -> this.StartLargeObjectIndex(ready)
-                    | None -> this.StartLargeObjectIndex()
+                    | Some ready -> this.LargeObjects.StartIndex(ready)
+                    | None -> this.LargeObjects.StartIndex()
 
                     return Error renameError
                 | Ok renamedPath ->
@@ -495,15 +480,15 @@ module ArcVaultExtensions =
                                 loadError.Message
 
                     if hadWatcher || hadPendingRestart then
-                        this.RunFileWatcherRestart()
+                        this.FileWatcher.RunRestart()
 
-                    do! this.EnqueueFileTreeScan()
+                    do! this.FileTree.EnqueueScan()
 
                     // The index keys are ARC-relative, so the previous index still holds after the rename. It keeps the
                     // badges in place while the replacement lists again.
                     match previousReady with
-                    | Some ready -> this.StartLargeObjectIndex(ready)
-                    | None -> this.StartLargeObjectIndex()
+                    | Some ready -> this.LargeObjects.StartIndex(ready)
+                    | None -> this.LargeObjects.StartIndex()
 
                     try
                         WindowSend.send<IPathChangeRendererApi>
@@ -594,8 +579,8 @@ type ArcVaults() =
         match this.Vaults.TryGetValue(id) with
         | false, _ -> arcitisafailfn id "Failed to remove vault."
         | true, vault ->
-            vault.DisposeLargeObjectIndex()
-            vault.StopFileWatcher() |> Promise.start
+            vault.LargeObjects.DisposeIndex()
+            vault.FileWatcher.Stop() |> Promise.start
             this.Vaults.Remove(id) |> ignore
 
             match Main.VersionControl.WorkspaceSessionHost.tryCurrent (), vault.path with
@@ -659,18 +644,18 @@ type ArcVaults() =
     member this.OnCloseWindow(window: BrowserWindow, vault: ArcVault, id: int) =
         // Focus brings back a missing watcher and checks for Git changes made outside the app. Each vault guard checks that nothing else is in flight.
         window.onFocus (fun () ->
-            if vault.CanRestartFileWatcherOnFocus then
-                vault.RestartFileWatcherOnFocus()
+            if vault.FileWatcher.CanRestartOnFocus then
+                vault.FileWatcher.RestartOnFocus()
                 |> Promise.catch (fun restartError ->
                     arcitisalogfn id "Unable to restart the file watcher after window focus: %s" restartError.Message
                 )
                 |> Promise.start
 
-            if vault.CanRequestSyncOnFocus then
-                vault.RequestSync true |> Promise.start
+            if vault.Sync.CanRequestSyncOnFocus then
+                vault.Sync.RequestSync true |> Promise.start
 
-            if vault.CanCheckGitStateOnFocus then
-                vault.CheckGitStateOnFocus() |> Promise.start
+            if vault.LargeObjects.CanCheckGitStateOnFocus then
+                vault.LargeObjects.CheckGitStateOnFocus() |> Promise.start
         )
 
         window.onClose (fun closeEvent ->
@@ -868,8 +853,8 @@ type ArcVaults() =
         window.webContents.onDidNavigate (fun _ _ _ _ -> vault.hasUnsavedTextChanges <- false)
 
     member private this.CleanupFailedRegistration(window: BrowserWindow, vault: ArcVault, id: int) = promise {
-        vault.DisposeLargeObjectIndex()
-        do! vault.StopFileWatcher()
+        vault.LargeObjects.DisposeIndex()
+        do! vault.FileWatcher.Stop()
         this.Vaults.Remove(id) |> ignore
 
         if not (window.isDestroyed ()) then
@@ -929,11 +914,13 @@ type ArcVaults() =
         })
 
     member private this.ValidateArcRoot(path: string) = promise {
-        let! arcRootExists = ARCtrl.FileSystemHelper.directoryExistsAsync path
-
-        if not arcRootExists then
-            return Error(exn $"The ARC cannot be found at location: '{path}'.")
-        else
+        match!
+            Main.Services.FileSystem.FileSystemIO.requireDirectoryAsync
+                path
+                $"The ARC cannot be found at location: '{path}'."
+        with
+        | Error missingRootError -> return Error missingRootError
+        | Ok _ ->
             let investigationPath =
                 ARCtrl.ArcPathHelper.combine path ARCtrl.ArcPathHelper.InvestigationFileName
 
@@ -1002,7 +989,10 @@ type ArcVaults() =
 
     member this.TryGetVaultByPath(path: string) =
         this.Vaults.Values
-        |> Seq.tryFind (fun v -> v.path |> Option.exists (fun vaultPath -> PathHelpers.pathsEqual vaultPath path))
+        |> Seq.tryFind (fun v ->
+            v.path
+            |> Option.exists (fun vaultPath -> PathHelpers.pathsEqualCaseInsensitive vaultPath path)
+        )
 
     member private this.EnsureVaultIsStillActive(windowId: int, expectedVault: ArcVault) =
         match this.TryGetVault windowId with

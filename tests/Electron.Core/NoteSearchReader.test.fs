@@ -2,6 +2,7 @@ module ElectronCore.NoteSearchReaderTests
 
 open Fable.Core
 open Fable.Core.JsInterop
+open Main.Bindings.Path
 open Main.NoteSearchReader
 open Arcitisa.Electron.Shared.FileIOTypes
 open Vitest
@@ -154,5 +155,32 @@ Vitest.describe (
 
                 Vitest.expect(notes.[0].Tags.IsNone).toBe (true)
             }
+        )
+)
+
+Vitest.describe (
+    "NoteSearchReader.scanNoteEntriesAsync",
+    fun () ->
+        Vitest.test (
+            "finds no notes when the ARC has no notes folder",
+            fun () ->
+                TestHelpers.withTempDirectory
+                    "arcitisa-notes-missing-"
+                    (fun arcPath -> promise {
+                        let! entries = scanNoteEntriesAsync arcPath
+                        Vitest.expect(entries.Length).toBe 0
+                    })
+        )
+
+        Vitest.test (
+            "finds no notes when notes is a file",
+            fun () ->
+                TestHelpers.withTempDirectory
+                    "arcitisa-notes-file-"
+                    (fun arcPath -> promise {
+                        do! ARCtrl.FileSystemHelper.writeFileTextAsync (join [| arcPath; "notes" |]) ""
+                        let! entries = scanNoteEntriesAsync arcPath
+                        Vitest.expect(entries.Length).toBe 0
+                    })
         )
 )

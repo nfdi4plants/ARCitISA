@@ -59,10 +59,10 @@ type MarkdownResolverService
     }
 
     let refusalOfError (error: exn) =
-        match tryGetNodeErrorCode error with
-        | Some "ENOENT"
-        | Some "ENOTDIR" -> AssetRefusal.NotFound
-        | _ -> AssetRefusal.Unreadable error.Message
+        if isMissingPathError error then
+            AssetRefusal.NotFound
+        else
+            AssetRefusal.Unreadable error.Message
 
     /// Opens the file when it is an image that the window may see. The caller closes the handle.
     let inspectAsync (arcPath: string) : JS.Promise<Result<FileHandle * float * string, AssetRefusal>> = promise {
@@ -252,10 +252,10 @@ type MarkdownResolverService
                                     else
                                         return PathCheck.File
                             with error ->
-                                match tryGetNodeErrorCode error with
-                                | Some "ENOENT"
-                                | Some "ENOTDIR" -> return PathCheck.Missing
-                                | _ -> return PathCheck.Unreadable error.Message
+                                if isMissingPathError error then
+                                    return PathCheck.Missing
+                                else
+                                    return PathCheck.Unreadable error.Message
                 }
 
                 let! results = arcPaths |> Array.map checkOne |> Promise.all
@@ -290,10 +290,10 @@ type MarkdownResolverService
                             let! realPath = realpathAsync absolutePath
                             return Some realPath
                         with error ->
-                            match tryGetNodeErrorCode error with
-                            | Some "ENOENT"
-                            | Some "ENOTDIR" -> return None
-                            | _ -> return raise error
+                            if isMissingPathError error then
+                                return None
+                            else
+                                return raise error
                     }
 
                     match realFolder with

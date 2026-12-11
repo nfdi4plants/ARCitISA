@@ -26,9 +26,6 @@ let private setMessageBox
 [<Emit("$0.click({}, $1, {})")>]
 let private click (_item: MenuItem) (_window: BaseWindow option) : unit = jsNative
 
-[<Emit("Object.assign(new Error($0), { code: $1 })")>]
-let private nodeError (message: string) (code: string) : exn = jsNative
-
 [<Emit("process.execPath")>]
 let private processExecutable () : string = jsNative
 
@@ -161,7 +158,8 @@ Vitest.test (
             ArcExternalTools.isVSCodeAvailableWith
                 {
                     probe with
-                        VerifyCommand = fun () -> promise { return raise (nodeError "Not installed" "ENOENT") }
+                        VerifyCommand =
+                            fun () -> promise { return raise (TestHelpers.nodeError "Not installed" "ENOENT") }
                 }
                 "linux"
 
@@ -372,7 +370,7 @@ Vitest.test (
     fun () -> promise {
         let launchers: ArcExternalTools.TerminalLaunchers = {
             Run = fun _ _ _ -> promise { return () }
-            StartDetached = fun _ _ _ -> promise { return raise (nodeError "Not installed" "ENOENT") }
+            StartDetached = fun _ _ _ -> promise { return raise (TestHelpers.nodeError "Not installed" "ENOENT") }
         }
 
         let mutable failure = ""
@@ -399,7 +397,7 @@ Vitest.test (
                     calls.Add command
 
                     if command = "x-terminal-emulator" then
-                        return raise (nodeError "Not installed" "ENOENT")
+                        return raise (TestHelpers.nodeError "Not installed" "ENOENT")
                 }
         }
 
@@ -412,7 +410,7 @@ Vitest.test (
                 StartDetached =
                     fun command _ _ -> promise {
                         calls.Add command
-                        return raise (nodeError "Access denied" "EACCES")
+                        return raise (TestHelpers.nodeError "Access denied" "EACCES")
                     }
         }
 
@@ -439,7 +437,7 @@ let private recordingLaunchers
                 calls.Add(command, args, cwd)
 
                 if isMissing command then
-                    return raise (nodeError "Not installed" "ENOENT")
+                    return raise (TestHelpers.nodeError "Not installed" "ENOENT")
             }
     }
 

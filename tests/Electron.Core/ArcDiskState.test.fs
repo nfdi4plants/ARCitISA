@@ -1,7 +1,8 @@
 module ElectronCore.ArcDiskStateTests
 
 open ARCtrl
-open Main.ArcDiskState
+open Main.ArcMerge
+open Main.Services.Sync.ArcDiskState
 open Main.Bindings.Filesystem
 open Main.Bindings.Path
 open Arcitisa.Components.Shared
@@ -27,6 +28,8 @@ let private snapshotOf caseInsensitive (files: (string * float * float) list) : 
 let private assayPath = "assays/Assay/isa.assay.xlsx"
 let private studyPath = "studies/Study/isa.study.xlsx"
 
+let private fileEvent eventName path : FileEvent = { EventName = eventName; Path = path }
+
 let private relativePathsOf (snapshot: ArcDiskSnapshot) =
     snapshot
     |> Map.toList
@@ -40,7 +43,7 @@ Vitest.describe (
             "equal snapshots have no changes",
             fun () ->
                 let snapshot = snapshotOf false [ (assayPath, 10.0, 1.0) ]
-                Vitest.expect(diff snapshot snapshot).toEqual ([]: ArcDiskChange list)
+                Vitest.expect(diff snapshot snapshot).toEqual ([]: FileEvent list)
         )
 
         Vitest.test (
@@ -48,7 +51,7 @@ Vitest.describe (
             fun () ->
                 let known = snapshotOf false [ (assayPath, 10.0, 1.0) ]
                 let current = snapshotOf false [ (assayPath, 10.0, 1.0); (studyPath, 5.0, 1.0) ]
-                Vitest.expect(diff known current).toEqual [ Added studyPath ]
+                Vitest.expect(diff known current).toEqual [ fileEvent EventName.Add studyPath ]
         )
 
         Vitest.test (
@@ -56,14 +59,18 @@ Vitest.describe (
             fun () ->
                 let known = snapshotOf false [ (assayPath, 10.0, 1.0); (studyPath, 5.0, 1.0) ]
                 let current = snapshotOf false [ (assayPath, 11.0, 1.0); (studyPath, 5.0, 2.0) ]
-                Vitest.expect(diff known current).toEqual [ Changed assayPath; Changed studyPath ]
+
+                Vitest.expect(diff known current).toEqual [
+                    fileEvent EventName.Change assayPath
+                    fileEvent EventName.Change studyPath
+                ]
         )
 
         Vitest.test (
             "a file that is gone is removed",
             fun () ->
                 let known = snapshotOf false [ (assayPath, 10.0, 1.0) ]
-                Vitest.expect(diff known Map.empty).toEqual [ Removed assayPath ]
+                Vitest.expect(diff known Map.empty).toEqual [ fileEvent EventName.Unlink assayPath ]
         )
 
         Vitest.test (
@@ -72,7 +79,11 @@ Vitest.describe (
                 let renamedPath = "assays/ASSAY/isa.assay.xlsx"
                 let known = snapshotOf true [ (assayPath, 10.0, 1.0) ]
                 let current = snapshotOf true [ (renamedPath, 10.0, 1.0) ]
-                Vitest.expect(diff known current).toEqual [ Removed assayPath; Added renamedPath ]
+
+                Vitest.expect(diff known current).toEqual [
+                    fileEvent EventName.Unlink assayPath
+                    fileEvent EventName.Add renamedPath
+                ]
         )
 
         Vitest.test (
@@ -81,7 +92,11 @@ Vitest.describe (
                 let renamedPath = "assays/ASSAY/isa.assay.xlsx"
                 let known = snapshotOf false [ (assayPath, 10.0, 1.0) ]
                 let current = snapshotOf false [ (renamedPath, 10.0, 1.0) ]
-                Vitest.expect(diff known current).toEqual [ Added renamedPath; Removed assayPath ]
+
+                Vitest.expect(diff known current).toEqual [
+                    fileEvent EventName.Add renamedPath
+                    fileEvent EventName.Unlink assayPath
+                ]
         )
 )
 
@@ -119,7 +134,7 @@ Vitest.describe (
                         do! writeFileAsync (join [| arcPath; assayPath |]) "different content" TextEncoding.Utf8
                         let! after = scan false arcPath
 
-                        Vitest.expect(diff before after).toEqual [ Changed assayPath ]
+                        Vitest.expect(diff before after).toEqual [ fileEvent EventName.Change assayPath ]
                     })
         )
 
@@ -203,7 +218,7 @@ Vitest.describe (
                     .expect(acknowledged |> Map.find (PathKey.ofPath false assayPath))
                     .toEqual (post |> Map.find (PathKey.ofPath false assayPath))
 
-                Vitest.expect(diff acknowledged post).toEqual [ Changed studyPath ]
+                Vitest.expect(diff acknowledged post).toEqual [ fileEvent EventName.Change studyPath ]
         )
 
         Vitest.test (
@@ -216,6 +231,6 @@ Vitest.describe (
                 let acknowledged = acknowledge known known post
 
                 Vitest.expect(relativePathsOf acknowledged).toEqual [ renamedPath ]
-                Vitest.expect(diff acknowledged post).toEqual ([]: ArcDiskChange list)
+                Vitest.expect(diff acknowledged post).toEqual ([]: FileEvent list)
         )
 )

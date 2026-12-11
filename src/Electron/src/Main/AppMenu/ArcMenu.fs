@@ -24,7 +24,7 @@ let private runAction window title action = promise {
             window
             |> Option.bind (fun (window: BaseWindow) -> ARC_VAULTS.TryGetVault window.id)
             |> Option.bind _.path
-            |> Option.defaultWith (fun () -> raise (Main.ArcVaultHelper.arcNotOpenError ()))
+            |> Option.defaultWith (fun () -> raise (Main.Helper.ArcErrors.arcNotOpenError ()))
 
         do! action arcPath
     with error ->

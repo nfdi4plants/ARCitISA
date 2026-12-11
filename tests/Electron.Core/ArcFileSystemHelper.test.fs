@@ -4,7 +4,9 @@ open System
 open Fable.Core
 open Fable.Core.JsInterop
 open Main.Bindings.Path
-open Main.IPC.FileSystemIO
+open Main.Services.FileSystem
+open Main.Services.FileSystem.FileSystemIO
+open Main.Services.FileWatcher
 open Main.Helper.ArcPathContainment
 open Arcitisa.Components.Shared
 open Arcitisa.Electron.Shared.FileIOTypes
@@ -13,9 +15,6 @@ open Vitest
 
 let private fsPromisesDynamic: obj = importAll "fs/promises"
 let private newGuidN () = Guid.NewGuid().ToString("N")
-
-[<Emit("Object.assign(new Error($0), { code: $1 })")>]
-let private nodeError (message: string) (code: string) : exn = jsNative
 
 [<Import("symlink", "fs/promises")>]
 let private symlinkAsync (target: string, path: string) : JS.Promise<unit> = jsNative
@@ -247,43 +246,7 @@ Vitest.describe (
 
                 Vitest.expect(System.Text.RegularExpressions.Regex.IsMatch(directoryName, exactPattern)).toBe (true)
 
-                Vitest
-                    .expect(Main.ArcVaultHelper.isFileWatcherPathIgnored $"C:/arc/{directoryName}/file.txt")
-                    .toBe (true)
-        )
-
-        Vitest.test (
-            "ignores LFS backup paths while accepting regular files",
-            fun () ->
-                let guidSuffix = String.replicate 32 "a"
-                let backupPath = $"C:/arc/data.bin.vcs-lfs-backup-{guidSuffix}"
-
-                Vitest.expect(Main.ArcVaultHelper.isFileWatcherPathIgnored backupPath).toBe (true)
-
-                Vitest.expect(Main.ArcVaultHelper.isFileWatcherPathIgnored "C:/arc/data.bin").toBe (false)
-        )
-
-        Vitest.test (
-            "ignores the lock files of open Office and LibreOffice documents, but not regular files or folders",
-            fun () ->
-                // Excel writes `~$Book1.xlsx` next to an open `Book1.xlsx`; `.~$` is kept for older matches.
-                for lockFilePath in
-                    [
-                        "C:/arc/~$Book1.xlsx"
-                        "C:/arc/assays/AssayA/~$Report.docx"
-                        "C:/arc/.~$Book1.xlsx"
-                        "C:/arc/.~lock.Book1.xlsx#"
-                    ] do
-                    Vitest.expect(Main.ArcVaultHelper.isFileWatcherPathIgnored lockFilePath).toBe (true)
-
-                for regularPath in
-                    [
-                        "C:/arc/Book1.xlsx"
-                        "C:/arc/data~$1.xlsx"
-                        "C:/arc/~$drafts"
-                        "C:/arc/~$drafts/notes.md"
-                    ] do
-                    Vitest.expect(Main.ArcVaultHelper.isFileWatcherPathIgnored regularPath).toBe (false)
+                Vitest.expect(FileWatcherConfig.isFileWatcherPathIgnored $"C:/arc/{directoryName}/file.txt").toBe (true)
         )
 
         Vitest.test (
@@ -448,6 +411,22 @@ Vitest.describe (
                         Vitest.expect(error.Message).toContain "'kept', 'kept/deeper'"
 
                     do! expectRelativePathExists arcPath "kept/deeper" true
+                })
+        )
+
+        Vitest.test (
+            "rejects creating an item inside a file",
+            fun () ->
+                withAssayArc (fun arcPath -> promise {
+                    do! writeRelativeFileAsync arcPath "notes.txt" "notes"
+                    let! result = createItem arcPath (createItemRequest "notes.txt" "inner.md" FileSystemItemKind.File)
+
+                    result
+                    |> expectErrorContaining "Cannot create item because 'notes.txt' is not a folder."
+
+                    let! content = readRelativeFileAsync arcPath "notes.txt"
+                    Vitest.expect(content).toBe "notes"
+                    do! expectRelativePathExists arcPath "inner.md" false
                 })
         )
 
@@ -669,7 +648,10 @@ Vitest.describe (
                         ArcFileSystemHelper.importExternalFilesOnDiskWithTemporaryCleanup
                             (fun _ ->
                                 lifecycleOrder.Add "cleanup"
-                                JS.Constructors.Promise.reject (nodeError "staging directory busy" "EBUSY")
+
+                                JS.Constructors.Promise.reject (
+                                    TestHelpers.nodeError "staging directory busy" "EBUSY"
+                                )
                             )
                             (fun _ -> cleanupErrorWasLogged <- true)
                             arcPath
@@ -1479,14 +1461,14 @@ Vitest.describe (
         Vitest.test (
             "real-path ancestry preserves case and matches whole path segments",
             fun () ->
-                let contains = ArcFileSystemHelper.caseInsensitivePathCheck
+                let isSameOrBelowPath = ArcFileSystemHelper.isSameOrBelowPath
 
-                Vitest.expect(contains "/tmp/x/data/arc/folder" "/tmp/x/Data").toBe false
-                Vitest.expect(contains "/tmp/src/a" "/tmp/src/A").toBe false
-                Vitest.expect(contains "/tmp/src/a" "/tmp/src/a").toBe true
-                Vitest.expect(contains "/tmp/src/a/child" "/tmp/src/a/").toBe true
-                Vitest.expect(contains "/tmp/src/another" "/tmp/src/a").toBe false
-                Vitest.expect(contains "/tmp/src/a" "/").toBe true
+                Vitest.expect(isSameOrBelowPath "/tmp/x/data/arc/folder" "/tmp/x/Data").toBe false
+                Vitest.expect(isSameOrBelowPath "/tmp/src/a" "/tmp/src/A").toBe false
+                Vitest.expect(isSameOrBelowPath "/tmp/src/a" "/tmp/src/a").toBe true
+                Vitest.expect(isSameOrBelowPath "/tmp/src/a/child" "/tmp/src/a/").toBe true
+                Vitest.expect(isSameOrBelowPath "/tmp/src/another" "/tmp/src/a").toBe false
+                Vitest.expect(isSameOrBelowPath "/tmp/src/a" "/").toBe true
         )
 
         Vitest.test (
@@ -1829,6 +1811,24 @@ Vitest.describe (
             )
 
         Vitest.test (
+            "rejects importing into a target that is a file",
+            fun () ->
+                withAssayArc (fun arcPath -> promise {
+                    do! writeRelativeFileAsync arcPath "assays/AssayA/notes.txt" "notes"
+                    let! sourcePath = createExternalRunFolderAsync arcPath
+                    let! result = importWithoutCancellation arcPath "assays/AssayA/notes.txt" [| sourcePath |]
+
+                    result
+                    |> expectErrorContaining "Cannot import because 'assays/AssayA/notes.txt' is not a folder."
+
+                    let! content = readRelativeFileAsync arcPath "assays/AssayA/notes.txt"
+                    Vitest.expect(content).toBe "notes"
+                    do! expectRelativePathExists arcPath "assays/AssayA/Run1" false
+                    do! expectNoTemporaryImportDirectory arcPath "assays/AssayA"
+                })
+        )
+
+        Vitest.test (
             "rolls back every imported folder when post-import validation fails",
             fun () ->
                 withAssayArc (fun arcPath -> promise {
@@ -1932,37 +1932,6 @@ Vitest.describe (
                         Vitest.expect(cancelledDuringPublishing).toBe (true)
                         do! expectRelativePathExists arcPath "assays/AssayA/dataset/Run1" false
                         do! expectNoTemporaryImportDirectory arcPath "assays/AssayA/dataset"
-                })
-        )
-
-        Vitest.test (
-            "resolves a path through a link to its real path",
-            fun () ->
-                withAssayArc (fun arcPath -> promise {
-                    let linkedArcPath = join [| dirname arcPath; "linked-arc" |]
-                    do! TestHelpers.createFolderLinkAsync arcPath linkedArcPath
-
-                    let! realArcPath = tryResolveRealPathAsync arcPath
-                    let! resolvedLinkedArcPath = tryResolveRealPathAsync linkedArcPath
-
-                    Vitest
-                        .expect(PathHelpers.normalizePathForFsComparison resolvedLinkedArcPath)
-                        .toBe (PathHelpers.normalizePathForFsComparison realArcPath)
-                })
-        )
-
-        Vitest.test (
-            "returns a path that cannot be resolved as given",
-            fun () ->
-                withAssayArc (fun arcPath -> promise {
-                    let linkedArcPath = join [| dirname arcPath; "linked-arc" |]
-                    do! TestHelpers.createFolderLinkAsync arcPath linkedArcPath
-
-                    // Resolving a missing path fails like it does on drives that cannot resolve real paths.
-                    let missingPath = join [| linkedArcPath; "missing" |]
-                    let! resolvedPath = tryResolveRealPathAsync missingPath
-
-                    Vitest.expect(resolvedPath).toBe (missingPath)
                 })
         )
 
@@ -2455,7 +2424,9 @@ Vitest.describe (
                             (renameRequest "assays/AssayA/new.txt" "conflict.txt")
                     with
                     | Ok _ -> failwith "Expected generic rename conflict to fail."
-                    | Error error -> Vitest.expect(error.Message).toContain ("destination already exists")
+                    | Error error ->
+                        Vitest.expect(error.Message).toBe
+                            "Cannot rename 'assays/AssayA/new.txt' to 'assays/AssayA/conflict.txt' because the destination already exists."
                 })
         )
 
@@ -2567,27 +2538,5 @@ Vitest.describe (
                     do! expectRelativePathExists arcPath sourceFolder true
                     do! expectRelativePathExists arcPath targetFolder false
                 })
-        )
-
-        Vitest.test (
-            "retries transient recursive remove errors",
-            fun () -> promise {
-                let mutable attempts = 0
-                let targetPath = "/tmp/arcitisa-retry-target"
-
-                let removePathAsync path = promise {
-                    attempts <- attempts + 1
-                    Vitest.expect(path).toBe (targetPath)
-
-                    if attempts < 3 then
-                        return raise (nodeError "directory is still changing" "ENOTEMPTY")
-                }
-
-                match! removePathWithRetriesAsync removePathAsync targetPath with
-                | Error error -> return failwith error.Message
-                | Ok() ->
-                    Vitest.expect(attempts).toBe (3)
-                    return ()
-            }
         )
 )

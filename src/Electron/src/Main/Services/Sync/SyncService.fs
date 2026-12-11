@@ -1,104 +1,101 @@
-/// The sync between the in-memory ARC and the structural files on disk, and the scopes that own the vault while something writes.
-[<AutoOpen>]
-module Main.ArcVaultSync
+namespace Main.Services.Sync
 
 open Fable.Core
+open Fable.Electron.Main
 open Main
 open Main.ARCtrlExtensions
 open Main.ArcMerge
-open Main.ArcDiskState
-open Main.ArcVaultHelper
+open Main.Helper.ArcErrors
+open Main.Helper.WindowLog
+open Main.Services.VaultContext
+open Main.Services.Sync.ArcDiskState
+open Main.Services.Sync.SyncContracts
 open Arcitisa.Components.Shared
 open Arcitisa.Electron.Shared.IPCTypes
 open Arcitisa.Electron.Shared.FileIOHelper
 open ARCtrl
-open Main.ArcVaultState
 
-/// How a sync ended.
-type internal ArcSyncOutcome =
-    | Synced of finalScan: ArcDiskSnapshot
-    /// The root changed or the vault closed while it ran, so nothing was applied.
-    | Discarded
-    | SyncFailed of exn
+/// Owns the sync of one vault between the in-memory ARC and the structural files on disk, and the ownership of the
+/// files while something writes. The constructor only stores its arguments. The ownership changes run synchronously
+/// on purpose, so no other caller can get in between.
+type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContext) =
 
-/// What Save knows before it writes.
-type internal SaveDiskState =
-    /// Also covers a write with syncFirst = false, where nothing was compared before the write.
-    | NoUnsyncedFiles
-    /// The sync before the Save failed, so these changed files are not in memory.
-    | UnsyncedFiles of changes: ArcDiskChange list * syncError: exn
+    static let writeBusyError () : exn =
+        VaultBusyError "ARCitISA is still saving another change. Please wait a moment and try again." :> exn
 
-let private toFileEvents (changes: ArcDiskChange list) : FileEvent list =
-    changes
-    |> List.map (fun change ->
-        match change with
-        | Added path -> {
-            EventName = EventName.Add
-            Path = path
-          }
-        | Changed path -> {
-            EventName = EventName.Change
-            Path = path
-          }
-        | Removed path -> {
-            EventName = EventName.Unlink
-            Path = path
-          }
-    )
+    static let loadingBusyError () : exn =
+        VaultBusyError "ARCitISA is still loading external changes. Please wait a moment and try again." :> exn
 
-let internal changedPath (change: ArcDiskChange) : string =
-    match change with
-    | Added path
-    | Changed path
-    | Removed path -> path
+    let mutable mode = ArcSyncMode.Idle
+    let mutable arcRevision = 0
+    let mutable fileRevisions: Map<PathKey, int> = Map.empty
+    let ownerWaiters = ResizeArray<unit -> unit>()
 
-/// The error of a vault that is busy with another operation. A retry after a short wait can succeed.
-type VaultBusyError(message: string) =
-    inherit exn(message)
+    member internal _.Mode = mode
 
-[<Literal>]
-let private WriteBusyMessage =
-    "ARCitISA is still saving another change. Please wait a moment and try again."
+    /// Runs the retry when the current owner releases the vault. The retry runs in the tick of the release, so no other caller can get in between.
+    member private this.WaitForOwnerRelease(retry: unit -> unit) = ownerWaiters.Add retry
 
-[<Literal>]
-let private ExternalOperationBusyMessage =
-    "Another operation, such as a Git pull or a file download, is still running. Please try again when it has finished."
+    /// Ends the current ownership and lets the waiting callers try again in order.
+    member private this.ReleaseOwnership() =
+        mode <- ArcSyncMode.Idle
+        let waiting = ownerWaiters.ToArray()
+        ownerWaiters.Clear()
 
-[<Literal>]
-let private LoadingBusyMessage =
-    "ARCitISA is still loading external changes. Please wait a moment and try again."
+        for retry in waiting do
+            retry ()
 
-let private writeBusyError () : exn = VaultBusyError WriteBusyMessage :> exn
+    /// False while the vault is idle or a check runs. A check only reads.
+    member this.IsBusyWriting =
+        match mode with
+        | ArcSyncMode.OwnWrite
+        | ArcSyncMode.RootRename
+        | ArcSyncMode.ExternalOperation _
+        | ArcSyncMode.Syncing -> true
+        | ArcSyncMode.Idle
+        | ArcSyncMode.Checking -> false
 
-let private externalOperationBusyError () : exn =
-    VaultBusyError ExternalOperationBusyMessage :> exn
+    /// The file versions memory was last in sync with. None until a load or a first scan set it, which only a vault opened without Startup sees.
+    member val internal KnownDisk: ArcDiskSnapshot option = None with get, set
+    /// Grows each time a sync changes memory.
+    member internal _.ArcRevision = arcRevision
+    /// The revision at which a sync last changed each file. A DataMap counts as its parent workbook through resolveArcPreviewPath, because one page edits both.
+    member internal _.FileRevisions = fileRevisions
+    /// True while TryWithExclusiveExternalOperationScope holds the vault. Entity delete and import take it, and so do text editor saves. A non-exclusive external operation waits until the scope ends, and SyncWithinExternalOperation runs only while it is set.
+    member val private ExclusiveExternalOperation = false with get, set
+    /// A sync was asked for while it could not run.
+    member val private SyncRequested = false with get, set
+    member val private SyncRequestAnnounces = false with get, set
+    /// A sync failed and no sync has finished since.
+    member val private LastSyncFailed = false with get, set
 
-let private loadingBusyError () : exn =
-    VaultBusyError LoadingBusyMessage :> exn
+    /// Forgets the disk baseline and the file revisions after a failed initialization. Ownership is left as it is.
+    member internal this.ResetDiskBaseline() =
+        this.KnownDisk <- None
+        this.LastSyncFailed <- false
+        arcRevision <- 0
+        fileRevisions <- Map.empty
 
-/// True for the errors that mean the vault is busy with another operation and a retry can succeed.
-let isVaultBusyError (error: exn) : bool =
-    match error with
-    | :? VaultBusyError -> true
-    | _ -> false
+    /// Scans the structural files. Tests replace it to gate or fail a scan.
+    member val internal DiskScan: bool -> string -> JS.Promise<ArcDiskSnapshot> = ArcDiskState.scan with get, set
 
-let private resolvedUnit () : JS.Promise<unit> = JS.Constructors.Promise.resolve ()
+    /// Loads the ARC for a sync. Tests replace it to gate a load or count loads.
+    member val internal SnapshotLoad: string -> JS.Promise<Result<ARC, string[]>> =
+        (fun arcPath -> ARC.LoadAsyncArcitisa arcPath) with get, set
 
-type ArcVault with
+    member private this.ReportSyncStarted() =
+        if not (window.isDestroyed ()) then
+            arcitisalogfn window.id "Loading external changes to the ARC."
+            WindowSend.send<IArcSyncRendererApi> window (fun api -> api.arcSyncStarted ())
 
-    member internal this.ReportSyncStarted() =
-        if not (this.window.isDestroyed ()) then
-            arcitisalogfn this.window.id "Loading external changes to the ARC."
-            WindowSend.send<IArcSyncRendererApi> this.window (fun api -> api.arcSyncStarted ())
-
-    member internal this.ReportSyncFinished(changedPaths: string[], replacedUnsaved: string[]) =
+    member private this.ReportSyncFinished(changedPaths: string[], replacedUnsaved: string[]) =
         this.LastSyncFailed <- false
 
-        if not (this.window.isDestroyed ()) then
-            arcitisalogfn this.window.id "Loaded external changes to the ARC."
+        if not (window.isDestroyed ()) then
+            arcitisalogfn window.id "Loaded external changes to the ARC."
 
             WindowSend.send<IArcSyncRendererApi>
-                this.window
+                window
                 (fun api ->
                     api.arcSyncFinished {|
                         changedPaths = changedPaths
@@ -106,15 +103,15 @@ type ArcVault with
                     |}
                 )
 
-    member internal this.ReportSyncFailed(message: string) =
+    member private this.ReportSyncFailed(message: string) =
         this.LastSyncFailed <- true
 
-        if not (this.window.isDestroyed ()) then
-            arcitisalogfn this.window.id "Unable to load external changes to the ARC: %s" message
-            WindowSend.send<IArcSyncRendererApi> this.window (fun api -> api.arcSyncFailed message)
+        if not (window.isDestroyed ()) then
+            arcitisalogfn window.id "Unable to load external changes to the ARC: %s" message
+            WindowSend.send<IArcSyncRendererApi> window (fun api -> api.arcSyncFailed message)
 
-    member internal this.PublishSyncSnapshot(snapshot: ARC, events: FileEvent list) : Result<unit, exn> =
-        match this.arc with
+    member private this.PublishSyncSnapshot(snapshot: ARC, events: FileEvent list) : Result<unit, exn> =
+        match context.GetArc() with
         | None -> Error(arcNotOpenError ())
         | Some arcLocal ->
             // The snapshot is the disk baseline. Without hashes unchanged entities look new
@@ -123,53 +120,53 @@ type ArcVault with
 
             try
                 let mergedArc = ARC.merge arcLocal snapshot events
-                this.SetArc mergedArc
-                this.RefreshHasUnsavedArcChangesFlag()
+                context.SetArc mergedArc
+                context.RefreshHasUnsavedArcChangesFlag()
                 Ok()
             with mergeError ->
                 Error mergeError
 
     /// Loads the ARC until a scan after the load matches the scan before it, at most three times.
     /// Ok None means the root changed meanwhile.
-    member internal this.LoadStableSnapshot
-        (arcPath: string, token: int, before: ArcDiskSnapshot, attempt: int)
+    member private this.LoadStableSnapshot
+        (arcPath: string, rootToken: int, before: ArcDiskSnapshot, attempt: int)
         : JS.Promise<Result<(ARC * ArcDiskSnapshot) option, exn>> =
         promise {
             match! this.SnapshotLoad arcPath with
             | Error errors -> return Error(exn (PathHelpers.formatContractErrors errors))
             | Ok snapshot ->
-                if token <> this.RootToken then
+                if rootToken <> vault.GetRootToken() then
                     return Ok None
                 else
-                    let! after = this.DiskScan this.isCaseInsensitive arcPath
+                    let! after = this.DiskScan (vault.GetCaseInsensitive()) arcPath
 
-                    if token <> this.RootToken then
+                    if rootToken <> vault.GetRootToken() then
                         return Ok None
                     elif (diff before after).IsEmpty then
                         return Ok(Some(snapshot, after))
                     elif attempt >= 3 then
                         return Error(exn "The ARC files kept changing while they were loading.")
                     else
-                        return! this.LoadStableSnapshot(arcPath, token, after, attempt + 1)
+                        return! this.LoadStableSnapshot(arcPath, rootToken, after, attempt + 1)
         }
 
     /// Bumps the revision once and stamps the given ARC-relative paths with it.
-    member internal this.RecordFileRevisions(paths: string[]) =
-        this.ArcRevision <- this.ArcRevision + 1
-        let caseInsensitive = this.isCaseInsensitive
+    member private this.RecordFileRevisions(paths: string[]) =
+        arcRevision <- arcRevision + 1
+        let caseInsensitive = vault.GetCaseInsensitive()
 
         for path in paths do
             let key = PathKey.ofPath caseInsensitive (resolveArcPreviewPath path)
-            this.FileRevisions <- this.FileRevisions.Add(key, this.ArcRevision)
+            fileRevisions <- fileRevisions.Add(key, arcRevision)
 
     /// Records files that changed in memory outside a sync. An edit based on their older content is then refused, and open pages reload.
     /// The removed path, a deleted or renamed workbook, stays out of the message, because its page goes away or the renderer moves it.
     member internal this.PublishMemoryChange(removedPath: string, changedPaths: string[]) =
         this.RecordFileRevisions(Array.distinct (Array.append [| removedPath |] changedPaths))
 
-        if changedPaths.Length > 0 && not (this.window.isDestroyed ()) then
+        if changedPaths.Length > 0 then
             WindowSend.send<IArcSyncRendererApi>
-                this.window
+                window
                 (fun api ->
                     api.arcSyncFinished {|
                         changedPaths = changedPaths
@@ -178,10 +175,10 @@ type ArcVault with
                 )
 
     /// The load and merge of a sync. The caller owns the vault and has set the mode to Syncing.
-    member internal this.SyncFromDisk(before: ArcDiskSnapshot, announce: bool) : JS.Promise<ArcSyncOutcome> = promise {
-        let token = this.RootToken
+    member private this.SyncFromDisk(before: ArcDiskSnapshot, announce: bool) : JS.Promise<ArcSyncOutcome> = promise {
+        let rootToken = vault.GetRootToken()
 
-        match this.path with
+        match vault.GetPath() with
         | None -> return Discarded
         | Some arcPath ->
             let fail (error: exn) =
@@ -199,18 +196,18 @@ type ArcVault with
                 if announce then
                     this.ReportSyncStarted()
 
-                match! this.LoadStableSnapshot(arcPath, token, before, 1) with
+                match! this.LoadStableSnapshot(arcPath, rootToken, before, 1) with
                 // A vault that closed during a failing load has no ARC left to report on.
-                | Error _ when token <> this.RootToken -> return discard ()
+                | Error _ when rootToken <> vault.GetRootToken() -> return discard ()
                 | Error error -> return fail error
                 | Ok None -> return discard ()
                 | Ok(Some(snapshot, after)) ->
                     let known = defaultArg this.KnownDisk Map.empty
-                    let events = toFileEvents (diff known after)
+                    let events = diff known after
 
                     // Read before the publish, which replaces the local ARC.
                     let replacedUnsaved =
-                        match this.arc with
+                        match context.GetArc() with
                         | Some local when local.hasInMemoryChanges () ->
                             ArcMergeHelper.replacedUnsavedFiles local snapshot events
                         | _ -> [||]
@@ -230,42 +227,45 @@ type ArcVault with
                 return fail error
     }
 
+    /// True when the scan differs from the versions memory knows, so a sync must load it. A first scan becomes the
+    /// known state. A scan that matches again ends the failure notice of an earlier sync. Because it writes that
+    /// state, RequestSync checks the root token before it calls this.
+    member private this.NeedsSyncFor(scan: ArcDiskSnapshot) =
+        match this.KnownDisk with
+        | None ->
+            this.KnownDisk <- Some scan
+            false
+        | Some known when (diff known scan).IsEmpty ->
+            if this.LastSyncFailed then
+                this.ReportSyncFinished([||], [||])
+
+            false
+        | Some _ -> true
+
     /// Checks the structural files against the known versions and loads them when they differ. It never rejects.
     /// While something else owns the vault it only records the request, which runs when that owner ends.
+    /// With announce set, the load tells the renderer that it starts.
     member this.RequestSync(announce: bool) : JS.Promise<unit> =
-        if this.path.IsNone || this.arc.IsNone || this.isInitializingArc then
-            this.SyncRequested <- false
-            this.SyncRequestAnnounces <- false
-            resolvedUnit ()
-        else
-            match this.SyncMode with
+        match vault.GetPath() with
+        | Some arcPath when context.GetArc().IsSome && not (vault.IsInitializingArc()) ->
+            match this.Mode with
             | ArcSyncMode.Idle ->
-                this.SyncMode <- ArcSyncMode.Checking
+                mode <- ArcSyncMode.Checking
                 let shouldAnnounce = announce || this.SyncRequestAnnounces
                 this.SyncRequested <- false
                 this.SyncRequestAnnounces <- false
-                let token = this.RootToken
+                let rootToken = vault.GetRootToken()
 
                 promise {
                     try
-                        match this.path with
-                        | None -> ()
-                        | Some arcPath ->
-                            let! before = this.DiskScan this.isCaseInsensitive arcPath
+                        let! before = this.DiskScan (vault.GetCaseInsensitive()) arcPath
 
-                            if token = this.RootToken then
-                                match this.KnownDisk with
-                                | None -> this.KnownDisk <- Some before
-                                | Some known when (diff known before).IsEmpty ->
-                                    // Memory matches disk again, so the failure notice of an earlier sync ends.
-                                    if this.LastSyncFailed then
-                                        this.ReportSyncFinished([||], [||])
-                                | Some _ ->
-                                    this.SyncMode <- ArcSyncMode.Syncing
-                                    let! _ = this.SyncFromDisk(before, shouldAnnounce)
-                                    ()
+                        if rootToken = vault.GetRootToken() && this.NeedsSyncFor before then
+                            mode <- ArcSyncMode.Syncing
+                            let! _ = this.SyncFromDisk(before, shouldAnnounce)
+                            ()
                     with error ->
-                        if token = this.RootToken then
+                        if rootToken = vault.GetRootToken() then
                             this.ReportSyncFailed error.Message
 
                     this.ReleaseOwnership()
@@ -274,20 +274,24 @@ type ArcVault with
             | _ ->
                 this.SyncRequested <- true
                 this.SyncRequestAnnounces <- this.SyncRequestAnnounces || announce
-                resolvedUnit ()
+                Promise.lift ()
+        | _ ->
+            this.SyncRequested <- false
+            this.SyncRequestAnnounces <- false
+            Promise.lift ()
 
-    member internal this.RunRequestedSync() : JS.Promise<unit> =
-        match this.SyncMode with
+    member private this.RunRequestedSync() : JS.Promise<unit> =
+        match this.Mode with
         | ArcSyncMode.Idle when this.SyncRequested -> this.RequestSync false
-        | _ -> resolvedUnit ()
+        | _ -> Promise.lift ()
 
     /// Takes the vault for an own write. Save and add (exclusive) are refused while another owner runs, except a running check, which they wait for. Rename and DataMap delete wait, and never run nested in an external operation, because a nested write is not scanned and its files would load as external changes.
-    member internal this.AcquireOwnWrite(exclusive: bool) : JS.Promise<Result<unit, exn>> =
+    member private this.AcquireOwnWrite(exclusive: bool) : JS.Promise<Result<unit, exn>> =
         JS.Constructors.Promise.Create(fun resolve _ ->
             let rec tryAcquire () : unit =
-                match this.SyncMode with
+                match this.Mode with
                 | ArcSyncMode.Idle ->
-                    this.SyncMode <- ArcSyncMode.OwnWrite
+                    mode <- ArcSyncMode.OwnWrite
                     resolve (Ok())
                 | ArcSyncMode.Checking -> this.WaitForOwnerRelease tryAcquire
                 | ArcSyncMode.Syncing -> resolve (Error(loadingBusyError ()))
@@ -301,11 +305,11 @@ type ArcVault with
             tryAcquire ()
         )
 
-    member internal this.LeaveExternalOperation() : JS.Promise<unit> =
-        match this.SyncMode with
+    member private this.LeaveExternalOperation() : JS.Promise<unit> =
+        match this.Mode with
         | ArcSyncMode.ExternalOperation depth when depth > 1 ->
-            this.SyncMode <- ArcSyncMode.ExternalOperation(depth - 1)
-            resolvedUnit ()
+            mode <- ArcSyncMode.ExternalOperation(depth - 1)
+            Promise.lift ()
         | _ ->
             this.ExclusiveExternalOperation <- false
             this.ReleaseOwnership()
@@ -325,45 +329,43 @@ type ArcVault with
             match! this.AcquireOwnWrite exclusive with
             | Error error -> return Error error
             | Ok() ->
-                match this.path with
+                match vault.GetPath() with
                 | None ->
                     this.ReleaseOwnership()
                     return Error(arcNotOpenError ())
                 | Some arcPath ->
-                    let! preScan = promise {
+                    let scanArcAsync () = promise {
                         try
-                            let! scanned = this.DiskScan this.isCaseInsensitive arcPath
+                            let! scanned = this.DiskScan (vault.GetCaseInsensitive()) arcPath
                             return Ok scanned
                         with error ->
-                            return Error error
+                            return Error(exn $"Could not read the ARC folder: {error.Message}")
                     }
 
-                    match preScan with
+                    match! scanArcAsync () with
                     | Error error ->
                         this.ReleaseOwnership()
                         this.RunRequestedSync() |> Promise.start
-                        return Error(exn $"Could not read the ARC folder: {error.Message}")
+                        return Error error
                     | Ok pre ->
                         let! prepared = promise {
                             match this.KnownDisk with
                             | Some known when syncFirst && not (diff known pre).IsEmpty ->
-                                this.SyncMode <- ArcSyncMode.Syncing
+                                mode <- ArcSyncMode.Syncing
                                 let! outcome = this.SyncFromDisk(pre, true)
-                                this.SyncMode <- ArcSyncMode.OwnWrite
+                                mode <- ArcSyncMode.OwnWrite
 
                                 // The load can take seconds, so the files are compared again after it failed.
                                 let failedSync (syncError: exn) = promise {
-                                    try
-                                        let! rescan = this.DiskScan this.isCaseInsensitive arcPath
-                                        return Ok(UnsyncedFiles(diff known rescan, syncError), rescan)
-                                    with scanError ->
-                                        return Error(exn $"Could not read the ARC folder: {scanError.Message}")
+                                    match! scanArcAsync () with
+                                    | Ok rescan -> return Ok(UnsyncedFiles(diff known rescan, syncError), rescan)
+                                    | Error scanError -> return Error scanError
                                 }
 
                                 match outcome with
                                 | Synced final -> return Ok(NoUnsyncedFiles, final)
                                 | SyncFailed error -> return! failedSync error
-                                | Discarded when this.path = Some arcPath ->
+                                | Discarded when vault.GetPath() = Some arcPath ->
                                     return! failedSync (exn "The load was interrupted.")
                                 | Discarded -> return Error(arcNotOpenError ())
                             | _ -> return Ok(NoUnsyncedFiles, pre)
@@ -379,9 +381,9 @@ type ArcVault with
 
                             match result with
                             | Ok _ ->
-                                if this.path = Some arcPath then
+                                if vault.GetPath() = Some arcPath then
                                     try
-                                        let! post = this.DiskScan this.isCaseInsensitive arcPath
+                                        let! post = this.DiskScan (vault.GetCaseInsensitive()) arcPath
 
                                         this.KnownDisk <- Some(acknowledge (defaultArg this.KnownDisk pre) pre post)
                                     with _ ->
@@ -410,7 +412,7 @@ type ArcVault with
     /// Takes the vault for an external operation and runs onAcquired in the tick of the acquisition, so the
     /// operation starts at once when nothing else owns the vault. Ok carries the result of onAcquired.
     /// Error means the vault refused an exclusive request.
-    member internal this.AcquireExternalOperation<'R>
+    member private this.AcquireExternalOperation<'R>
         (exclusive: bool, onAcquired: unit -> JS.Promise<'R>)
         : JS.Promise<Result<'R, exn>> =
         JS.Constructors.Promise.Create(fun resolve reject ->
@@ -425,9 +427,9 @@ type ArcVault with
                 |> Promise.start
 
             let rec tryAcquire () : unit =
-                match this.SyncMode with
+                match this.Mode with
                 | ArcSyncMode.Idle ->
-                    this.SyncMode <- ArcSyncMode.ExternalOperation 1
+                    mode <- ArcSyncMode.ExternalOperation 1
                     this.ExclusiveExternalOperation <- exclusive
                     run ()
                 | ArcSyncMode.Checking -> this.WaitForOwnerRelease tryAcquire
@@ -437,11 +439,16 @@ type ArcVault with
                 | ArcSyncMode.RootRename
                 | ArcSyncMode.Syncing
                 | ArcSyncMode.OwnWrite -> this.WaitForOwnerRelease tryAcquire
-                | ArcSyncMode.ExternalOperation _ when exclusive -> resolve (Error(externalOperationBusyError ()))
+                | ArcSyncMode.ExternalOperation _ when exclusive ->
+                    let busy =
+                        VaultBusyError
+                            "Another operation, such as a Git pull or a file download, is still running. Please try again when it has finished."
+
+                    resolve (Error(busy :> exn))
                 | ArcSyncMode.ExternalOperation _ when this.ExclusiveExternalOperation ->
                     this.WaitForOwnerRelease tryAcquire
                 | ArcSyncMode.ExternalOperation depth ->
-                    this.SyncMode <- ArcSyncMode.ExternalOperation(depth + 1)
+                    mode <- ArcSyncMode.ExternalOperation(depth + 1)
                     run ()
 
             tryAcquire ()
@@ -467,7 +474,7 @@ type ArcVault with
             return outcome
         }
 
-    /// Git, LFS, ARC creation and plain text writes. Files they change count as external and load in a normal sync when the last one ends, which the scope waits for. They wait while an entity delete or an import holds the vault.
+    /// Git, LFS, ARC creation and plain text writes. Files they change count as external and load in a normal sync when the last one ends, which the scope waits for. They wait while TryWithExclusiveExternalOperationScope holds the vault.
     member this.WithExternalOperationScope<'T>(announce: bool, operation: unit -> JS.Promise<'T>) : JS.Promise<'T> = promise {
         match! this.AcquireExternalOperation(false, fun () -> this.RunExternalOperation(announce, operation)) with
         | Error error -> return raise error
@@ -494,9 +501,9 @@ type ArcVault with
             let! acquired =
                 JS.Constructors.Promise.Create(fun resolve _ ->
                     let rec tryAcquire () : unit =
-                        match this.SyncMode with
+                        match this.Mode with
                         | ArcSyncMode.Idle ->
-                            this.SyncMode <- ArcSyncMode.RootRename
+                            mode <- ArcSyncMode.RootRename
                             resolve true
                         | ArcSyncMode.Checking -> this.WaitForOwnerRelease tryAcquire
                         | _ -> resolve false
@@ -522,29 +529,22 @@ type ArcVault with
 
     /// Loads changes while an import owns the vault, so the import can act on a failed load. The scope is exclusive, so no other operation can end during the load and release the vault.
     member internal this.SyncWithinExternalOperation(announce: bool) : JS.Promise<Result<unit, exn>> = promise {
-        match this.SyncMode, this.path with
+        match this.Mode, vault.GetPath() with
         | ArcSyncMode.ExternalOperation 1, Some arcPath when this.ExclusiveExternalOperation ->
             try
-                let! before = this.DiskScan this.isCaseInsensitive arcPath
+                let! before = this.DiskScan (vault.GetCaseInsensitive()) arcPath
 
-                match this.KnownDisk with
-                | None ->
-                    this.KnownDisk <- Some before
-                    return Ok()
-                | Some known when (diff known before).IsEmpty ->
-                    if this.LastSyncFailed then
-                        this.ReportSyncFinished([||], [||])
-
-                    return Ok()
-                | Some _ ->
-                    this.SyncMode <- ArcSyncMode.Syncing
+                if this.NeedsSyncFor before then
+                    mode <- ArcSyncMode.Syncing
                     let! outcome = this.SyncFromDisk(before, announce)
-                    this.SyncMode <- ArcSyncMode.ExternalOperation 1
+                    mode <- ArcSyncMode.ExternalOperation 1
 
                     match outcome with
                     | Synced _ -> return Ok()
                     | Discarded -> return Error(arcNotOpenError ())
                     | SyncFailed error -> return Error error
+                else
+                    return Ok()
             with error ->
                 return Error error
         | ArcSyncMode.ExternalOperation _, Some _ ->
@@ -553,10 +553,8 @@ type ArcVault with
     }
 
     member this.CanRequestSyncOnFocus =
-        this.path.IsSome
-        && this.arc.IsSome
-        && not this.isInitializingArc
-        && not this.isRenamingArcRoot
-        && not this.isCloseRequestPending
-        && not this.isCloseApproved
-        && not (this.window.isDestroyed ())
+        (vault.GetPath()).IsSome
+        && (context.GetArc()).IsSome
+        && not (vault.IsInitializingArc())
+        && context.LifecycleAllowsFocusSync()
+        && not (window.isDestroyed ())

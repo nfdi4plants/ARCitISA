@@ -1294,7 +1294,8 @@ let private personalPublishOwner: GitPublishOwner = {
 
 /// True when renaming the ARC folder to the given name leaves its path unchanged. The main
 /// process refuses such a rename, so the check joins the parent of the current path with the
-/// name and compares both with PathHelpers.normalizePathForFsComparison, as ArcVaultHelper does.
+/// name and compares both with PathHelpers.normalizePathForFsComparison, which ignores case like
+/// the check in ArcRootRename.
 let private keepsArcFolderName (currentArcPath: string) (name: string) =
     let comparable = Arcitisa.Components.Shared.PathHelpers.normalizePathForFsComparison
 
@@ -5485,7 +5486,8 @@ let private updateCore
     | ArcPathChanged arcPath ->
         let pendingPublishAfterRefresh =
             match model.PendingPublishForPath, arcPath with
-            | Some pendingPath, Some nextPath -> Arcitisa.Components.Shared.PathHelpers.pathsEqual pendingPath nextPath
+            | Some pendingPath, Some nextPath ->
+                Arcitisa.Components.Shared.PathHelpers.pathsEqualCaseInsensitive pendingPath nextPath
             | _ -> false
 
         let nextModel = {
@@ -5632,7 +5634,9 @@ let private updateCore
     | ExternalRefreshDue _ -> model, Cmd.ofMsg RefreshRequestedSilently
     | GitRepositoryInitialized arcPath ->
         match model.CurrentArcPath with
-        | Some currentArcPath when Arcitisa.Components.Shared.PathHelpers.pathsEqual currentArcPath arcPath ->
+        | Some currentArcPath when
+            Arcitisa.Components.Shared.PathHelpers.pathsEqualCaseInsensitive currentArcPath arcPath
+            ->
             model, Cmd.ofMsg RefreshRequested
         | _ -> model, Cmd.none
     | RefreshRequested when model.CurrentArcPath.IsNone ->
@@ -6359,7 +6363,7 @@ let private updateCore
         && not (
             model.CurrentArcPath
             |> Option.exists (fun currentPath ->
-                Arcitisa.Components.Shared.PathHelpers.pathsEqual currentPath renamedPath
+                Arcitisa.Components.Shared.PathHelpers.pathsEqualCaseInsensitive currentPath renamedPath
             )
         )
         ->
@@ -6376,7 +6380,7 @@ let private updateCore
         sessionId <> model.ArcSessionId
         && (model.CurrentArcPath
             |> Option.exists (fun currentPath ->
-                Arcitisa.Components.Shared.PathHelpers.pathsEqual currentPath renamedPath
+                Arcitisa.Components.Shared.PathHelpers.pathsEqualCaseInsensitive currentPath renamedPath
             ))
         ->
         // The path change already reset the model. Its refresh may still be running or

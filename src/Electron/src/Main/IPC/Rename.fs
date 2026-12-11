@@ -6,12 +6,12 @@ open ARCtrl
 open ARCtrl.Contract
 open Main
 open Main.ArcVaultState
-open Main.ArcVaultSync
+open Main.Services.Sync
 open Main.ARCtrlExtensions
 open Main.ArcMerge
-open Main.ArcVaultHelper
+open Main.Helper.ArcErrors
 open Main.IPC.Delete
-open Main.IPC.FileSystemIO
+open Main.Services.FileSystem.FileSystemIO
 open Main.Helper.ArcPathContainment
 open Arcitisa.Components.Shared
 open Arcitisa.Electron.Shared.FileIOTypes
@@ -144,15 +144,11 @@ module ArcRenameHelper =
                 match tryResolveArcRelativePath arcPath targetPath with
                 | Error pathError -> return Error pathError
                 | Ok targetAbsolutePath ->
-                    let! targetExists = pathExistsAsync targetAbsolutePath
-
-                    if targetExists then
-                        return
-                            Error(
-                                exn
-                                    $"Cannot rename '{sourcePath}' to '{targetPath}' because the destination already exists."
-                            )
-                    else
+                    match!
+                        requirePathAbsentAsync targetAbsolutePath (renameDestinationExistsMessage sourcePath targetPath)
+                    with
+                    | Error targetExistsError -> return Error targetExistsError
+                    | Ok() ->
                         match! ARC.LoadAsyncArcitisa arcPath with
                         | Error errors ->
                             return
@@ -323,7 +319,7 @@ module ArcRenameHelper =
     /// Renames an entity inside an own write and publishes the memory change, as deleteArcEntityInVault does for a
     /// delete.
     let renameArcEntityInVault (vault: ArcVault) (request: RenamePathRequest) : JS.Promise<Result<unit, exn>> =
-        vault.RunOwnWrite(
+        vault.Sync.RunOwnWrite(
             exclusive = false,
             syncFirst = true,
             operation =
@@ -342,7 +338,7 @@ module ArcRenameHelper =
                             | Error renameError -> return Error renameError
                             | Ok rename ->
                                 vault.SetArc rename.Arc
-                                vault.PublishMemoryChange(rename.OldWorkbookPath, rename.ChangedPaths)
+                                vault.Sync.PublishMemoryChange(rename.OldWorkbookPath, rename.ChangedPaths)
                                 vault.RefreshHasUnsavedArcChangesFlag()
 
                                 return Ok()

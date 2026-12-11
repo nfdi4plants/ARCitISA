@@ -13,9 +13,6 @@ let getNonEmptyPathParts (path: string) =
 let getPathDepth (path: string) =
     path |> getNonEmptyPathParts |> Array.length
 
-let pathsEqual (left: string) (right: string) =
-    PathHelpers.normalizePath left = PathHelpers.normalizePath right
-
 let isLegacyDataMapPath (path: string) =
     getNonEmptyPathParts path
     |> Array.tryLast
@@ -36,9 +33,9 @@ let textSaveTempPattern = """(^|/)\.arcitisa-save-[0-9a-fA-F]{32}\.tmp$"""
 /// True for entries that are not part of the ARC inventory. Git metadata (a `.git` directory or a `.git`
 /// gitlink file, anywhere on the path) counts for files and folders. Lock files of Office and LibreOffice count
 /// as files only, and so do LFS backups, the temporary files of a text save and the legacy `isa_datamap` file, so a folder with such a name stays in
-/// the inventory. The tree scan and the note search pass the real entry kind. The file watcher cannot tell files
-/// from folders and always passes false (`ArcVaultHelper.isFileWatcherPathIgnored`). `relativePath` is relative
-/// to the ARC root.
+/// the inventory. The tree scan and the note search pass the real entry kind. Chokidar often asks the file watcher
+/// before it has stat data, so the watcher always passes false and gives a path the same answer with or without
+/// stats (`FileWatcherConfig.isFileWatcherPathIgnored`). `relativePath` is relative to the ARC root.
 let isIgnoredInventoryEntry (name: string) (relativePath: string) (isDirectory: bool) =
     let normalizedPath = PathHelpers.normalizeSeparators relativePath
 
@@ -53,7 +50,7 @@ let isIgnoredInventoryEntry (name: string) (relativePath: string) (isDirectory: 
 
 let isRootFolderPath (rootFolderName: string) (candidateRelativePath: string) =
     match getNonEmptyPathParts candidateRelativePath with
-    | [| candidateRoot |] -> pathsEqual rootFolderName candidateRoot
+    | [| candidateRoot |] -> PathHelpers.pathsEqualCaseSensitive rootFolderName candidateRoot
     | _ -> false
 
 let isRootFolderForTargetPath
@@ -65,7 +62,7 @@ let isRootFolderForTargetPath
         createTargetPath target |> Option.bind (getNonEmptyPathParts >> Array.tryHead),
         getNonEmptyPathParts candidateRelativePath
     with
-    | Some targetRoot, [| candidateRoot |] -> pathsEqual targetRoot candidateRoot
+    | Some targetRoot, [| candidateRoot |] -> PathHelpers.pathsEqualCaseSensitive targetRoot candidateRoot
     | _ -> false
 
 let private tryGetRepoRelativePathCore (repoRoot: string) (absolutePath: string) (allowRoot: bool) =
@@ -77,7 +74,7 @@ let private tryGetRepoRelativePathCore (repoRoot: string) (absolutePath: string)
         || String.IsNullOrWhiteSpace normalizedAbsolutePath
     then
         None
-    elif pathsEqual normalizedAbsolutePath normalizedRoot then
+    elif PathHelpers.pathsEqualCaseSensitive normalizedAbsolutePath normalizedRoot then
         if allowRoot then Some "" else None
     elif PathHelpers.isSameOrDescendantPath normalizedAbsolutePath normalizedRoot then
         let prefix = normalizedRoot + "/"
@@ -135,8 +132,8 @@ let private tryGetExistingArcEntityTargetMatch
         |> Seq.indexed
         |> Seq.tryPick (fun (sortOrder, (targetFolderName, targetFileName, createTarget)) ->
             if
-                PathHelpers.pathsEqual folderName targetFolderName
-                && PathHelpers.pathsEqual fileName targetFileName
+                PathHelpers.pathsEqualCaseInsensitive folderName targetFolderName
+                && PathHelpers.pathsEqualCaseInsensitive fileName targetFileName
             then
                 Some(createTarget targetName, targetName, sortOrder)
             else
