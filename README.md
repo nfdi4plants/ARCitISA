@@ -84,7 +84,7 @@ There, you can also follow along our tutorial [Viola's Journey](https://nfdi4pla
 
 ### 🧭 Other ways to use ARCitISA
 
-Besides the desktop app, ARCitISA is available as a **Web Tool** as well: [swate-alpha.nfdi4plants.org](https://swate-alpha.nfdi4plants.org)
+Besides the desktop app, ARCitISA is available as a **Web Tool** as well: [arcitisa-alpha.nfdi4plants.org](https://arcitisa-alpha.nfdi4plants.org)
 
 ### 🌱 Contributing + Development Setup
 
