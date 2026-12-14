@@ -593,34 +593,43 @@ Vitest.describe (
                     })
             )
 
-        Vitest.test (
-            "opens a PDF above the text preview limit as base64",
-            fun () ->
-                withDirectory (fun dir -> promise {
-                    let windowId = 9742
+        for fileName, fileType in
+            [
+                "big.pdf", FileContentType.PDF
+                "big.html", FileContentType.Html
+                "big.svg", FileContentType.SVG
+            ] do
+            Vitest.test (
+                $"opens {fileName} above the text preview limit as base64",
+                fun () ->
+                    withDirectory (fun dir -> promise {
+                        let windowId = 9742
 
-                    do!
-                        withRegisteredVault
-                            windowId
-                            dir
-                            (fun vault -> promise {
-                                vault.SetArc(ARCtrl.ARC("OpenFileArc"))
-                                let size = maxTextPreviewBytes + 1024.0
-                                let path = join [| dir; "big.pdf" |]
-                                do! TestHelpers.writeBufferAsync path (TestHelpers.utf8 "")
-                                do! TestHelpers.truncateFileAsync path size
-                                let api = Main.IPC.ArcVaultsApi.api (TestHelpers.ipcEvent windowId)
+                        do!
+                            withRegisteredVault
+                                windowId
+                                dir
+                                (fun vault -> promise {
+                                    vault.SetArc(ARCtrl.ARC("OpenFileArc"))
+                                    let size = maxTextPreviewBytes + 1024.0
+                                    let path = join [| dir; fileName |]
+                                    do! TestHelpers.writeBufferAsync path (TestHelpers.utf8 "")
+                                    do! TestHelpers.truncateFileAsync path size
+                                    let api = Main.IPC.ArcVaultsApi.api (TestHelpers.ipcEvent windowId)
 
-                                match! api.openFile "big.pdf" with
-                                | Ok result ->
-                                    Vitest.expect(result.content.fileType).toEqual FileContentType.PDF
-                                    Vitest.expect(result.content.noPreview).toEqual None
-                                    Vitest.expect(result.text).toEqual None
-                                    Vitest.expect(result.content.content.Length).toBe (int (ceil (size / 3.0)) * 4)
-                                | Error e -> failwith e.Message
-                            })
-                })
-        )
+                                    match! api.openFile fileName with
+                                    | Ok result ->
+                                        Vitest.expect(result.content.fileType).toEqual fileType
+                                        Vitest.expect(result.content.noPreview).toEqual None
+                                        Vitest.expect(result.text).toEqual None
+
+                                        Vitest
+                                            .expect(result.content.content.Length)
+                                            .toBe (int (ceil (size / 3.0)) * 4)
+                                    | Error e -> failwith e.Message
+                                })
+                    })
+            )
 )
 
 Vitest.describe (
