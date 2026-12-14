@@ -1,6 +1,5 @@
 module ElectronCore.FileSystemIOTests
 
-open Fable.Core
 open Main.Bindings.Path
 open Main.Services.FileSystem.FileSystemIO
 open Arcitisa.Components.Shared
@@ -49,20 +48,36 @@ Vitest.describe (
         Vitest.test (
             "retryWhileTransientAsync waits each delay before its attempt and returns the last error",
             fun () -> promise {
-                let attemptTimes = ResizeArray<float>()
+                let mutable attempts = 0
 
                 let operation () = promise {
-                    attemptTimes.Add(JS.Constructors.Date.now ())
-                    return raise (TestHelpers.nodeError $"busy {attemptTimes.Count}" "EBUSY")
+                    attempts <- attempts + 1
+                    return raise (TestHelpers.nodeError $"busy {attempts}" "EBUSY")
                 }
 
-                match! retryWhileTransientAsync [| 0; 20; 60 |] (fun code -> code = Some "EBUSY") operation with
-                | Ok() -> failwith "Expected a lasting transient error to end in Error."
-                | Error error ->
-                    Vitest.expect(attemptTimes.Count).toBe (3)
-                    Vitest.expect(attemptTimes.[1] - attemptTimes.[0]).toBeGreaterThan (18.0)
-                    Vitest.expect(attemptTimes.[2] - attemptTimes.[1]).toBeGreaterThan (58.0)
-                    Vitest.expect(error.Message).toBe ("busy 3")
+                Vitest.vi.useFakeTimers () |> ignore
+
+                try
+                    let result =
+                        retryWhileTransientAsync [| 0; 20; 60 |] (fun code -> code = Some "EBUSY") operation
+
+                    do! Vitest.vi.advanceTimersByTimeAsync 19
+                    Vitest.expect(attempts).toBe (1)
+
+                    do! Vitest.vi.advanceTimersByTimeAsync 1
+                    Vitest.expect(attempts).toBe (2)
+
+                    do! Vitest.vi.advanceTimersByTimeAsync 59
+                    Vitest.expect(attempts).toBe (2)
+
+                    do! Vitest.vi.advanceTimersByTimeAsync 1
+                    Vitest.expect(attempts).toBe (3)
+
+                    match! result with
+                    | Ok() -> failwith "Expected a lasting transient error to end in Error."
+                    | Error error -> Vitest.expect(error.Message).toBe ("busy 3")
+                finally
+                    Vitest.vi.useRealTimers () |> ignore
             }
         )
 )
