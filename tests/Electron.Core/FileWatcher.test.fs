@@ -783,17 +783,46 @@ Vitest.describe (
                 withTempArc
                     seedEntities
                     (fun arcPath -> promise {
+                        let! loadedArc = TestHelpers.loadArcAsync arcPath
                         let vault = newVault arcPath
+                        vault.SetArc loadedArc
+                        do! TestHelpers.seedKnownDisk vault
 
-                        let handleFileEvent = vault.FileWatcher.FileEventController ignore
+                        let loadCalls = ref 0
+                        let realLoad = vault.Sync.SnapshotLoad
+
+                        vault.Sync.SnapshotLoad <-
+                            fun path ->
+                                loadCalls.Value <- loadCalls.Value + 1
+                                realLoad path
+
+                        let scanCalls = ref 0
+                        let realScan = vault.Sync.DiskScan
+
+                        vault.Sync.DiskScan <-
+                            fun caseInsensitive path ->
+                                scanCalls.Value <- scanCalls.Value + 1
+                                realScan caseInsensitive path
+
+                        let! _ =
+                            mkdirAsync (join [| arcPath; "assays/NewAssay/dataset" |]) (MkdirOptions(recursive = true))
+
+                        let loadingChanges = ResizeArray<bool>()
+                        let handleFileEvent = vault.FileWatcher.FileEventController loadingChanges.Add
 
                         handleFileEvent "addDir" (join [| arcPath; "assays/NewAssay" |])
                         handleFileEvent "addDir" (join [| arcPath; "assays/NewAssay/dataset" |])
 
                         Vitest.expect(vault.FileWatcher.PendingEvents.Count).toBe 2
 
-                        do! waitUntil "the batch to be applied" 10000 (fun () -> isWatcherQuiet vault)
-                        Vitest.expect(vault.arc.IsNone).toBe true
+                        do!
+                            waitUntil
+                                "the loading callback to report the end of the batch"
+                                10000
+                                (fun () -> loadingChanges.Contains false)
+
+                        Vitest.expect(loadCalls.Value).toBe 0
+                        Vitest.expect(scanCalls.Value).toBeGreaterThan 0
                     })
         )
 )
