@@ -459,9 +459,7 @@ module ArcVaultExtensions =
                         this.FileWatcher.RunRestart()
 
                     // The renderer keeps the badges of the previous index while the replacement lists again.
-                    match previousReady with
-                    | Some ready -> this.LargeObjects.StartIndex(ready)
-                    | None -> this.LargeObjects.StartIndex()
+                    this.LargeObjects.StartIndex(?seed = previousReady)
 
                     return Error renameError
                 | Ok renamedPath ->
@@ -486,9 +484,7 @@ module ArcVaultExtensions =
 
                     // The index keys are ARC-relative, so the previous index still holds after the rename. It keeps the
                     // badges in place while the replacement lists again.
-                    match previousReady with
-                    | Some ready -> this.LargeObjects.StartIndex(ready)
-                    | None -> this.LargeObjects.StartIndex()
+                    this.LargeObjects.StartIndex(?seed = previousReady)
 
                     try
                         WindowSend.send<IPathChangeRendererApi>
