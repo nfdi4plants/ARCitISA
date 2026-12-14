@@ -11,4 +11,9 @@ type VaultContext = {
     /// discards its result when the root token moved.
     GetRootToken: unit -> int
     IsInitializingArc: unit -> bool
+    /// True while a root rename runs or a close is pending or approved.
+    IsRenamingRootOrClosing: unit -> bool
+    /// True when an ARC path is set, the window is open, and no initialization, write, root rename or close is
+    /// under way.
+    CanRevalidateFileTree: unit -> bool
 }

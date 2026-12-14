@@ -47,22 +47,13 @@ type ArcVault(window: BrowserWindow) as self =
         GetCaseInsensitive = fun () -> self.isCaseInsensitive
         GetRootToken = fun () -> rootToken
         IsInitializingArc = fun () -> self.isInitializingArc
+        IsRenamingRootOrClosing = fun () -> self.IsRenamingRootOrClosing
+        CanRevalidateFileTree = fun () -> self.CanRevalidateFileTree
     }
 
-    let largeObjects =
-        LargeObjectsService(window, vault, (fun () -> self.CanRevalidateFileTree))
+    let largeObjects = LargeObjectsService(window, vault)
 
-    let fileTree =
-        FileTreeService(
-            window,
-            vault,
-            defaultCaseInsensitive,
-            largeObjects,
-            {
-                LifecycleAllowsDirectoryLoad = fun () -> not self.IsRenamingRootOrClosing && not (window.isDestroyed ())
-                CanRevalidateFileTree = fun () -> self.CanRevalidateFileTree
-            }
-        )
+    let fileTree = FileTreeService(window, vault, defaultCaseInsensitive, largeObjects)
 
     let sync =
         SyncService(
@@ -72,7 +63,6 @@ type ArcVault(window: BrowserWindow) as self =
                 GetArc = fun () -> self.arc
                 SetArc = fun arc -> self.SetArc arc
                 RefreshHasUnsavedArcChangesFlag = fun () -> self.RefreshHasUnsavedArcChangesFlag()
-                LifecycleAllowsFocusSync = fun () -> not self.IsRenamingRootOrClosing
             }
         )
 

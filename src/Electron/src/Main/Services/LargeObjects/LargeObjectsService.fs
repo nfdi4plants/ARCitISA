@@ -14,9 +14,8 @@ open Arcitisa.Electron.Shared.IPCTypes
 open Arcitisa.Electron.Shared.IPCTypes.MainToRendererIpc
 
 /// Owns the large object index of one vault and the state around it, including the Git state baseline of the focus
-/// check. canRevalidateFileTree is the lifecycle check of the vault, which the content check and the focus check share.
-/// The constructor only stores its arguments.
-type LargeObjectsService(window: BrowserWindow, vault: VaultContext, canRevalidateFileTree: unit -> bool) =
+/// check. The constructor only stores its arguments.
+type LargeObjectsService(window: BrowserWindow, vault: VaultContext) =
 
     /// The size of a file, or None when it is gone or not a file.
     static let statFileSize (path: string) : JS.Promise<float option> = promise {
@@ -207,7 +206,8 @@ type LargeObjectsService(window: BrowserWindow, vault: VaultContext, canRevalida
                 |> Some
 
     /// True when a window focus should compare the Git state with the previous check.
-    member this.CanCheckGitStateOnFocus = this.Index.IsSome && canRevalidateFileTree ()
+    member this.CanCheckGitStateOnFocus =
+        this.Index.IsSome && vault.CanRevalidateFileTree()
 
     /// Invalidates the index when HEAD or the index file of the repository changed since the previous check.
     /// Without a baseline from the start of the last listing, the check only records the state. Errors are logged once.
@@ -284,7 +284,7 @@ type LargeObjectsService(window: BrowserWindow, vault: VaultContext, canRevalida
                     let mutable mismatch = false
                     let mutable position = 0
 
-                    while not mismatch && position < candidates.Length && canRevalidateFileTree () do
+                    while not mismatch && position < candidates.Length && vault.CanRevalidateFileTree() do
                         let group =
                             candidates |> Array.skip position |> Array.truncate lfsContentStatConcurrency
 

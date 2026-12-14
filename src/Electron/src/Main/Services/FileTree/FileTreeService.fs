@@ -9,7 +9,6 @@ open Main.Helper.ArcErrors
 open Main.Helper.WindowLog
 open Main.Services.VaultContext
 open Main.Services.LargeObjects
-open Main.Services.FileTree.FileTreeContracts
 open Arcitisa.Components.Shared
 open Arcitisa.Electron.Shared.IPCTypes
 open Arcitisa.Electron.Shared.IPCTypes.MainToRendererIpc
@@ -18,13 +17,7 @@ open Arcitisa.Electron.Shared.IPCTypes.MainToRendererIpc
 /// directory loads and file stats on top of it. The constructor stores its arguments and builds the writer from the
 /// given case flag. It calls no callback, because the vault finishes its own setup afterwards.
 type FileTreeService
-    (
-        window: BrowserWindow,
-        vault: VaultContext,
-        initialCaseInsensitive: bool,
-        largeObjects: LargeObjectsService,
-        context: FileTreeContext
-    ) =
+    (window: BrowserWindow, vault: VaultContext, initialCaseInsensitive: bool, largeObjects: LargeObjectsService) =
 
     let writer =
         FileTreeWriter(
@@ -126,7 +119,7 @@ type FileTreeService
     /// the job, a content check of the large objects in those directories runs without holding the writer.
     member _.RevalidateDirectories(relativeDirectories: string[]) : JS.Promise<unit> =
         match vault.GetPath() with
-        | Some arcPath when context.CanRevalidateFileTree() ->
+        | Some arcPath when vault.CanRevalidateFileTree() ->
             let absolute =
                 relativeDirectories
                 |> Array.map (fun relative ->
@@ -151,8 +144,8 @@ type FileTreeService
     member _.LoadDirectory(relativeDirectory: string) : JS.Promise<Result<FileTreeDirectoryUpdateDto, exn>> = promise {
         match vault.GetPath() with
         | None -> return Error(arcNotOpenError ())
-        // A root rename or a close replaces the tree anyway.
-        | Some _ when not (context.LifecycleAllowsDirectoryLoad()) ->
+        // A root rename or a close replaces the tree anyway. A destroyed window has no renderer left to answer.
+        | Some _ when vault.IsRenamingRootOrClosing() || window.isDestroyed () ->
             return Error(exn "The ARC is renaming or closing. Try again in a moment.")
         | Some arcPath ->
             let absolute =

@@ -74,7 +74,6 @@
     <Compile Include="Services\VaultContext.fs" />
     <Compile Include="Services\LargeObjects\LargeObjectsHelpers.fs" />
     <Compile Include="Services\LargeObjects\LargeObjectsService.fs" />
-    <Compile Include="Services\FileTree\FileTreeContracts.fs" />
     <Compile Include="Services\FileTree\FileTreeService.fs" />
     <Compile Include="Services\Sync\ArcDiskState.fs" />
     <Compile Include="Services\Sync\SyncTypes.fs" />

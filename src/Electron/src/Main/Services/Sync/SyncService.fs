@@ -552,9 +552,11 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
         | _ -> return Error(arcNotOpenError ())
     }
 
+    /// True when a window focus should check the structural files for changes. A running write does not block it,
+    /// because RequestSync then only records the request and runs it when the write ends.
     member this.CanRequestSyncOnFocus =
         (vault.GetPath()).IsSome
         && (context.GetArc()).IsSome
         && not (vault.IsInitializingArc())
-        && context.LifecycleAllowsFocusSync()
+        && not (vault.IsRenamingRootOrClosing())
         && not (window.isDestroyed ())

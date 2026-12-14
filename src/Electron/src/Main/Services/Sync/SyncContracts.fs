@@ -9,7 +9,4 @@ type SyncContext = {
     GetArc: unit -> ARC option
     SetArc: ARC -> unit
     RefreshHasUnsavedArcChangesFlag: unit -> unit
-    /// False while a root rename runs or a close is pending or approved. The service checks the rest of the focus
-    /// condition itself.
-    LifecycleAllowsFocusSync: unit -> bool
 }
