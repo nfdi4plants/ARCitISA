@@ -44,6 +44,11 @@ type FileWatcherService
     let mutable stateValue = FileWatcherState.Stopped
     let mutable watcher: Chokidar.IWatcher option = None
     let mutable restartAttempt = 0
+    /// Identifies the current watcher instance. Listeners capture it and drop events once it has changed.
+    let mutable currentWatcherToken = 0
+    /// Settles the start that still waits for the watcher to become ready. Stop calls it.
+    let mutable pendingStart: (FileWatcherStartOutcome -> unit) option = None
+    let mutable stableTimeout: int option = None
 
     member internal _.Watcher = watcher
 
@@ -58,21 +63,16 @@ type FileWatcherService
                     window
                     (fun api -> api.fileWatcherStateChanged (fileWatcherStateToDto value))
 
-    /// Identifies the current watcher instance. Listeners capture it and drop events once it has changed.
-    member val private WatcherToken: int = 0 with get, set
     /// Events that arrive while the ARC is initializing. They run after the initial tree snapshot is installed.
     member val internal BufferedEvents: ResizeArray<unit -> unit> = ResizeArray() with get
     /// True from the end of initialization until the buffered events are flushed. Events keep buffering meanwhile.
     member val internal IsFlushingBufferedEvents: bool = false with get, set
-    /// Settles the start that still waits for the watcher to become ready. Stop calls it.
-    member val private PendingStart: (FileWatcherStartOutcome -> unit) option = None with get, set
     /// Permission errors already logged, as code and path. A repeated error stays quiet.
     member val internal ReportedPermissionErrors: HashSet<string> = HashSet() with get
     member val internal ReadinessTimeoutMs: int = 10000 with get, set
     member val internal RestartBackoffMs: int[] = [| 1000; 5000; 30000 |] with get, set
     member internal _.RestartAttempt = restartAttempt
     member val internal RestartTimeout: int option = None with get, set
-    member val private StableTimeout: int option = None with get, set
 
     /// Creates the file watcher. Tests replace it to observe or fake the watcher.
     member val internal WatcherFactory: (string -> bool option -> Chokidar.IWatcher) =
@@ -187,12 +187,12 @@ type FileWatcherService
             Promise.lift FileWatcherStartOutcome.Stopped
         | None, Some arcPath ->
             let previousState = this.State
-            this.WatcherToken <- this.WatcherToken + 1
-            let watcherToken = this.WatcherToken
+            currentWatcherToken <- currentWatcherToken + 1
+            let watcherToken = currentWatcherToken
             let isRetired = ref false
 
             let isCurrent () =
-                this.WatcherToken = watcherToken && not isRetired.Value
+                currentWatcherToken = watcherToken && not isRetired.Value
 
             let startedWatcher: Chokidar.IWatcher option ref = ref None
             this.State <- FileWatcherState.Starting
@@ -230,7 +230,7 @@ type FileWatcherService
                         let finish (outcome: FileWatcherStartOutcome) =
                             if not settled.Value then
                                 settled.Value <- true
-                                this.PendingStart <- None
+                                pendingStart <- None
                                 timeoutId.Value |> Option.iter JS.clearTimeout
 
                                 match outcome with
@@ -246,7 +246,7 @@ type FileWatcherService
                                     this.ReadinessTimeoutMs
                             )
 
-                        this.PendingStart <- Some finish
+                        pendingStart <- Some finish
 
                         createdWatcher.on (Chokidar.Events.Ready, (fun () -> finish FileWatcherStartOutcome.Ready))
                         |> ignore
@@ -275,7 +275,7 @@ type FileWatcherService
 
                 match outcome with
                 | FileWatcherStartOutcome.Ready ->
-                    if this.WatcherToken = watcherToken then
+                    if currentWatcherToken = watcherToken then
                         this.State <- FileWatcherState.Running
                         this.ArmStableReset watcherToken
                     else
@@ -292,10 +292,10 @@ type FileWatcherService
                     | None -> ()
 
                     // A stop that ran in the meantime owns the state.
-                    if this.WatcherToken <> watcherToken then
+                    if currentWatcherToken <> watcherToken then
                         result <- FileWatcherStartOutcome.Stopped
                     else
-                        this.WatcherToken <- watcherToken + 1
+                        currentWatcherToken <- watcherToken + 1
                         watcher <- None
                         this.BufferedEvents.Clear()
 
@@ -318,19 +318,19 @@ type FileWatcherService
     member internal this.CancelRestart() =
         this.RestartTimeout |> Option.iter JS.clearTimeout
         this.RestartTimeout <- None
-        this.StableTimeout |> Option.iter JS.clearTimeout
-        this.StableTimeout <- None
+        stableTimeout |> Option.iter JS.clearTimeout
+        stableTimeout <- None
 
-    member private this.ArmStableReset(watcherToken: int) =
-        this.StableTimeout |> Option.iter JS.clearTimeout
+    member private _.ArmStableReset(watcherToken: int) =
+        stableTimeout |> Option.iter JS.clearTimeout
 
-        this.StableTimeout <-
+        stableTimeout <-
             Some(
                 JS.setTimeout
                     (fun () ->
-                        this.StableTimeout <- None
+                        stableTimeout <- None
 
-                        if this.WatcherToken = watcherToken then
+                        if currentWatcherToken = watcherToken then
                             restartAttempt <- 0
                     )
                     stableAfterMs
@@ -339,9 +339,9 @@ type FileWatcherService
     /// Retires the failing watcher and restarts it after the next backoff step. A watcher error that follows an
     /// earlier ready signal arrives here.
     member private this.OnWatcherError(watcherToken: int, error: exn) =
-        if this.WatcherToken = watcherToken then
+        if currentWatcherToken = watcherToken then
             arcitisalogfn window.id "Structural file watcher error: %s" error.Message
-            this.WatcherToken <- watcherToken + 1
+            currentWatcherToken <- watcherToken + 1
             this.CancelRestart()
             let failedWatcher = this.Watcher
             watcher <- None
@@ -384,7 +384,7 @@ type FileWatcherService
             this.State <- FileWatcherState.Unavailable reason
         else
             restartAttempt <- attempt + 1
-            let scheduledWatcherToken = this.WatcherToken
+            let scheduledWatcherToken = currentWatcherToken
 
             this.RestartTimeout <-
                 Some(
@@ -392,7 +392,7 @@ type FileWatcherService
                         (fun () ->
                             this.RestartTimeout <- None
 
-                            if this.WatcherToken <> scheduledWatcherToken then
+                            if currentWatcherToken <> scheduledWatcherToken then
                                 ()
                             elif vault.IsInitializingArc() then
                                 // The initial snapshot is not installed yet. Wait the same step again.
@@ -453,17 +453,17 @@ type FileWatcherService
 
     member this.Stop() = promise {
         // Retire the instance first, so events that arrive while it closes are dropped.
-        this.WatcherToken <- this.WatcherToken + 1
+        currentWatcherToken <- currentWatcherToken + 1
         this.CancelRestart()
         restartAttempt <- 0
         this.BufferedEvents.Clear()
         this.IsFlushingBufferedEvents <- false
 
         // A start that still waits for the ready signal settles now, so its caller does not wait for the timeout.
-        this.PendingStart
+        pendingStart
         |> Option.iter (fun settle -> settle FileWatcherStartOutcome.Stopped)
 
-        this.PendingStart <- None
+        pendingStart <- None
         let stoppedWatcher = this.Watcher
         watcher <- None
         this.State <- FileWatcherState.Stopped

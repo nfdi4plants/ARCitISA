@@ -30,6 +30,15 @@ type LargeObjectsService(window: BrowserWindow, vault: VaultContext) =
     static let lfsContentStatConcurrency = 8
 
     let mutable currentIndex: Main.LargeObjectIndex.LargeObjectIndex option = None
+    /// True while a content check of the large objects runs, so checks do not overlap.
+    let mutable lfsContentCheckRunning = false
+    let mutable invalidationTimeout: int option = None
+    /// The Git state at the start of the last listing or at the previous focus check. None when it could not be read.
+    let mutable gitStateStamp: GitStateStamp option = None
+    let mutable resolvedGitDir: (string * string) option = None
+    /// The next index starts here, so versions never fall below what the renderer has applied.
+    let mutable versionFloor = 0
+    let mutable gitStateCheckErrorLogged = false
 
     /// True while the index is still the one this service holds. Work that ends late checks it before it changes state.
     let isCurrent (index: Main.LargeObjectIndex.LargeObjectIndex) =
@@ -48,19 +57,8 @@ type LargeObjectsService(window: BrowserWindow, vault: VaultContext) =
     /// Invalidations within this window cause one listing.
     member val internal InvalidationDebounceMs: int = 500 with get, set
 
-    /// True while a content check of the large objects runs, so checks do not overlap.
-    member val private LfsContentCheckRunning: bool = false with get, set
-
     /// Reads the size of a file for the content check of the large object index. Tests replace it to count calls.
     member val internal ContentStat: string -> JS.Promise<float option> = statFileSize with get, set
-
-    member val private InvalidationTimeout: int option = None with get, set
-    /// The Git state at the start of the last listing or at the previous focus check. None when it could not be read.
-    member val private GitStateStamp: GitStateStamp option = None with get, set
-    member val private ResolvedGitDir: (string * string) option = None with get, set
-    /// The next index starts here, so versions never fall below what the renderer has applied.
-    member val private VersionFloor: int = 0 with get, set
-    member val private GitStateCheckErrorLogged: bool = false with get, set
 
     member private this.PushIndex(index: Main.LargeObjectIndex.LargeObjectIndex) =
         if isCurrent index then
@@ -80,19 +78,19 @@ type LargeObjectsService(window: BrowserWindow, vault: VaultContext) =
 
     /// Cancels a running listing and removes the index. The renderer receives no further updates from it.
     member this.DisposeIndex() =
-        this.InvalidationTimeout |> Option.iter JS.clearTimeout
-        this.InvalidationTimeout <- None
+        invalidationTimeout |> Option.iter JS.clearTimeout
+        invalidationTimeout <- None
 
         this.Index
         |> Option.iter (fun index ->
-            this.VersionFloor <- max this.VersionFloor (index.Version + 1)
+            versionFloor <- max versionFloor (index.Version + 1)
             index.Dispose()
         )
 
         currentIndex <- None
-        this.GitStateStamp <- None
-        this.ResolvedGitDir <- None
-        this.GitStateCheckErrorLogged <- false
+        gitStateStamp <- None
+        resolvedGitDir <- None
+        gitStateCheckErrorLogged <- false
 
     /// Disposes the index for a root rename and waits up to 3 s until a running listing has returned, because a
     /// running git ls-files can hold the ARC folder on Windows. Returns the ready state to seed the next index with.
@@ -128,7 +126,7 @@ type LargeObjectsService(window: BrowserWindow, vault: VaultContext) =
                     Main.LargeObjectIndex.DefaultTimeLimitMs,
                     (seed
                      |> Option.map (fun ready -> ready.Version)
-                     |> Option.defaultValue this.VersionFloor),
+                     |> Option.defaultValue versionFloor),
                     seed
                 )
 
@@ -151,12 +149,12 @@ type LargeObjectsService(window: BrowserWindow, vault: VaultContext) =
 
     /// Resolves the git directory of the open root. A found directory is kept. A missing one is looked up again,
     /// because the ARC can be initialized later.
-    member private this.ResolveGitDirAsync(root: string) : JS.Promise<string option> = promise {
-        match this.ResolvedGitDir with
+    member private _.ResolveGitDirAsync(root: string) : JS.Promise<string option> = promise {
+        match resolvedGitDir with
         | Some(resolvedRoot, resolved) when resolvedRoot = root -> return Some resolved
         | _ ->
             let! found = tryResolveGitDirAsync root
-            this.ResolvedGitDir <- found |> Option.map (fun dir -> root, dir)
+            resolvedGitDir <- found |> Option.map (fun dir -> root, dir)
             return found
     }
 
@@ -178,18 +176,18 @@ type LargeObjectsService(window: BrowserWindow, vault: VaultContext) =
         }
 
         if isCurrent index then
-            this.GitStateStamp <- stamp
+            gitStateStamp <- stamp
     }
 
     /// Marks the index stale. Calls within the debounce window cause one rebuild.
     member this.InvalidateIndex() =
         if this.Index.IsSome then
-            this.InvalidationTimeout |> Option.iter JS.clearTimeout
+            invalidationTimeout |> Option.iter JS.clearTimeout
 
-            this.InvalidationTimeout <-
+            invalidationTimeout <-
                 JS.setTimeout
                     (fun () ->
-                        this.InvalidationTimeout <- None
+                        invalidationTimeout <- None
 
                         match this.Index with
                         | Some index ->
@@ -223,9 +221,9 @@ type LargeObjectsService(window: BrowserWindow, vault: VaultContext) =
                     let! stamp = readGitStateStampAsync directory
 
                     if isCurrent index then
-                        let previous = this.GitStateStamp
-                        this.GitStateStamp <- Some stamp
-                        this.GitStateCheckErrorLogged <- false
+                        let previous = gitStateStamp
+                        gitStateStamp <- Some stamp
+                        gitStateCheckErrorLogged <- false
 
                         match previous with
                         | Some before when before <> stamp ->
@@ -246,8 +244,8 @@ type LargeObjectsService(window: BrowserWindow, vault: VaultContext) =
                             this.InvalidateIndex()
                         | _ -> ()
             with error ->
-                if not this.GitStateCheckErrorLogged then
-                    this.GitStateCheckErrorLogged <- true
+                if not gitStateCheckErrorLogged then
+                    gitStateCheckErrorLogged <- true
                     arcitisalogfn window.id "Unable to check the Git state after window focus: %s" error.Message
         | _ -> ()
     }
@@ -258,13 +256,13 @@ type LargeObjectsService(window: BrowserWindow, vault: VaultContext) =
     /// stays out of the way of a rebuild that is pending or running, and one check runs at a time.
     member internal this.CheckLfsContentOf(relativeDirectories: string[]) : JS.Promise<unit> = promise {
         let isRebuildUnderWay (index: Main.LargeObjectIndex.LargeObjectIndex) =
-            this.InvalidationTimeout.IsSome || index.IsListing
+            invalidationTimeout.IsSome || index.IsListing
 
         match vault.GetPath(), this.Index with
-        | Some root, Some index when not this.LfsContentCheckRunning && not (isRebuildUnderWay index) ->
+        | Some root, Some index when not lfsContentCheckRunning && not (isRebuildUnderWay index) ->
             match index.State with
             | Main.LargeObjectIndex.LargeObjectIndexState.Ready ready ->
-                this.LfsContentCheckRunning <- true
+                lfsContentCheckRunning <- true
 
                 try
                     let caseInsensitive = vault.GetCaseInsensitive()
@@ -322,7 +320,7 @@ type LargeObjectsService(window: BrowserWindow, vault: VaultContext) =
 
                         this.InvalidateIndex()
                 finally
-                    this.LfsContentCheckRunning <- false
+                    lfsContentCheckRunning <- false
             | _ -> ()
         | _ -> ()
     }

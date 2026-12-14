@@ -29,6 +29,13 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
     let mutable mode = ArcSyncMode.Idle
     let mutable arcRevision = 0
     let mutable fileRevisions: Map<PathKey, int> = Map.empty
+    /// True while TryWithExclusiveExternalOperationScope holds the vault. Entity delete and import take it, and so do text editor saves. A non-exclusive external operation waits until the scope ends, and SyncWithinExternalOperation runs only while it is set.
+    let mutable exclusiveExternalOperation = false
+    /// A sync was asked for while it could not run.
+    let mutable syncRequested = false
+    let mutable syncRequestAnnounces = false
+    /// A sync failed and no sync has finished since.
+    let mutable lastSyncFailed = false
     let ownerWaiters = ResizeArray<unit -> unit>()
 
     member internal _.Mode = mode
@@ -61,18 +68,11 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
     member internal _.ArcRevision = arcRevision
     /// The revision at which a sync last changed each file. A DataMap counts as its parent workbook through resolveArcPreviewPath, because one page edits both.
     member internal _.FileRevisions = fileRevisions
-    /// True while TryWithExclusiveExternalOperationScope holds the vault. Entity delete and import take it, and so do text editor saves. A non-exclusive external operation waits until the scope ends, and SyncWithinExternalOperation runs only while it is set.
-    member val private ExclusiveExternalOperation = false with get, set
-    /// A sync was asked for while it could not run.
-    member val private SyncRequested = false with get, set
-    member val private SyncRequestAnnounces = false with get, set
-    /// A sync failed and no sync has finished since.
-    member val private LastSyncFailed = false with get, set
 
     /// Forgets the disk baseline and the file revisions after a failed initialization. Ownership is left as it is.
     member internal this.ResetDiskBaseline() =
         this.KnownDisk <- None
-        this.LastSyncFailed <- false
+        lastSyncFailed <- false
         arcRevision <- 0
         fileRevisions <- Map.empty
 
@@ -88,8 +88,8 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
             arcitisalogfn window.id "Loading external changes to the ARC."
             WindowSend.send<IArcSyncRendererApi> window (fun api -> api.arcSyncStarted ())
 
-    member private this.ReportSyncFinished(changedPaths: string[], replacedUnsaved: string[]) =
-        this.LastSyncFailed <- false
+    member private _.ReportSyncFinished(changedPaths: string[], replacedUnsaved: string[]) =
+        lastSyncFailed <- false
 
         if not (window.isDestroyed ()) then
             arcitisalogfn window.id "Loaded external changes to the ARC."
@@ -103,8 +103,8 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
                     |}
                 )
 
-    member private this.ReportSyncFailed(message: string) =
-        this.LastSyncFailed <- true
+    member private _.ReportSyncFailed(message: string) =
+        lastSyncFailed <- true
 
         if not (window.isDestroyed ()) then
             arcitisalogfn window.id "Unable to load external changes to the ARC: %s" message
@@ -236,7 +236,7 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
             this.KnownDisk <- Some scan
             false
         | Some known when (diff known scan).IsEmpty ->
-            if this.LastSyncFailed then
+            if lastSyncFailed then
                 this.ReportSyncFinished([||], [||])
 
             false
@@ -251,9 +251,9 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
             match this.Mode with
             | ArcSyncMode.Idle ->
                 mode <- ArcSyncMode.Checking
-                let shouldAnnounce = announce || this.SyncRequestAnnounces
-                this.SyncRequested <- false
-                this.SyncRequestAnnounces <- false
+                let shouldAnnounce = announce || syncRequestAnnounces
+                syncRequested <- false
+                syncRequestAnnounces <- false
                 let rootToken = vault.GetRootToken()
 
                 promise {
@@ -272,17 +272,17 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
                     do! this.RunRequestedSync()
                 }
             | _ ->
-                this.SyncRequested <- true
-                this.SyncRequestAnnounces <- this.SyncRequestAnnounces || announce
+                syncRequested <- true
+                syncRequestAnnounces <- syncRequestAnnounces || announce
                 Promise.lift ()
         | _ ->
-            this.SyncRequested <- false
-            this.SyncRequestAnnounces <- false
+            syncRequested <- false
+            syncRequestAnnounces <- false
             Promise.lift ()
 
     member private this.RunRequestedSync() : JS.Promise<unit> =
         match this.Mode with
-        | ArcSyncMode.Idle when this.SyncRequested -> this.RequestSync false
+        | ArcSyncMode.Idle when syncRequested -> this.RequestSync false
         | _ -> Promise.lift ()
 
     /// Takes the vault for an own write. Save and add (exclusive) are refused while another owner runs, except a running check, which they wait for. Rename and DataMap delete wait, and never run nested in an external operation, because a nested write is not scanned and its files would load as external changes.
@@ -311,7 +311,7 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
             mode <- ArcSyncMode.ExternalOperation(depth - 1)
             Promise.lift ()
         | _ ->
-            this.ExclusiveExternalOperation <- false
+            exclusiveExternalOperation <- false
             this.ReleaseOwnership()
             this.RunRequestedSync()
 
@@ -387,15 +387,15 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
 
                                         this.KnownDisk <- Some(acknowledge (defaultArg this.KnownDisk pre) pre post)
                                     with _ ->
-                                        this.SyncRequested <- true
+                                        syncRequested <- true
                             | Error _ ->
                                 match state with
                                 // The sync just failed and the next event or focus tries again. A request here
                                 // would load right away and fail the same way.
                                 | UnsyncedFiles _ -> ()
                                 | NoUnsyncedFiles ->
-                                    this.SyncRequested <- true
-                                    this.SyncRequestAnnounces <- true
+                                    syncRequested <- true
+                                    syncRequestAnnounces <- true
 
                             this.ReleaseOwnership()
                             // A Save does not wait for a load.
@@ -430,7 +430,7 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
                 match this.Mode with
                 | ArcSyncMode.Idle ->
                     mode <- ArcSyncMode.ExternalOperation 1
-                    this.ExclusiveExternalOperation <- exclusive
+                    exclusiveExternalOperation <- exclusive
                     run ()
                 | ArcSyncMode.Checking -> this.WaitForOwnerRelease tryAcquire
                 | ArcSyncMode.Syncing when exclusive -> resolve (Error(loadingBusyError ()))
@@ -445,7 +445,7 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
                             "Another operation, such as a Git pull or a file download, is still running. Please try again when it has finished."
 
                     resolve (Error(busy :> exn))
-                | ArcSyncMode.ExternalOperation _ when this.ExclusiveExternalOperation ->
+                | ArcSyncMode.ExternalOperation _ when exclusiveExternalOperation ->
                     this.WaitForOwnerRelease tryAcquire
                 | ArcSyncMode.ExternalOperation depth ->
                     mode <- ArcSyncMode.ExternalOperation(depth + 1)
@@ -459,8 +459,8 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
         (announce: bool, operation: unit -> JS.Promise<'T>)
         : JS.Promise<Result<'T, exn>> =
         promise {
-            this.SyncRequested <- true
-            this.SyncRequestAnnounces <- this.SyncRequestAnnounces || announce
+            syncRequested <- true
+            syncRequestAnnounces <- syncRequestAnnounces || announce
 
             let! outcome = promise {
                 try
@@ -521,7 +521,7 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
                         return Error error
                 }
 
-                this.SyncRequested <- true
+                syncRequested <- true
                 this.ReleaseOwnership()
                 this.RunRequestedSync() |> Promise.start
                 return result
@@ -530,7 +530,7 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
     /// Loads changes while an import owns the vault, so the import can act on a failed load. The scope is exclusive, so no other operation can end during the load and release the vault.
     member internal this.SyncWithinExternalOperation(announce: bool) : JS.Promise<Result<unit, exn>> = promise {
         match this.Mode, vault.GetPath() with
-        | ArcSyncMode.ExternalOperation 1, Some arcPath when this.ExclusiveExternalOperation ->
+        | ArcSyncMode.ExternalOperation 1, Some arcPath when exclusiveExternalOperation ->
             try
                 let! before = this.DiskScan (vault.GetCaseInsensitive()) arcPath
 
