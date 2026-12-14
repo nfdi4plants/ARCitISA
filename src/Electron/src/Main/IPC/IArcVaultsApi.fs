@@ -726,70 +726,67 @@ let api (event: IpcMainInvokeEvent) : IPCTypes.IArcVaultsApi = {
                                 publisher.Report progress
 
                             return!
-                                vault.Sync.TryWithExclusiveExternalOperationScope(
-                                    false,
-                                    fun () ->
-                                        FileImportCoordinator.run
-                                            vault.window
-                                            request.requestId
-                                            (fun () ->
-                                                if vault.isWaitingForImportCleanup then
-                                                    Error(exn "Cannot start an import while the window is closing.")
-                                                else
-                                                    Ok()
-                                            )
-                                            (fun () -> vault.activeFileImport)
-                                            (fun value -> vault.activeFileImport <- value)
-                                            (fun abortSignal -> promise {
-                                                try
-                                                    let! result =
-                                                        ArcFileSystemHelper.importExternalFilesOnDisk
-                                                            vault.path.Value
-                                                            request.targetRelativePath
-                                                            sourceAbsolutePaths
-                                                            reportImportProgress
-                                                            (fun () -> abortSignal.aborted)
-                                                            (fun () ->
-                                                                publisher.Stop()
+                                vault.Sync.TryWithExclusiveExternalOperationScope(fun () ->
+                                    FileImportCoordinator.run
+                                        vault.window
+                                        request.requestId
+                                        (fun () ->
+                                            if vault.isWaitingForImportCleanup then
+                                                Error(exn "Cannot start an import while the window is closing.")
+                                            else
+                                                Ok()
+                                        )
+                                        (fun () -> vault.activeFileImport)
+                                        (fun value -> vault.activeFileImport <- value)
+                                        (fun abortSignal -> promise {
+                                            try
+                                                let! result =
+                                                    ArcFileSystemHelper.importExternalFilesOnDisk
+                                                        vault.path.Value
+                                                        request.targetRelativePath
+                                                        sourceAbsolutePaths
+                                                        reportImportProgress
+                                                        (fun () -> abortSignal.aborted)
+                                                        (fun () ->
+                                                            publisher.Stop()
 
-                                                                match vault.activeFileImport with
-                                                                | Some activeImport when
-                                                                    activeImport.State.requestId = request.requestId
-                                                                    ->
-                                                                    let finalizingImport = {
-                                                                        activeImport with
-                                                                            State = {
-                                                                                activeImport.State with
-                                                                                    phase =
-                                                                                        FileImportPhase.Finalizing
-                                                                            }
-                                                                    }
+                                                            match vault.activeFileImport with
+                                                            | Some activeImport when
+                                                                activeImport.State.requestId = request.requestId
+                                                                ->
+                                                                let finalizingImport = {
+                                                                    activeImport with
+                                                                        State = {
+                                                                            activeImport.State with
+                                                                                phase = FileImportPhase.Finalizing
+                                                                        }
+                                                                }
 
-                                                                    vault.activeFileImport <- Some finalizingImport
+                                                                vault.activeFileImport <- Some finalizingImport
 
-                                                                    FileImportCoordinator.publishState
-                                                                        vault.window
-                                                                        (Some finalizingImport)
-                                                                | _ -> ()
-                                                            )
-                                                            (fun () -> vault.Sync.SyncWithinExternalOperation false)
-                                                        |> Promise.catch Error
+                                                                FileImportCoordinator.publishState
+                                                                    vault.window
+                                                                    (Some finalizingImport)
+                                                            | _ -> ()
+                                                        )
+                                                        (fun () -> vault.Sync.SyncWithinExternalOperation())
+                                                    |> Promise.catch Error
 
-                                                    // Partly copied items and a staging folder that could not be
-                                                    // removed count too, so the target folder is reconciled for every outcome.
-                                                    do!
-                                                        Main.Bindings.Path.join [|
-                                                            vault.path.Value
-                                                            request.targetRelativePath
-                                                        |]
-                                                        |> PathHelpers.normalizePathKeepingWhitespace
-                                                        |> vault.FileTree.EnqueueDirectoryReconcile
+                                                // Partly copied items and a staging folder that could not be
+                                                // removed count too, so the target folder is reconciled for every outcome.
+                                                do!
+                                                    Main.Bindings.Path.join [|
+                                                        vault.path.Value
+                                                        request.targetRelativePath
+                                                    |]
+                                                    |> PathHelpers.normalizePathKeepingWhitespace
+                                                    |> vault.FileTree.EnqueueDirectoryReconcile
 
-                                                    vault.window.setProgressBar -1.0
-                                                    return result
-                                                finally
-                                                    publisher.Stop()
-                                            })
+                                                vault.window.setProgressBar -1.0
+                                                return result
+                                            finally
+                                                publisher.Stop()
+                                        })
                                 )
                         })
             with e ->
@@ -1233,7 +1230,6 @@ let api (event: IpcMainInvokeEvent) : IPCTypes.IArcVaultsApi = {
                 | Some vault ->
                     let saveOnce () =
                         vault.Sync.TryWithExclusiveExternalOperationScope(
-                            announce = false,
                             operation =
                                 fun () -> promise {
                                     // The path is read inside the scope, because a root rename can move the folder while this call waits.

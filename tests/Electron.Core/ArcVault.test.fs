@@ -125,16 +125,14 @@ let private runFileImport
     (vault: ArcVault)
     (requestId, operation: Main.Bindings.Abort.IAbortSignal -> JS.Promise<Result<ImportExternalFilesResult, exn>>)
     =
-    vault.Sync.TryWithExclusiveExternalOperationScope(
-        false,
-        fun () ->
-            FileImportCoordinator.run
-                vault.window
-                requestId
-                (fun () -> Ok())
-                (fun () -> vault.activeFileImport)
-                (fun value -> vault.activeFileImport <- value)
-                operation
+    vault.Sync.TryWithExclusiveExternalOperationScope(fun () ->
+        FileImportCoordinator.run
+            vault.window
+            requestId
+            (fun () -> Ok())
+            (fun () -> vault.activeFileImport)
+            (fun value -> vault.activeFileImport <- value)
+            operation
     )
 
 Vitest.describe (
@@ -351,14 +349,11 @@ Vitest.describe (
                     JS.Constructors.Promise.Create(fun resolve _ -> releaseDelete <- (fun () -> resolve ()))
 
                 let deleteScope =
-                    vault.Sync.TryWithExclusiveExternalOperationScope(
-                        false,
-                        fun () -> promise {
-                            do! deleteGate
-                            events.Add "delete returned"
-                            return Ok()
-                        }
-                    )
+                    vault.Sync.TryWithExclusiveExternalOperationScope(fun () -> promise {
+                        do! deleteGate
+                        events.Add "delete returned"
+                        return Ok()
+                    })
 
                 let gitScope =
                     vault.Sync.WithExternalOperationScope(
@@ -393,14 +388,11 @@ Vitest.describe (
                     JS.Constructors.Promise.Create(fun resolve _ -> releaseDelete <- (fun () -> resolve ()))
 
                 let deleteScope =
-                    vault.Sync.TryWithExclusiveExternalOperationScope(
-                        false,
-                        fun () -> promise {
-                            do! deleteGate
-                            events.Add "delete returned"
-                            return Ok()
-                        }
-                    )
+                    vault.Sync.TryWithExclusiveExternalOperationScope(fun () -> promise {
+                        do! deleteGate
+                        events.Add "delete returned"
+                        return Ok()
+                    })
 
                 let renameScope =
                     vault.Sync.WithOwnWriteScope(
@@ -433,7 +425,7 @@ Vitest.describe (
 
                 let gitScope = vault.Sync.WithExternalOperationScope(false, fun () -> gitGate)
 
-                match! vault.Sync.TryWithExclusiveExternalOperationScope(false, fun () -> promise { return Ok() }) with
+                match! vault.Sync.TryWithExclusiveExternalOperationScope(fun () -> promise { return Ok() }) with
                 | Ok() -> failwith "Expected the delete to be refused."
                 | Error error -> Vitest.expect(error.Message).toContain "Git pull"
 
@@ -449,17 +441,14 @@ Vitest.describe (
                 let gate, release = TestHelpers.deferred ()
 
                 let hold =
-                    vault.Sync.TryWithExclusiveExternalOperationScope(
-                        false,
-                        fun () -> promise {
-                            do! gate
-                            return Ok()
-                        }
-                    )
+                    vault.Sync.TryWithExclusiveExternalOperationScope(fun () -> promise {
+                        do! gate
+                        return Ok()
+                    })
 
                 do! Promise.sleep 20
 
-                match! vault.Sync.TryWithExclusiveExternalOperationScope(false, fun () -> promise { return Ok() }) with
+                match! vault.Sync.TryWithExclusiveExternalOperationScope(fun () -> promise { return Ok() }) with
                 | Ok() -> failwith "Expected the scope to be refused."
                 | Error error -> Vitest.expect(Main.Services.Sync.SyncHelpers.isVaultBusyError error).toBe true
 

@@ -329,7 +329,6 @@ module ArcDeleteHelper =
         // exclusive, because a second delete would load the same study and write the first
         // registration back.
         vault.Sync.TryWithExclusiveExternalOperationScope(
-            announce = false,
             operation =
                 fun () -> promise {
                     // A sync can have replaced the ARC while this call waited for the vault.

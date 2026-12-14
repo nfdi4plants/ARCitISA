@@ -484,10 +484,15 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
 
     /// For entity delete and import, and for text editor saves. It is refused while another external operation runs, so a Git pull cannot change a file between the hash check and the rename of a text save. Other external operations, rename and DataMap delete wait until it ends, because they could change files that the delete or import has already read. ARC saves and adds are refused while it holds the vault.
     member this.TryWithExclusiveExternalOperationScope<'T>
-        (announce: bool, operation: unit -> JS.Promise<Result<'T, exn>>)
+        (operation: unit -> JS.Promise<Result<'T, exn>>)
         : JS.Promise<Result<'T, exn>> =
         promise {
-            match! this.AcquireExternalOperation(true, fun () -> this.RunExternalOperation(announce, operation)) with
+            match!
+                this.AcquireExternalOperation(
+                    true,
+                    fun () -> this.RunExternalOperation(announce = false, operation = operation)
+                )
+            with
             | Error error -> return Error error
             | Ok(Ok result) -> return result
             | Ok(Error error) -> return raise error
@@ -528,7 +533,7 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
         }
 
     /// Loads changes while an import owns the vault, so the import can act on a failed load. The scope is exclusive, so no other operation can end during the load and release the vault.
-    member internal this.SyncWithinExternalOperation(announce: bool) : JS.Promise<Result<unit, exn>> = promise {
+    member internal this.SyncWithinExternalOperation() : JS.Promise<Result<unit, exn>> = promise {
         match this.Mode, vault.GetPath() with
         | ArcSyncMode.ExternalOperation 1, Some arcPath when exclusiveExternalOperation ->
             try
@@ -536,7 +541,7 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
 
                 if this.NeedsSyncFor before then
                     mode <- ArcSyncMode.Syncing
-                    let! outcome = this.SyncFromDisk(before, announce)
+                    let! outcome = this.SyncFromDisk(before, announce = false)
                     mode <- ArcSyncMode.ExternalOperation 1
 
                     match outcome with

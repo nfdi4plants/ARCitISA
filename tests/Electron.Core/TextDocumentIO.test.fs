@@ -506,13 +506,10 @@ Vitest.describe (
                         let gate, release = TestHelpers.deferred ()
 
                         let hold =
-                            vault.Sync.TryWithExclusiveExternalOperationScope(
-                                false,
-                                fun () -> promise {
-                                    do! gate
-                                    return Ok()
-                                }
-                            )
+                            vault.Sync.TryWithExclusiveExternalOperationScope(fun () -> promise {
+                                do! gate
+                                return Ok()
+                            })
 
                         do! Promise.sleep 20
                         let api = Main.IPC.ArcVaultsApi.api (TestHelpers.ipcEvent windowId)
