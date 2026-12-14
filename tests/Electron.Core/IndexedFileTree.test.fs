@@ -829,6 +829,37 @@ Vitest.describe (
         )
 
         Vitest.test (
+            "the snapshot reports a watcher state that changed while it waited for the writer",
+            fun () ->
+                withRegisteredArc
+                    90
+                    (fun vault -> promise {
+                        let api = Main.IPC.ArcVaultsApi.api (TestHelpers.ipcEvent 90)
+                        let gate, release = TestHelpers.deferred ()
+
+                        // GetSnapshot queues its read behind this job, so the watcher state changes while it waits.
+                        let blocking =
+                            vault.FileTree.Writer.Enqueue(fun _ -> promise {
+                                do! gate
+                                return [||]
+                            })
+
+                        let pending = api.getFileTreeSnapshot ()
+                        vault.FileWatcher.State <- FileWatcherState.Degraded "watcher test failure"
+                        release ()
+                        do! blocking
+
+                        match! pending with
+                        | Error error -> failwith error.Message
+                        | Ok snapshot ->
+                            Vitest.expect(snapshot.fileWatcher.state).toEqual
+                                Arcitisa.Electron.Shared.IPCTypes.FileWatcherStatus.Degraded
+
+                            Vitest.expect(snapshot.fileWatcher.reason).toBe "watcher test failure"
+                    })
+        )
+
+        Vitest.test (
             "loadDirectory loads a payload folder and answers again for a loaded folder with unchanged children",
             fun () ->
                 withRegisteredArc

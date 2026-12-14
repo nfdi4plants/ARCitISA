@@ -61,7 +61,6 @@ type ArcVault(window: BrowserWindow) as self =
             {
                 LifecycleAllowsDirectoryLoad = fun () -> not self.IsRenamingRootOrClosing && not (window.isDestroyed ())
                 CanRevalidateFileTree = fun () -> self.CanRevalidateFileTree
-                GetFileWatcherStateDto = fun () -> fileWatcherStateToDto self.FileWatcher.State
             }
         )
 

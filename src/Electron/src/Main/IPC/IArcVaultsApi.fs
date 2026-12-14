@@ -29,6 +29,7 @@ open Main.IPC.Rename
 open Arcitisa.Electron.Shared.DTOs.ProvenanceGroupingDto
 open Main.Services.FileSystem
 open Main.Services.FileSystem.FileSystemIO
+open Main.Services.FileWatcher
 open Main.Services.Sync
 open Main.Helper
 open Main.Helper.ArcPathContainment
@@ -835,7 +836,13 @@ let api (event: IpcMainInvokeEvent) : IPCTypes.IArcVaultsApi = {
                 | None -> return Error(exn $"The ARC for window id {windowId} should exist")
                 | Some vault ->
                     let! snapshot = vault.FileTree.GetSnapshot()
-                    return Ok snapshot
+                    // GetSnapshot can wait for a scan or queued writer jobs. Reading the watcher state after it
+                    // keeps an older state from replacing a newer pushed one in the renderer.
+                    return
+                        Ok {|
+                            snapshot with
+                                fileWatcher = fileWatcherStateToDto vault.FileWatcher.State
+                        |}
             with e ->
                 return Error e
         }

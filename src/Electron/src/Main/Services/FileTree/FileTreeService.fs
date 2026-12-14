@@ -253,9 +253,10 @@ type FileTreeService
                     ()
     }
 
-    /// The structural file tree for the renderer pull. While the ARC initializes the snapshot is empty. The
-    /// renderer pulls again when pathChange announces the installed tree.
-    member this.GetSnapshot() : JS.Promise<FileTreeSnapshotDto> = promise {
+    /// Returns the structural file tree for the renderer pull. The IPC handler adds the watcher state after
+    /// GetSnapshot resolves. While the ARC initializes, the snapshot is empty, and the renderer pulls again when
+    /// pathChange announces the installed tree.
+    member this.GetSnapshot() = promise {
         match vault.GetPath() with
         | Some arcPath when not (vault.IsInitializingArc()) ->
             if writer.Tree.Count = 0 then
@@ -280,7 +281,6 @@ type FileTreeService
                     entries = entries
                     loadedDirectories = loaded
                     caseInsensitive = vault.GetCaseInsensitive()
-                    fileWatcher = context.GetFileWatcherStateDto()
                 |}
             | Error _ ->
                 // A reset dropped the job. The renderer pulls again when pathChange announces the new tree.
@@ -289,7 +289,6 @@ type FileTreeService
                     entries = [||]
                     loadedDirectories = [||]
                     caseInsensitive = vault.GetCaseInsensitive()
-                    fileWatcher = context.GetFileWatcherStateDto()
                 |}
         | _ ->
             return {|
@@ -297,6 +296,5 @@ type FileTreeService
                 entries = [||]
                 loadedDirectories = [||]
                 caseInsensitive = vault.GetCaseInsensitive()
-                fileWatcher = context.GetFileWatcherStateDto()
             |}
     }
