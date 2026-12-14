@@ -42,6 +42,7 @@ Planned as 4.0.0. Upgrading from 3.x: see [Upgrading from ARCitISA 3.x to 4.0](d
 
 ### 🐛 Fixed
 
+- After a fetch, the Git sidebar resets History to the first page so **Load more** shows the updated branch labels on older commits. (by @caroott)
 - Opening one image after another no longer shows the dimensions and additional info of the first image. (by @Etschbeijer)
 - When "Copy Path" or "Copy Relative Path" in the file tree cannot write to the clipboard, an error message says so. (by @Etschbeijer)
 
