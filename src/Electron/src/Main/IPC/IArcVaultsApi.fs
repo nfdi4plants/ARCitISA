@@ -1242,7 +1242,7 @@ let api (event: IpcMainInvokeEvent) : IPCTypes.IArcVaultsApi = {
                     // A busy vault answers with an error that a short wait resolves.
                     let rec saveWithRetry (delaysMs: int list) (waitedMs: int) = promise {
                         match! saveOnce () with
-                        | Error busy when SyncHelpers.isVaultBusyError busy && waitedMs < 8000 ->
+                        | Error(:? VaultBusyError) when waitedMs < 8000 ->
                             let delay, rest =
                                 match delaysMs with
                                 | next :: rest -> next, rest

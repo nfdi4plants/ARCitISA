@@ -50,6 +50,17 @@ let private saveOutcome (directory: string) (request: SaveTextFileRequest) = pro
     | Error error -> return failwith $"The save failed: {error.Message}"
 }
 
+/// Registers the vault for the window and removes it again, so a failing test does not leave it registered.
+let private withRegisteredVault (windowId: int) (dir: string) (body: ArcVault -> JS.Promise<unit>) = promise {
+    let vault = TestHelpers.registerVault windowId dir
+
+    try
+        do! body vault
+    finally
+        ARC_VAULTS.Vaults.Remove windowId |> ignore
+        TestHelpers.electronMock?reset () |> ignore
+}
+
 Vitest.describe (
     "encodeTextContent",
     fun () ->
@@ -536,18 +547,43 @@ Vitest.describe (
                         TestHelpers.electronMock?reset () |> ignore
                 })
         )
+
+        Vitest.test (
+            "saveTextFile returns an error that is not a busy vault without retrying",
+            fun () ->
+                let windowId = 9732
+
+                withRegisteredVault
+                    windowId
+                    "unused"
+                    (fun vault -> promise {
+                        // Without an ARC path the save fails before any file access.
+                        vault.path <- None
+                        Vitest.vi.useFakeTimers () |> ignore
+
+                        try
+                            let api = Main.IPC.ArcVaultsApi.api (TestHelpers.ipcEvent windowId)
+                            let settled = ref false
+
+                            let save =
+                                api.saveTextFile (saveRequest "a.txt" "new" TextFileEncoding.Utf8 None true)
+                                |> Promise.map (fun result ->
+                                    settled.Value <- true
+                                    result
+                                )
+
+                            do! Vitest.vi.advanceTimersByTimeAsync 0
+                            Vitest.expect(settled.Value).toBe true
+
+                            match! save with
+                            | Error error ->
+                                Vitest.expect(error.Message).toBe ("No ARC is open. Open an ARC and try again.")
+                            | Ok _ -> failwith "Expected the save to fail without an open ARC."
+                        finally
+                            Vitest.vi.useRealTimers () |> ignore
+                    })
+        )
 )
-
-/// Registers the vault for the window and removes it again, so a failing test does not leave it registered.
-let private withRegisteredVault (windowId: int) (dir: string) (body: ArcVault -> JS.Promise<unit>) = promise {
-    let vault = TestHelpers.registerVault windowId dir
-
-    try
-        do! body vault
-    finally
-        ARC_VAULTS.Vaults.Remove windowId |> ignore
-        TestHelpers.electronMock?reset () |> ignore
-}
 
 Vitest.describe (
     "openFile",

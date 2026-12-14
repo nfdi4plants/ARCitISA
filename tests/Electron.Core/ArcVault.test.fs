@@ -435,7 +435,7 @@ Vitest.describe (
         )
 
         Vitest.test (
-            "isVaultBusyError is true while another exclusive scope holds the vault",
+            "an exclusive scope is refused with a VaultBusyError while another one holds the vault",
             fun () -> promise {
                 let vault = ArcVault(TestHelpers.testWindow ())
                 let gate, release = TestHelpers.deferred ()
@@ -450,9 +450,8 @@ Vitest.describe (
 
                 match! vault.Sync.TryWithExclusiveExternalOperationScope(fun () -> promise { return Ok() }) with
                 | Ok() -> failwith "Expected the scope to be refused."
-                | Error error -> Vitest.expect(Main.Services.Sync.SyncHelpers.isVaultBusyError error).toBe true
+                | Error error -> Vitest.expect(error :? VaultBusyError).toBe true
 
-                Vitest.expect(Main.Services.Sync.SyncHelpers.isVaultBusyError (exn "x")).toBe false
                 release ()
                 let! _ = hold
                 ()

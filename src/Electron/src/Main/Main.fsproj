@@ -78,7 +78,6 @@
     <Compile Include="Services\Sync\ArcDiskState.fs" />
     <Compile Include="Services\Sync\SyncTypes.fs" />
     <Compile Include="Services\Sync\SyncContracts.fs" />
-    <Compile Include="Services\Sync\SyncHelpers.fs" />
     <Compile Include="Services\Sync\SyncService.fs" />
     <Compile Include="Services\FileWatcher\FileWatcherTypes.fs" />
     <Compile Include="Services\FileWatcher\FileWatcherConfig.fs" />
