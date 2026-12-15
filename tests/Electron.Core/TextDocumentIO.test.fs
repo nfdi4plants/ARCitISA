@@ -212,7 +212,7 @@ Vitest.describe (
         )
 
         Vitest.test (
-            "leaves no temporary file after a save and after a hash conflict",
+            "leaves no temporary file after a save and after a save with a stale hash",
             fun () ->
                 withDirectory (fun dir -> promise {
                     do! TestHelpers.writeBufferAsync (join [| dir; "a.txt" |]) (TestHelpers.utf8 "old")
