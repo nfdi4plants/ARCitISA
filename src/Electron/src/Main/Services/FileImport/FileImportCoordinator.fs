@@ -1,4 +1,6 @@
-module Main.FileImportCoordinator
+/// Runs one file import per window and sends its state to the renderer. The throttled publisher limits how often
+/// a caller's progress callback runs.
+module Main.Services.FileImport.FileImportCoordinator
 
 open Fable.Core
 open Fable.Electron.Main
@@ -27,9 +29,8 @@ let run
     (operation: IAbortSignal -> JS.Promise<Result<ImportExternalFilesResult, exn>>)
     =
     match canStart (), getActiveImport () with
-    | Error error, _ -> JS.Constructors.Promise.resolve (Error error)
-    | Ok(), Some _ ->
-        JS.Constructors.Promise.resolve (Error(exn "Another file import is already running in this window."))
+    | Error error, _ -> Promise.lift (Error error)
+    | Ok(), Some _ -> Promise.lift (Error(exn "Another file import is already running in this window."))
     | Ok(), None ->
         let abortController = AbortController.create ()
 

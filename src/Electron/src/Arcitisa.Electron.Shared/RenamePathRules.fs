@@ -128,7 +128,7 @@ let tryBuildRenameTargetPath (sourcePath: string) (newName: string) =
         | Ok normalizedNewName ->
             let targetPath = buildRenamedSiblingPath normalizedSourcePath normalizedNewName
 
-            if PathHelpers.pathsEqual normalizedSourcePath targetPath then
+            if PathHelpers.pathsEqualCaseInsensitive normalizedSourcePath targetPath then
                 Error "Rename target is identical to the current path."
             else
                 Ok targetPath

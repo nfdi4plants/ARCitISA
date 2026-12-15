@@ -32,12 +32,14 @@ let private largeObjectTestOptions = TestOptions(timeout = 40000)
 let private waitUntilIndexReady (vault: ArcVault) = promise {
     let mutable waited = 0
 
-    while vault.GetLargeObjectIndexSnapshot().state <> LargeObjectIndexStatus.Ready
-          && waited < 30000 do
+    let isReady () =
+        vault.LargeObjects.GetIndexSnapshot().state = LargeObjectIndexStatus.Ready
+
+    while not (isReady ()) && waited < 30000 do
         do! Promise.sleep 50
         waited <- waited + 50
 
-    if vault.GetLargeObjectIndexSnapshot().state <> LargeObjectIndexStatus.Ready then
+    if not (isReady ()) then
         failwith "The large object index did not become ready."
 }
 
@@ -802,7 +804,7 @@ let private withCreateArcSetup
             // Creating the ARC starts a file watcher. Leaving it running while the folder is deleted makes
             // chokidar reject with EPERM on Windows after the test has finished.
             for vault in Seq.toArray ARC_VAULTS.Vaults.Values do
-                do! vault.StopFileWatcher()
+                do! vault.FileWatcher.Stop()
 
             ARC_VAULTS.Vaults.Clear()
 
@@ -982,14 +984,14 @@ Vitest.describe (
                                 else
                                     api.dematerializeObjects dto
 
-                            vault.FileTreeWriter.Reset vault.isCaseInsensitive
+                            vault.FileTree.Writer.Reset vault.isCaseInsensitive
                             let! unchanged = call false
                             expectDtoValue "no-op without a refresh request" unchanged |> ignore
-                            Vitest.expect(vault.FileTreeWriter.Tree.Count).toBe 0
+                            Vitest.expect(vault.FileTree.Writer.Tree.Count).toBe 0
 
                             let! refreshed = call true
                             expectDtoValue "no-op with a refresh request" refreshed |> ignore
-                            Vitest.expect(vault.FileTreeWriter.Tree.Count).toBeGreaterThan 0
+                            Vitest.expect(vault.FileTree.Writer.Tree.Count).toBeGreaterThan 0
                     with error ->
                         do! cleanup ()
                         return raise error
@@ -1731,7 +1733,7 @@ Vitest.describe (
                     writeText (join [| fixture.RepoRoot; datasetPath |]) (String.replicate 100 "r")
 
                     // Payload folders load on demand, and the refresh after the save revalidates the loaded ones.
-                    let! datasetLoaded = vault.LoadDirectory "assays/a1/dataset"
+                    let! datasetLoaded = vault.FileTree.LoadDirectory "assays/a1/dataset"
                     Vitest.expect(datasetLoaded.IsOk).toBe true
 
                     let! status = api.getStatus (request "dataset-status")
@@ -1754,9 +1756,11 @@ Vitest.describe (
                     let datasetAbsolutePath = join [| fixture.RepoRoot; datasetPath |]
 
                     // The refreshed tree must still list the file.
-                    vault.FileTreeWriter.Tree.Entries
+                    vault.FileTree.Writer.Tree.Entries
                     |> Seq.tryFind (fun entry ->
-                        Arcitisa.Components.Shared.PathHelpers.pathsEqual entry.path datasetAbsolutePath
+                        Arcitisa.Components.Shared.PathHelpers.pathsEqualCaseInsensitive
+                            entry.path
+                            datasetAbsolutePath
                     )
                     |> Option.defaultWith (fun () -> failwith "The refreshed file tree omitted the dataset file.")
                     |> ignore
@@ -1766,17 +1770,17 @@ Vitest.describe (
                     Vitest.expect(attributes.Contains(datasetPath)).toBe true
 
                     // The index lists the saved file as a large object whose content is on disk.
-                    vault.StartLargeObjectIndex()
+                    vault.LargeObjects.StartIndex()
                     do! waitUntilIndexReady vault
 
                     let listed =
-                        vault.GetLargeObjectIndexSnapshot().entries
+                        vault.LargeObjects.GetIndexSnapshot().entries
                         |> Array.tryFind (fun dto -> dto.Path = datasetPath)
                         |> Option.defaultWith (fun () -> failwith "The large object index omitted the dataset file.")
 
                     Vitest.expect(listed.IsMaterialized).toBe true
                     Vitest.expect(listed.ObjectId.IsSome).toBe true
-                    vault.DisposeLargeObjectIndex()
+                    vault.LargeObjects.DisposeIndex()
                 })
         )
 
@@ -1789,14 +1793,14 @@ Vitest.describe (
                     let api = Main.IPC.IVersionControlApi.api (ipcEvent 64)
                     let listings = ref 0
 
-                    vault.LargeObjectListing <-
+                    vault.LargeObjects.Listing <-
                         fun _ _ -> promise {
                             listings.Value <- listings.Value + 1
                             return Ok [||]
                         }
 
-                    vault.LargeObjectInvalidationDebounceMs <- 20
-                    vault.StartLargeObjectIndex()
+                    vault.LargeObjects.InvalidationDebounceMs <- 20
+                    vault.LargeObjects.StartIndex()
                     do! waitUntilIndexReady vault
                     Vitest.expect(listings.Value).toBe 1
 
@@ -1821,7 +1825,7 @@ Vitest.describe (
                         waited <- waited + 20
 
                     Vitest.expect(listings.Value).toBe 2
-                    vault.DisposeLargeObjectIndex()
+                    vault.LargeObjects.DisposeIndex()
                 })
         )
 
@@ -2525,7 +2529,7 @@ Vitest.describe (
                 withFixture (fun fixture -> promise {
                     let vault = registerVault 48 fixture.RepoRoot
                     let api = Main.IPC.IVersionControlApi.api (ipcEvent 48)
-                    Vitest.expect(vault.isBusyWriting).toBe false
+                    Vitest.expect(vault.Sync.IsBusyWriting).toBe false
 
                     let running =
                         api.restorePaths {
@@ -2534,10 +2538,10 @@ Vitest.describe (
                             ExpectedWorkspaceVersion = "stale"
                         }
 
-                    Vitest.expect(vault.isBusyWriting).toBe true
+                    Vitest.expect(vault.Sync.IsBusyWriting).toBe true
                     let! result = running
                     expectDtoFailure "stale restore" result |> ignore
-                    Vitest.expect(vault.isBusyWriting).toBe false
+                    Vitest.expect(vault.Sync.IsBusyWriting).toBe false
                 })
         )
 
@@ -2871,13 +2875,13 @@ Vitest.describe (
                                 ExpectedWorkspaceVersion = "v1"
                             }
 
-                        Vitest.expect(vault.isBusyWriting).toBe true
+                        Vitest.expect(vault.Sync.IsBusyWriting).toBe true
                         releaseFirst ()
                         let! _ = first
-                        Vitest.expect(vault.isBusyWriting).toBe true
+                        Vitest.expect(vault.Sync.IsBusyWriting).toBe true
                         releaseSecond ()
                         let! _ = second
-                        Vitest.expect(vault.isBusyWriting).toBe false
+                        Vitest.expect(vault.Sync.IsBusyWriting).toBe false
                     finally
                         restoreGates.Clear()
                         WorkspaceSessionHost.initialize fixture.Host

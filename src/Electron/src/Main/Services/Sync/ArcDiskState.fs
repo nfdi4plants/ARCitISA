@@ -1,7 +1,8 @@
 /// Compares the structural ARC files on disk with the file versions memory was last in sync with.
-module Main.ArcDiskState
+module Main.Services.Sync.ArcDiskState
 
 open Main.ARCtrlExtensions
+open Main.ArcMerge
 open Main.Bindings.Filesystem
 open Main.Bindings.Path
 open Arcitisa.Components.Shared
@@ -18,17 +19,6 @@ type ScannedFile = {
 /// The structural files of an ARC. The key makes paths that name the same file compare equal.
 type ArcDiskSnapshot = Map<PathKey, ScannedFile>
 
-type ArcDiskChange =
-    | Added of relativePath: string
-    | Changed of relativePath: string
-    | Removed of relativePath: string
-
-let private hasVanished (error: exn) =
-    match tryGetNodeErrorCode error with
-    | Some "ENOENT"
-    | Some "ENOTDIR" -> true
-    | _ -> false
-
 let internal scanWithAsync
     (readEntries: string -> ReaddirOptions -> Fable.Core.JS.Promise<Dirent[]>)
     (statFile: string -> Fable.Core.JS.Promise<Stats>)
@@ -42,7 +32,7 @@ let internal scanWithAsync
             try
                 return! readEntries path options
             with error ->
-                if path <> arcPath && hasVanished error then
+                if path <> arcPath && isMissingPathError error then
                     return [||]
                 else
                     return raise error
@@ -65,7 +55,7 @@ let internal scanWithAsync
                             }
                         }
                 with error ->
-                    if hasVanished error then
+                    if isMissingPathError error then
                         return None
                     else
                         return raise error
@@ -83,22 +73,28 @@ let internal scanWithAsync
 let scan (caseInsensitive: bool) (arcPath: string) =
     scanWithAsync readdirWithTypesAsync statAsync caseInsensitive arcPath
 
-/// The changes that lead from one snapshot to another.
-let diff (known: ArcDiskSnapshot) (current: ArcDiskSnapshot) : ArcDiskChange list = [
-    for KeyValue(key, file) in current do
-        match known |> Map.tryFind key with
-        | None -> yield Added file.RelativePath
-        // A case-only rename keeps the key, so it has to show as a removal and an addition.
-        | Some knownFile when knownFile.RelativePath <> file.RelativePath ->
-            yield Removed knownFile.RelativePath
-            yield Added file.RelativePath
-        | Some knownFile when knownFile.Fingerprint <> file.Fingerprint -> yield Changed file.RelativePath
-        | Some _ -> ()
+/// The file events that lead from one snapshot to another.
+let diff (known: ArcDiskSnapshot) (current: ArcDiskSnapshot) : FileEvent list =
+    let event eventName (file: ScannedFile) = {
+        EventName = eventName
+        Path = file.RelativePath
+    }
 
-    for KeyValue(key, file) in known do
-        if not (current |> Map.containsKey key) then
-            yield Removed file.RelativePath
-]
+    [
+        for KeyValue(key, file) in current do
+            match known |> Map.tryFind key with
+            | None -> yield event EventName.Add file
+            // A case-only rename keeps the key, so it has to show as a removal and an addition.
+            | Some knownFile when knownFile.RelativePath <> file.RelativePath ->
+                yield event EventName.Unlink knownFile
+                yield event EventName.Add file
+            | Some knownFile when knownFile.Fingerprint <> file.Fingerprint -> yield event EventName.Change file
+            | Some _ -> ()
+
+        for KeyValue(key, file) in known do
+            if not (current |> Map.containsKey key) then
+                yield event EventName.Unlink file
+    ]
 
 /// The known snapshot after an own write. Only entries that differ between the scans around the write move. A file that
 /// already differed before the write loads in the next sync only if the write left it alone, so writers that rewrite files sync first.

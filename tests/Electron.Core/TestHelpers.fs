@@ -211,6 +211,23 @@ let removeDirectoryAsync (path: string) : JS.Promise<unit> = promise {
     return ()
 }
 
+/// Runs the operation, then the cleanup. When both fail, it raises the operation error and drops the cleanup error.
+let withAsyncCleanup cleanup operation = promise {
+    let! operationResult = operation () |> Promise.result
+    let! cleanupResult = cleanup () |> Promise.result
+
+    match operationResult, cleanupResult with
+    | Ok value, Ok() -> return value
+    | Error operationError, _ -> return raise operationError
+    | Ok _, Error cleanupError -> return raise cleanupError
+}
+
+/// Runs the test body in a new temp folder and removes the folder afterwards, also when the body fails.
+let withTempDirectory (tempPrefix: string) (testBody: string -> JS.Promise<unit>) : JS.Promise<unit> = promise {
+    let! directoryPath = createTempDirectoryAsync tempPrefix
+    return! withAsyncCleanup (fun () -> removeDirectoryAsync directoryPath) (fun () -> testBody directoryPath)
+}
+
 [<Import("tmpdir", "os")>]
 let private tmpdir () : string = jsNative
 
@@ -343,8 +360,8 @@ let loadWholeTreeAsync (root: string) (caseInsensitive: bool) : JS.Promise<Index
 
 /// Sets the known disk versions of a vault to the current files, as a load does. A test makes its external change afterwards.
 let seedKnownDisk (vault: ArcVault) : JS.Promise<unit> = promise {
-    let! snapshot = vault.DiskScan vault.isCaseInsensitive vault.path.Value
-    vault.KnownDisk <- Some snapshot
+    let! snapshot = vault.Sync.DiskScan vault.isCaseInsensitive vault.path.Value
+    vault.Sync.KnownDisk <- Some snapshot
 }
 
 [<Import("utimes", "fs/promises")>]
@@ -371,13 +388,20 @@ let waitForCondition (description: string) (condition: unit -> bool) : JS.Promis
 [<Import("writeFile", "fs/promises")>]
 let writeBufferAsync (_path: string) (_data: obj) : JS.Promise<unit> = jsNative
 
-/// Runs the operation, then the cleanup, and reports the operation error first.
-let withAsyncCleanup cleanup operation = promise {
-    let! operationResult = operation () |> Promise.result
-    let! cleanupResult = cleanup () |> Promise.result
+[<Import("truncate", "fs/promises")>]
+let truncateFileAsync (path: string) (length: float) : JS.Promise<unit> = jsNative
 
-    match operationResult, cleanupResult with
-    | Ok value, Ok() -> return value
-    | Error operationError, _ -> return raise operationError
-    | Ok _, Error cleanupError -> return raise cleanupError
+let utf8 (text: string) =
+    Main.Bindings.Filesystem.bufferFromString text "utf8"
+
+/// Reads a text file of the directory with readTextDocumentAsync and returns the document and its text file info. It
+/// fails for a file that comes back without info, such as a binary file or a file above the size limit.
+let readTextFileAsync (directory: string) (name: string) = promise {
+    let! dto, info =
+        Main.Services.TextDocument.TextDocumentReader.readTextDocumentAsync (join [| directory; name |]) name
+
+    return dto, info.Value
 }
+
+[<Emit("Object.assign(new Error($0), { code: $1 })")>]
+let nodeError (message: string) (code: string) : exn = jsNative

@@ -1,16 +1,11 @@
-module Main.WatcherHelpers
+module Main.Services.FileWatcher.WatcherHelpers
 
 open System
 open System.Collections.Generic
-open Fable.Electron
 open Main.Bindings
-open Main.Bindings.Filesystem
-open Main.ArcMerge
-open Main.ArcVaultTypes
-open Main.Bindings.Path
+open Main.Services.FileWatcher.FileWatcherTypes
 open Arcitisa.Components.Shared
 open Arcitisa.Electron.Shared.FileIOHelper
-open Arcitisa.Electron.Shared.FileIOTypes
 
 let eventNameEquals (expected: Chokidar.Events) (actual: string) =
     String.Equals(actual, expected.ToString(), StringComparison.OrdinalIgnoreCase)
@@ -48,7 +43,7 @@ let buildWatcherEvent (arcPath: string) (eventName: string) (path: string) =
 
 /// The directories a batch of watcher events marks dirty, without duplicates. The parent of every event path is
 /// dirty. An added directory is dirty too, because its children are new. A removed directory only dirties its parent.
-let dirtyDirectoriesOfEvents (caseInsensitive: bool) (events: ArcVaultFileSystemEvent list) : string[] =
+let dirtyDirectoriesOfEvents (caseInsensitive: bool) (events: FileWatcherEvent list) : string[] =
     let dirty = Dictionary<string, string>()
 
     let mark (path: string) =

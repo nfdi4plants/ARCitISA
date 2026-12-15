@@ -1,4 +1,5 @@
-module Main.FileImportAuthorization
+/// Issues and consumes single-use authorizations for the files a user picked in a window.
+module Main.Services.FileImport.FileImportAuthorization
 
 open System
 open System.Collections.Generic

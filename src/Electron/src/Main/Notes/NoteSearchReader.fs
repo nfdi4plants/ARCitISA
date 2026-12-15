@@ -55,10 +55,8 @@ let scanNoteEntriesAsync (arcPath: string) : JS.Promise<FileEntry[]> = promise {
     try
         do! walk $"{root}/{NotesRootFolderName}"
     with error ->
-        match tryGetNodeErrorCode error with
-        | Some "ENOENT"
-        | Some "ENOTDIR" -> ()
-        | _ -> raise error
+        if not (isMissingPathError error) then
+            raise error
 
     return results.ToArray()
 }

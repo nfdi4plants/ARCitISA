@@ -50,6 +50,14 @@ let tryGetNodeErrorCode (error: exn) : string option = jsNative
 [<Emit("(typeof $0?.path === 'string' ? $0.path : undefined)")>]
 let tryGetNodeErrorPath (error: exn) : string option = jsNative
 
+/// True for ENOENT, and for ENOTDIR, which Node reports when a folder in the path, or the folder a readdir lists,
+/// is now a file. The callers treat both as a path that is gone.
+let isMissingPathError (error: exn) : bool =
+    match tryGetNodeErrorCode error with
+    | Some "ENOENT"
+    | Some "ENOTDIR" -> true
+    | _ -> false
+
 [<Import("mkdirSync", "fs")>]
 let mkdirSync (path: string) (options: MkdirOptions) : unit = jsNative
 
@@ -204,9 +212,6 @@ let openWithModeAsync (path: string) (flags: string) (mode: int) : JS.Promise<Fi
 
 [<Emit("Buffer.alloc($0)")>]
 let allocBuffer (length: int) : byte[] = jsNative
-
-[<Emit("$0.toString('base64', 0, $1)")>]
-let bufferToBase64Prefix (buffer: byte[]) (length: int) : string = jsNative
 
 [<Emit("Buffer.from($0, $1)")>]
 let bufferFromString (text: string) (encoding: string) : byte[] = jsNative

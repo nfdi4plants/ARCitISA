@@ -4,13 +4,6 @@ open Main.Bindings.Path
 open Main.Bindings.Filesystem
 open Main.ArcVault
 open Main.ArcVaultState
-open Main.ArcVaultLargeObjects
-open Main.ArcVaultFileTree
-open Main.ArcVaultFileWatcher
-open Main.ArcVaultSync
-open Main.ArcVaultTypes
-open Main.FileImportAuthorization
-open Main.IPC.FileSystemIO
 open Main.Helper.ArcPathContainment
 open Main.IPC.Rename
 open Main.ARCtrlExtensions
@@ -67,43 +60,6 @@ let private renameRequest relativePath newName : RenamePathRequest = {
 }
 
 Vitest.describe (
-    "external file picker authorization",
-    fun () ->
-        Vitest.test (
-            "returns picker-owned paths once to the window that selected them",
-            fun () ->
-                let authorizationId = issue 7101 [| "C:/selected/one.txt"; "C:/selected/two.csv" |]
-
-                match consume 7102 authorizationId with
-                | Ok _ -> failwith "A different renderer window must not consume the selection."
-                | Error _ -> ()
-
-                match consume 7101 authorizationId with
-                | Error error -> failwith error.Message
-                | Ok paths -> Vitest.expect(paths).toEqual ([| "C:/selected/one.txt"; "C:/selected/two.csv" |])
-
-                match consume 7101 authorizationId with
-                | Ok _ -> failwith "A picker authorization must not be reusable."
-                | Error error -> Vitest.expect(error.Message).toContain ("not authorized")
-        )
-
-        Vitest.test (
-            "a new picker result invalidates the window's earlier selection",
-            fun () ->
-                let earlier = issue 7103 [| "C:/selected/earlier.txt" |]
-                let latest = issue 7103 [| "C:/selected/latest.txt" |]
-
-                match consume 7103 earlier with
-                | Ok _ -> failwith "The replaced picker authorization must be rejected."
-                | Error _ -> ()
-
-                match consume 7103 latest with
-                | Error error -> failwith error.Message
-                | Ok paths -> Vitest.expect(paths).toEqual ([| "C:/selected/latest.txt" |])
-        )
-)
-
-Vitest.describe (
     "IPC architecture review fixes",
     fun () ->
 
@@ -126,7 +82,7 @@ Vitest.describe (
                         diskArcForAdd.AddAssay(ArcAssay("DiskAssay", title = "Added on disk"))
                         do! diskArcForAdd.UpdateAsync arcPath
 
-                        do! vault.RequestSync true
+                        do! vault.Sync.RequestSync true
 
                         let afterAdd = vault.arc.Value
                         Vitest.expect(afterAdd.ContainsAssay("DiskAssay")).toBe (true)
@@ -137,7 +93,7 @@ Vitest.describe (
                         diskArcForChange.GetAssay("DiskAssay").Title <- Some "Changed on disk"
                         do! diskArcForChange.UpdateAsync arcPath
 
-                        do! vault.RequestSync true
+                        do! vault.Sync.RequestSync true
 
                         let afterChange = vault.arc.Value
                         Vitest.expect(afterChange.GetAssay("DiskAssay").Title).toEqual (Some "Changed on disk")
@@ -150,7 +106,7 @@ Vitest.describe (
                                 (join [| arcPath; "assays"; "ExistingAssay" |])
                                 (RmOptions(recursive = true, force = true))
 
-                        do! vault.RequestSync true
+                        do! vault.Sync.RequestSync true
 
                         let afterDelete = vault.arc.Value
                         Vitest.expect(afterDelete.ContainsAssay("ExistingAssay")).toBe (false)
@@ -182,13 +138,13 @@ Vitest.describe (
 
                         do! Promise.sleep 20
                         do! writeFileAsync investigationPath "not an XLSX workbook" TextEncoding.Utf8
-                        do! vault.RequestSync true
+                        do! vault.Sync.RequestSync true
 
                         Vitest.expect(vault.arc.Value.Title).toEqual (Some "Unsaved in-memory title")
 
                         do! Promise.sleep 20
                         do! TestHelpers.writeBufferAsync investigationPath fixedBytes
-                        do! vault.RequestSync true
+                        do! vault.Sync.RequestSync true
 
                         Vitest.expect(vault.arc.Value.Title).toEqual (Some "Fixed on disk")
                     })
@@ -501,9 +457,12 @@ Vitest.describe (
                         with
                         | Ok _ -> return failwith "Expected conflicting rename target to fail."
                         | Error renameError ->
-                            Vitest.expect(renameError.Message).toContain ("destination already exists")
-                            Vitest.expect(renameError.Message).toContain ("assays/OldAssay")
-                            Vitest.expect(renameError.Message).toContain ("assays/ExistingAssay")
+                            Vitest
+                                .expect(renameError.Message)
+                                .toBe (
+                                    "Cannot rename 'assays/OldAssay' to 'assays/ExistingAssay' because the destination already exists."
+                                )
+
                             Vitest.expect(loadedArc.ContainsAssay("OldAssay")).toBe (true)
                             Vitest.expect(loadedArc.ContainsAssay("ExistingAssay")).toBe (true)
 

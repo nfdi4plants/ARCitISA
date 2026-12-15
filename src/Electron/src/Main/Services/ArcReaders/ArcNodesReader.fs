@@ -1,4 +1,5 @@
-module Main.ArcNodesReader
+/// Trims each table of an ARC to its input and output columns for the renderer.
+module Main.Services.ArcReaders.ArcNodesReader
 
 open ARCtrl
 open Arcitisa.Electron.Shared.DTOs.ProvenanceGroupingDto

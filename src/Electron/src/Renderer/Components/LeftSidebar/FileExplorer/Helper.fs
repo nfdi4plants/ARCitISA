@@ -289,9 +289,7 @@ let tryBuildArcCreateDraft kind (identifier: string) (existingPaths: string seq)
             | Some request ->
                 let requestedPath = PathHelpers.normalizePath request.path
 
-                let alreadyExists =
-                    existingPaths
-                    |> Seq.exists (fun path -> PathHelpers.pathsEqual (PathHelpers.normalizePath path) requestedPath)
+                let alreadyExists = PathHelpers.pathMatchesAny existingPaths requestedPath
 
                 if alreadyExists then
                     Error $"{config.Label} '{identifier}' already exists."

@@ -18,12 +18,19 @@ open Main
 open Main.ArcVaultState
 open Main.Bindings
 open Main.ARCtrlExtensions
-open Main.ArcVaultHelper
-open Main.FileImportAuthorization
+open Main.Helper.WindowLog
+open Main.Helper.ArcErrors
+open Main.Services.TextDocument
+open Main.Services.FileImport.FileImportAuthorization
+open Main.Services.FileImport
+open Main.Services.ArcReaders
 open Main.IPC.Delete
 open Main.IPC.Rename
 open Arcitisa.Electron.Shared.DTOs.ProvenanceGroupingDto
-open Main.IPC.FileSystemIO
+open Main.Services.FileSystem
+open Main.Services.FileSystem.FileSystemIO
+open Main.Services.FileWatcher
+open Main.Services.Sync
 open Main.Helper
 open Main.Helper.ArcPathContainment
 open Main.VersionControl
@@ -40,7 +47,7 @@ let private reconcileParentsOfAbsolutePaths (vault: ArcVault) (absolutePaths: st
         |> Seq.toArray
 
     if parents.Length > 0 then
-        do! vault.EnqueueFileTreeDirectoriesReconcile parents
+        do! vault.FileTree.EnqueueDirectoriesReconcile parents
 }
 
 let private reconcileParentsOfRelativePaths (vault: ArcVault) (relativePaths: string seq) = promise {
@@ -94,7 +101,7 @@ let private withLoadedArcVault<'T>
 let private tryGetImportBusyError (event: IpcMainInvokeEvent) : exn option =
     match ARC_VAULTS.TryGetVault(windowIdFromIpcEvent event) with
     | Some vault when
-        vault.isBusyWriting
+        vault.Sync.IsBusyWriting
         || vault.activeFileImport.IsSome
         || vault.isWaitingForImportCleanup
         ->
@@ -379,7 +386,7 @@ let api (event: IpcMainInvokeEvent) : IPCTypes.IArcVaultsApi = {
                     let! result = Main.Notes.NoteScaffolding.ensureNotesFolderAtArcPath arcPath enabled
 
                     match result with
-                    | Ok _ -> do! vault.EnqueueFileTreeDirectoriesReconcile [| arcPath |]
+                    | Ok _ -> do! vault.FileTree.EnqueueDirectoriesReconcile [| arcPath |]
                     | Error _ -> ()
 
                     return result
@@ -719,70 +726,67 @@ let api (event: IpcMainInvokeEvent) : IPCTypes.IArcVaultsApi = {
                                 publisher.Report progress
 
                             return!
-                                vault.TryWithExclusiveExternalOperationScope(
-                                    false,
-                                    fun () ->
-                                        FileImportCoordinator.run
-                                            vault.window
-                                            request.requestId
-                                            (fun () ->
-                                                if vault.isWaitingForImportCleanup then
-                                                    Error(exn "Cannot start an import while the window is closing.")
-                                                else
-                                                    Ok()
-                                            )
-                                            (fun () -> vault.activeFileImport)
-                                            (fun value -> vault.activeFileImport <- value)
-                                            (fun abortSignal -> promise {
-                                                try
-                                                    let! result =
-                                                        ArcFileSystemHelper.importExternalFilesOnDisk
-                                                            vault.path.Value
-                                                            request.targetRelativePath
-                                                            sourceAbsolutePaths
-                                                            reportImportProgress
-                                                            (fun () -> abortSignal.aborted)
-                                                            (fun () ->
-                                                                publisher.Stop()
+                                vault.Sync.TryWithExclusiveExternalOperationScope(fun () ->
+                                    FileImportCoordinator.run
+                                        vault.window
+                                        request.requestId
+                                        (fun () ->
+                                            if vault.isWaitingForImportCleanup then
+                                                Error(exn "Cannot start an import while the window is closing.")
+                                            else
+                                                Ok()
+                                        )
+                                        (fun () -> vault.activeFileImport)
+                                        (fun value -> vault.activeFileImport <- value)
+                                        (fun abortSignal -> promise {
+                                            try
+                                                let! result =
+                                                    ArcFileSystemHelper.importExternalFilesOnDisk
+                                                        vault.path.Value
+                                                        request.targetRelativePath
+                                                        sourceAbsolutePaths
+                                                        reportImportProgress
+                                                        (fun () -> abortSignal.aborted)
+                                                        (fun () ->
+                                                            publisher.Stop()
 
-                                                                match vault.activeFileImport with
-                                                                | Some activeImport when
-                                                                    activeImport.State.requestId = request.requestId
-                                                                    ->
-                                                                    let finalizingImport = {
-                                                                        activeImport with
-                                                                            State = {
-                                                                                activeImport.State with
-                                                                                    phase =
-                                                                                        FileImportPhase.Finalizing
-                                                                            }
-                                                                    }
+                                                            match vault.activeFileImport with
+                                                            | Some activeImport when
+                                                                activeImport.State.requestId = request.requestId
+                                                                ->
+                                                                let finalizingImport = {
+                                                                    activeImport with
+                                                                        State = {
+                                                                            activeImport.State with
+                                                                                phase = FileImportPhase.Finalizing
+                                                                        }
+                                                                }
 
-                                                                    vault.activeFileImport <- Some finalizingImport
+                                                                vault.activeFileImport <- Some finalizingImport
 
-                                                                    FileImportCoordinator.publishState
-                                                                        vault.window
-                                                                        (Some finalizingImport)
-                                                                | _ -> ()
-                                                            )
-                                                            (fun () -> vault.SyncWithinExternalOperation false)
-                                                        |> Promise.catch Error
+                                                                FileImportCoordinator.publishState
+                                                                    vault.window
+                                                                    (Some finalizingImport)
+                                                            | _ -> ()
+                                                        )
+                                                        (fun () -> vault.Sync.SyncWithinExternalOperation())
+                                                    |> Promise.catch Error
 
-                                                    // Partly copied items and a staging folder that could not be
-                                                    // removed count too, so the target folder is reconciled for every outcome.
-                                                    do!
-                                                        Main.Bindings.Path.join [|
-                                                            vault.path.Value
-                                                            request.targetRelativePath
-                                                        |]
-                                                        |> PathHelpers.normalizePathKeepingWhitespace
-                                                        |> vault.EnqueueFileTreeDirectoryReconcile
+                                                // Partly copied items and a staging folder that could not be
+                                                // removed count too, so the target folder is reconciled for every outcome.
+                                                do!
+                                                    Main.Bindings.Path.join [|
+                                                        vault.path.Value
+                                                        request.targetRelativePath
+                                                    |]
+                                                    |> PathHelpers.normalizePathKeepingWhitespace
+                                                    |> vault.FileTree.EnqueueDirectoryReconcile
 
-                                                    vault.window.setProgressBar -1.0
-                                                    return result
-                                                finally
-                                                    publisher.Stop()
-                                            })
+                                                vault.window.setProgressBar -1.0
+                                                return result
+                                            finally
+                                                publisher.Stop()
+                                        })
                                 )
                         })
             with e ->
@@ -828,8 +832,14 @@ let api (event: IpcMainInvokeEvent) : IPCTypes.IArcVaultsApi = {
                 match ARC_VAULTS.TryGetVault(windowId) with
                 | None -> return Error(exn $"The ARC for window id {windowId} should exist")
                 | Some vault ->
-                    let! snapshot = vault.GetFileTreeSnapshot()
-                    return Ok snapshot
+                    let! snapshot = vault.FileTree.GetSnapshot()
+                    // GetSnapshot can wait for a scan or queued writer jobs. Reading the watcher state after it
+                    // keeps an older state from replacing a newer pushed one in the renderer.
+                    return
+                        Ok {|
+                            snapshot with
+                                fileWatcher = fileWatcherStateToDto vault.FileWatcher.State
+                        |}
             with e ->
                 return Error e
         }
@@ -840,7 +850,7 @@ let api (event: IpcMainInvokeEvent) : IPCTypes.IArcVaultsApi = {
 
                 match ARC_VAULTS.TryGetVault(windowId) with
                 | None -> return Error(exn $"The ARC for window id {windowId} should exist")
-                | Some vault -> return! vault.LoadDirectory relativePath
+                | Some vault -> return! vault.FileTree.LoadDirectory relativePath
             with e ->
                 return Error e
         }
@@ -852,7 +862,7 @@ let api (event: IpcMainInvokeEvent) : IPCTypes.IArcVaultsApi = {
                 match ARC_VAULTS.TryGetVault(windowId) with
                 | None -> return Error(exn $"The ARC for window id {windowId} should exist")
                 | Some vault ->
-                    do! vault.RevalidateDirectories relativePaths
+                    do! vault.FileTree.RevalidateDirectories relativePaths
                     return Ok()
             with e ->
                 return Error e
@@ -864,7 +874,7 @@ let api (event: IpcMainInvokeEvent) : IPCTypes.IArcVaultsApi = {
 
                 match ARC_VAULTS.TryGetVault(windowId) with
                 | None -> return Error(exn $"The ARC for window id {windowId} should exist")
-                | Some vault -> return! vault.StatFile relativePath
+                | Some vault -> return! vault.FileTree.StatFile relativePath
             with e ->
                 return Error e
         }
@@ -875,7 +885,7 @@ let api (event: IpcMainInvokeEvent) : IPCTypes.IArcVaultsApi = {
 
                 match ARC_VAULTS.TryGetVault(windowId) with
                 | None -> return Error(exn $"The ARC for window id {windowId} should exist")
-                | Some vault -> return Ok(vault.GetLargeObjectIndexSnapshot())
+                | Some vault -> return Ok(vault.LargeObjects.GetIndexSnapshot())
             with e ->
                 return Error e
         }
@@ -913,7 +923,7 @@ let api (event: IpcMainInvokeEvent) : IPCTypes.IArcVaultsApi = {
                 return!
                     withLoadedArcVault
                         event
-                        (fun vault -> promise { return Ok(Main.ArcPersonsReader.serialize vault.arc.Value) })
+                        (fun vault -> promise { return Ok(ArcPersonsReader.serialize vault.arc.Value) })
             with error ->
                 return Error error
         }
@@ -921,9 +931,7 @@ let api (event: IpcMainInvokeEvent) : IPCTypes.IArcVaultsApi = {
         fun () -> promise {
             try
                 return!
-                    withLoadedArcVault
-                        event
-                        (fun vault -> promise { return Ok(Main.ArcNodesReader.read vault.arc.Value) })
+                    withLoadedArcVault event (fun vault -> promise { return Ok(ArcNodesReader.read vault.arc.Value) })
             with error ->
                 return Error error
         }
@@ -1065,7 +1073,7 @@ let api (event: IpcMainInvokeEvent) : IPCTypes.IArcVaultsApi = {
                                     match deleted with
                                     | Error deleteError -> return Error deleteError
                                     | Ok(Some parentDirectory) ->
-                                        do! vault.EnqueueFileTreeDirectoryReconcile parentDirectory
+                                        do! vault.FileTree.EnqueueDirectoryReconcile parentDirectory
                                         return Ok()
                                     | Ok None -> return Ok()
                             | ArcFileSystemHelper.DeletePathRoute.Rejected message -> return Error(exn message)
@@ -1170,7 +1178,7 @@ let api (event: IpcMainInvokeEvent) : IPCTypes.IArcVaultsApi = {
                     // version control operation does not release the vault under it.
                     // A structural file written here, such as a license, reaches memory through the sync.
                     return!
-                        vault.WithExternalOperationScope(
+                        vault.Sync.WithExternalOperationScope(
                             announce = false,
                             operation =
                                 fun () -> promise {
@@ -1191,7 +1199,7 @@ let api (event: IpcMainInvokeEvent) : IPCTypes.IArcVaultsApi = {
                                                         absolutePath
                                                         request.content
 
-                                                do! vault.EnqueueFileTreeDirectoryReconcile directoryPath
+                                                do! vault.FileTree.EnqueueDirectoryReconcile directoryPath
                                                 return Ok()
                                             | FileContentType.CLI ->
                                                 return Error(exn "Direct writing of CLI files is not supported.")
@@ -1221,8 +1229,7 @@ let api (event: IpcMainInvokeEvent) : IPCTypes.IArcVaultsApi = {
                 | None -> return Error(exn $"The ARC for window id {windowId} should exist")
                 | Some vault ->
                     let saveOnce () =
-                        vault.TryWithExclusiveExternalOperationScope(
-                            announce = false,
+                        vault.Sync.TryWithExclusiveExternalOperationScope(
                             operation =
                                 fun () -> promise {
                                     // The path is read inside the scope, because a root rename can move the folder while this call waits.
@@ -1235,7 +1242,7 @@ let api (event: IpcMainInvokeEvent) : IPCTypes.IArcVaultsApi = {
                     // A busy vault answers with an error that a short wait resolves.
                     let rec saveWithRetry (delaysMs: int list) (waitedMs: int) = promise {
                         match! saveOnce () with
-                        | Error busy when ArcVaultSync.isVaultBusyError busy && waitedMs < 8000 ->
+                        | Error(:? VaultBusyError) when waitedMs < 8000 ->
                             let delay, rest =
                                 match delaysMs with
                                 | next :: rest -> next, rest
@@ -1249,7 +1256,7 @@ let api (event: IpcMainInvokeEvent) : IPCTypes.IArcVaultsApi = {
                     match! saveWithRetry [ 100; 200; 400; 800 ] 0 with
                     | Error error -> return Error error
                     | Ok(SaveTextFileOutcome.Saved info, parent) ->
-                        do! vault.EnqueueFileTreeDirectoryReconcile parent
+                        do! vault.FileTree.EnqueueDirectoryReconcile parent
                         return Ok(SaveTextFileOutcome.Saved info)
                     | Ok(outcome, _) -> return Ok outcome
             with e ->
@@ -1264,7 +1271,7 @@ let api (event: IpcMainInvokeEvent) : IPCTypes.IArcVaultsApi = {
                 | None -> return Error(exn $"The ARC for window id {windowId} should exist")
                 | Some vault when vault.arc.IsSome ->
                     // Read in the tick of the memory read (and before the disk read), so the revision is not newer than the content.
-                    let revision = vault.ArcRevision
+                    let revision = vault.Sync.ArcRevision
                     let arcfileDTO = FileContentDTO.fromArcByPath relativePath vault.arc.Value
 
                     match arcfileDTO with
@@ -1309,14 +1316,14 @@ let api (event: IpcMainInvokeEvent) : IPCTypes.IArcVaultsApi = {
                                     | FileContentType.GIF -> return None
                                     | FileContentType.Html
                                     | FileContentType.SVG ->
-                                        let! dto, info = ArcVaultHelper.readTextDocumentAsync path relativePath
+                                        let! dto, info = TextDocumentReader.readTextDocumentAsync path relativePath
 
                                         return
                                             match dto.noPreview with
                                             | Some noPreview when noPreview.reason = NoPreviewReason.TooLarge -> None
                                             | _ -> Some(dto, info)
                                     | _ ->
-                                        let! read = ArcVaultHelper.readTextDocumentAsync path relativePath
+                                        let! read = TextDocumentReader.readTextDocumentAsync path relativePath
                                         return Some read
                                 }
 

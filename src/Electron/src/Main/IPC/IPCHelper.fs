@@ -5,7 +5,7 @@ open Fable.Electron
 open Fable.Electron.Main
 open Main
 open Main.ArcVaultState
-open Main.ArcVaultHelper
+open Main.Helper.ArcErrors
 
 [<AutoOpen>]
 module IPCHelper =

@@ -9,7 +9,7 @@ open Arcitisa.Electron.Shared.FileIOHelper
 let applyRequestedPathView (requestedPath: string) (pageState: Renderer.Types.PageState) =
     match PathHelpers.getNameFromPath requestedPath, pageState with
     | requestedFileName, Renderer.Types.PageState.ArcFilePage(arcFile, _, revision) when
-        PathHelpers.pathsEqual requestedFileName ARCtrl.ArcPathHelper.DatamapFileName
+        PathHelpers.pathsEqualCaseInsensitive requestedFileName ARCtrl.ArcPathHelper.DatamapFileName
         ->
         Renderer.Types.PageState.ArcFilePage(
             arcFile,

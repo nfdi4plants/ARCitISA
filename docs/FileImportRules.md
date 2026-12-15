@@ -31,7 +31,7 @@ The reason is that Windows drops trailing spaces and ARCitISA trims names when i
 
 Import rejects any file or folder named ".git", ignoring case, as a picked item and inside picked folders. The user sees a message and the import writes nothing.
 
-The reason is that git records a folder with its own ".git" inside the ARC as an embedded repository (a gitlink) without its files. None of those files reach the DataHUB, and the file tree hides ".git" folders, so the user cannot see why. A ".git" file, as git submodules and worktrees write, has the same effect when it points to an existing repository. A picked ".git" folder imported into the root of an ARC that has no ".git" folder yet would turn the ARC into that repository, with its history and remotes. The check is `ArcEntityPathRules.isDisallowedGenericPathSegment` in `src/Shared/PathHelpers.fs`, called from `validateImportedName` in `src/Electron/src/Main/IPC/FileSystemIO.fs`.
+The reason is that git records a folder with its own ".git" inside the ARC as an embedded repository (a gitlink) without its files. None of those files reach the DataHUB, and the file tree hides ".git" folders, so the user cannot see why. A ".git" file, as git submodules and worktrees write, has the same effect when it points to an existing repository. A picked ".git" folder imported into the root of an ARC that has no ".git" folder yet would turn the ARC into that repository, with its history and remotes. The check is `ArcEntityPathRules.isDisallowedGenericPathSegment` in `src/Shared/PathHelpers.fs`, called from `validateImportedName` in `src/Electron/src/Main/Services/FileSystem/ArcFileSystemHelper.fs`.
 
 ### Names that differ only in case or Unicode form
 
@@ -41,7 +41,7 @@ Import treats names that differ only in upper and lower case as the same name. T
 - two items in the same folder inside a picked folder
 - a picked item whose name matches an item that already exists in the target folder
 
-The reason is that Windows and macOS treat names that differ only in case as one, and macOS also treats the two Unicode forms as one. An ARC has to work on all systems. The checks live in `inspectPickedItemAsync`, `createExternalFileImportPlan` and `collectExternalFolderEntries` in `src/Electron/src/Main/IPC/FileSystemIO.fs`.
+The reason is that Windows and macOS treat names that differ only in case as one, and macOS also treats the two Unicode forms as one. An ARC has to work on all systems. The checks live in `inspectPickedItemAsync`, `createExternalFileImportPlan` and `collectExternalFolderEntries` in `src/Electron/src/Main/Services/FileSystem/ArcFileSystemHelper.fs`.
 
 ### No overwrite and no merge
 
@@ -58,7 +58,7 @@ The import never overwrites or merges. An existing item with the same name (see 
 
 The import follows symbolic links, including Windows junctions, and copies what a link points to as an ordinary file or folder under the link's name. The import stops at a link that leads back to a folder that contains it or to a folder above it, because the walk would never end. The import refuses such a link at once. It also stops when a link's target no longer exists, or when the walk goes through too many links. Two links to the same folder in different places are both copied in full. A link inside a picked folder that leads to the import target, or to a folder that contains it, stops the import. When a folder cannot be read because access is denied, as with some Windows compatibility junctions such as "My Music" in Documents, the import stops with a message.
 
-The import copies into a staging folder named ".arcitisa-import-" plus 32 hex digits inside the target folder and removes it when it is done. The watcher ignores every path with such a folder name (`ArcVaultHelper.isFileWatcherPathIgnored`). This matters for an import directly into studies, assays, workflows or runs. There a metadata file inside the staging folder, such as "assays/.arcitisa-import-<hex>/isa.assay.xlsx", would look like an entity file to the watcher. Inside data folders the watcher sees nothing anyway, because it watches only the ARC structure. When the import ends, it reconciles the target folder in the file tree (`tryImportExternalFiles` in `src/Electron/src/Main/IPC/IArcVaultsApi.fs`). If ARCitISA cannot remove the staging folder, the file tree lists it like any other folder.
+The import copies into a staging folder named ".arcitisa-import-" plus 32 hex digits inside the target folder and removes it when it is done. The watcher ignores every path with such a folder name (`FileWatcherConfig.isFileWatcherPathIgnored`). This matters for an import directly into studies, assays, workflows or runs. There a metadata file inside the staging folder, such as "assays/.arcitisa-import-<hex>/isa.assay.xlsx", would look like an entity file to the watcher. Inside data folders the watcher sees nothing anyway, because it watches only the ARC structure. When the import ends, it reconciles the target folder in the file tree (`tryImportExternalFiles` in `src/Electron/src/Main/IPC/IArcVaultsApi.fs`). If ARCitISA cannot remove the staging folder, the file tree lists it like any other folder.
 
 ## Rules kept from before this change
 
@@ -136,4 +136,4 @@ See the previous section for the current watcher behavior.
 
 ### Renaming the open ARC to a staging-folder name
 
-Rename refused a staging-folder name for the open ARC's folder. The reason is that the watcher would ignore the whole ARC. This is harmless now, because the watcher checks its ignore rule on the path relative to the ARC folder, so the name of the ARC folder itself does not count (`ArcVaultHelper.isStructuralWatcherPathOfKind`). The code was the `isTemporaryImportPath` check in `tryBuildOpenArcRootRenamePlan` in `src/Electron/src/Main/ArcVault/ArcVaultHelper.fs`.
+Rename refused a staging-folder name for the open ARC's folder. The reason is that the watcher would ignore the whole ARC. This is harmless now, because the watcher checks its ignore rule on the path relative to the ARC folder, so the name of the ARC folder itself does not count (`FileWatcherConfig.isStructuralFileWatcherPath`). The code was the `isTemporaryImportPath` check in `tryBuildOpenArcRootRenamePlan` in `src/Electron/src/Main/ArcVault/ArcVaultHelper.fs`.
