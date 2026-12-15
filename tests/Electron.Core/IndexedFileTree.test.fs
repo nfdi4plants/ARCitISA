@@ -304,6 +304,7 @@ Vitest.describe (
             fun () ->
                 withTempFolder (fun root -> promise {
                     do! mkdirAsync' (join [| root; "studies" |])
+                    do! mkdirAsync' (join [| root; "assays"; "A1" |])
                     let vault = ArcVault(TestHelpers.testWindow ())
                     vault.path <- Some root
                     do! vault.FileTree.EnqueueScan()
@@ -314,6 +315,7 @@ Vitest.describe (
                     do! mkdirAsync' (join [| root; "studies"; "S1" |])
                     do! mkdirAsync' (join [| root; "studies"; "S2" |])
                     do! writeAsync (join [| root; "studies"; "S1"; "isa.study.xlsx" |])
+                    do! writeAsync (join [| root; "assays"; "A1"; "isa.assay.xlsx" |])
 
                     let event name relative : FileWatcherEvent = {
                         EventName = name
@@ -321,30 +323,33 @@ Vitest.describe (
                         AbsolutePath = join [| root; relative |]
                     }
 
+                    // The batch changes two loaded directories, studies and assays/A1. One writer job per dirty
+                    // directory would publish once for each of them.
+                    let events = [
+                        event "add" "studies/S1/isa.study.xlsx"
+                        event "addDir" "studies/S2"
+                        event "add" "assays/A1/isa.assay.xlsx"
+                    ]
+
                     Vitest
-                        .expect(
-                            WatcherHelpers.dirtyDirectoriesOfEvents false [
-                                event "add" "studies/S1/isa.study.xlsx"
-                                event "addDir" "studies/S2"
-                            ]
-                            |> Array.sort
-                        )
+                        .expect(WatcherHelpers.dirtyDirectoriesOfEvents false events |> Array.sort)
                         .toEqual (
                             [|
+                                root + "/assays/A1"
                                 root + "/studies"
                                 root + "/studies/S1"
                                 root + "/studies/S2"
                             |]
                         )
 
-                    do!
-                        vault.FileWatcher.ApplyWatcherFileTreeEvents [
-                            event "add" "studies/S1/isa.study.xlsx"
-                            event "addDir" "studies/S2"
-                        ]
+                    do! vault.FileWatcher.ApplyWatcherFileTreeEvents events
 
                     Vitest
                         .expect((vault.FileTree.Writer.Tree.TryFind(root + "/studies/S1/isa.study.xlsx")).IsSome)
+                        .toBe (true)
+
+                    Vitest
+                        .expect((vault.FileTree.Writer.Tree.TryFind(root + "/assays/A1/isa.assay.xlsx")).IsSome)
                         .toBe (true)
 
                     Vitest.expect(vault.FileTree.Writer.Tree.IsLoaded(root + "/studies/S2")).toBe (true)
