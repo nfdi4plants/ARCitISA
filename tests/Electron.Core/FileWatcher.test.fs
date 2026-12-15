@@ -333,38 +333,56 @@ Vitest.describe (
         )
 
         Vitest.test (
-            "a post-ready error replaces a watcher whose close fails and revalidates the loaded directories",
+            "a post-ready error replaces a watcher whose close fails, syncs the ARC and revalidates the loaded directories",
             fun () ->
                 withTempArc
                     seedEntities
                     (fun arcPath -> promise {
+                        let! loadedArc = TestHelpers.loadArcAsync arcPath
                         let vault = newVault arcPath
+                        vault.SetArc loadedArc
                         do! vault.FileTree.EnqueueScan()
+                        do! TestHelpers.seedKnownDisk vault
                         let root = Main.FileTreeCreator.normalizeRootPath arcPath
+                        let dataset = root + "/assays/A1/dataset"
+
+                        // A scan leaves payload folders unloaded. The renderer loads one when the user opens it.
+                        match! vault.FileTree.LoadDirectory "assays/A1/dataset" with
+                        | Ok _ -> ()
+                        | Error error -> raise error
+
                         vault.FileWatcher.RestartBackoffMs <- [| 20; 40; 60 |]
                         let created = ResizeArray<obj>()
 
+                        // Only the first watcher reports ready by itself. The test reports the replacement ready
+                        // after it has changed the ARC.
                         vault.FileWatcher.WatcherFactory <-
                             fun path polling ->
                                 let fake = createFakeWatcher ()
-
-                                if created.Count = 0 then
-                                    failCloseWith fake "close failed"
-
                                 created.Add fake
-                                readyShortlyFactory fake path polling
+
+                                if created.Count = 1 then
+                                    failCloseWith fake "close failed"
+                                    readyShortlyFactory fake path polling
+                                else
+                                    unbox<Chokidar.IWatcher> fake
 
                         let! _ = vault.FileWatcher.StartAsync()
                         Vitest.expect(vault.FileWatcher.State).toEqual FileWatcherState.Running
-
-                        // The new folder appears while the watcher is down. Only a revalidation finds it.
-                        writePayloadFile arcPath "missed/file.txt" "x"
-                        let scanCountBefore = vault.FileTree.Writer.TreeVersion
+                        let versionBefore = vault.FileTree.Writer.TreeVersion
 
                         // No assertion checks the failed close. Vitest fails the whole run when its rejection goes unhandled.
                         emitError created.[0] "watch failed" "EIO"
                         do! waitUntil "the replacement watcher" 5000 (fun () -> created.Count = 2)
                         Vitest.expect(isClosed created.[0]).toBe true
+
+                        // The replacement has not reported ready yet, so these changes fall between the two watchers.
+                        // Only the resync after the ready signal finds them.
+                        writePayloadFile arcPath "assays/A1/dataset/missed.txt" "x"
+                        let! diskArc = TestHelpers.loadArcAsync arcPath
+                        diskArc.GetStudy("S1").Title <- Some "Changed on disk"
+                        do! diskArc.UpdateAsync arcPath
+                        emitSignal created.[1] "ready"
 
                         do!
                             waitUntil
@@ -372,17 +390,19 @@ Vitest.describe (
                                 5000
                                 (fun () -> vault.FileWatcher.State = FileWatcherState.Running)
 
-                        // The writer job adds the entry before it bumps the version, so the wait covers both.
+                        // The resync finishes the sync before it queues the revalidation, so the version bump
+                        // comes after both.
                         do!
                             waitUntil
                                 "the revalidated tree"
                                 10000
-                                (fun () ->
-                                    vault.FileTree.Writer.TreeVersion > scanCountBefore
-                                    && (vault.FileTree.Writer.Tree.TryFind(root + "/missed")).IsSome
-                                )
+                                (fun () -> vault.FileTree.Writer.TreeVersion > versionBefore)
 
-                        Vitest.expect(vault.FileTree.Writer.TreeVersion).toBe (scanCountBefore + 1)
+                        Vitest.expect(vault.FileTree.Writer.TreeVersion).toBe (versionBefore + 1)
+                        // A new structural scan would unload the payload folder and miss the new file.
+                        Vitest.expect(vault.FileTree.Writer.Tree.IsLoaded dataset).toBe true
+                        Vitest.expect((vault.FileTree.Writer.Tree.TryFind(dataset + "/missed.txt")).IsSome).toBe true
+                        Vitest.expect(vault.arc.Value.GetStudy("S1").Title).toEqual (Some "Changed on disk")
                         do! waitUntil "the reload to settle" 10000 (fun () -> isWatcherQuiet vault)
                         do! vault.FileWatcher.Stop()
                     })
