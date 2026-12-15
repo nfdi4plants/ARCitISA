@@ -505,48 +505,67 @@ Vitest.describe (
 Vitest.describe (
     "vault busy handling",
     fun () ->
-        Vitest.test (
-            "saveTextFile waits for a busy vault and then saves",
-            fun () ->
-                withDirectory (fun dir -> promise {
-                    let windowId = 9731
-                    let vault = TestHelpers.registerVault windowId dir
+        for holderName, exclusive in [ "an exclusive scope", true; "a Git operation", false ] do
+            Vitest.test (
+                $"saveTextFile waits while {holderName} holds the vault and then saves",
+                fun () ->
+                    withDirectory (fun dir ->
+                        let windowId = 9731
 
-                    try
-                        do! TestHelpers.writeBufferAsync (join [| dir; "a.txt" |]) (TestHelpers.utf8 "old")
-                        let gate, release = TestHelpers.deferred ()
+                        withRegisteredVault
+                            windowId
+                            dir
+                            (fun vault -> promise {
+                                do! TestHelpers.writeBufferAsync (join [| dir; "a.txt" |]) (TestHelpers.utf8 "old")
+                                let gate, release = TestHelpers.deferred ()
 
-                        let hold =
-                            vault.Sync.TryWithExclusiveExternalOperationScope(fun () -> promise {
-                                do! gate
-                                return Ok()
+                                // A Git operation takes a scope that is not exclusive. Both holders refuse the save's
+                                // exclusive scope.
+                                let hold =
+                                    if exclusive then
+                                        vault.Sync.TryWithExclusiveExternalOperationScope(fun () -> promise {
+                                            do! gate
+                                            return Ok()
+                                        })
+                                        |> Promise.map ignore
+                                    else
+                                        vault.Sync.WithExternalOperationScope(false, fun () -> gate)
+
+                                do! Promise.sleep 20
+                                let api = Main.IPC.ArcVaultsApi.api (TestHelpers.ipcEvent windowId)
+                                let settled = ref false
+
+                                let save =
+                                    api.saveTextFile (
+                                        saveRequest
+                                            "a.txt"
+                                            "new"
+                                            TextFileEncoding.Utf8
+                                            (Some(sha256Hex (TestHelpers.utf8 "old")))
+                                            false
+                                    )
+                                    |> Promise.map (fun result ->
+                                        settled.Value <- true
+                                        result
+                                    )
+
+                                do! Promise.sleep 300
+                                // The other scope still holds the vault, so the save has neither returned nor written.
+                                Vitest.expect(settled.Value).toBe false
+                                let! held, _ = TestHelpers.readTextFileAsync dir "a.txt"
+                                Vitest.expect(held.content).toBe "old"
+                                release ()
+                                do! hold
+
+                                match! save with
+                                | Ok(SaveTextFileOutcome.Saved _) -> ()
+                                | _ -> failwith "Expected Saved"
+
+                                let! saved, _ = TestHelpers.readTextFileAsync dir "a.txt"
+                                Vitest.expect(saved.content).toBe "new"
                             })
-
-                        do! Promise.sleep 20
-                        let api = Main.IPC.ArcVaultsApi.api (TestHelpers.ipcEvent windowId)
-
-                        let save =
-                            api.saveTextFile (
-                                saveRequest
-                                    "a.txt"
-                                    "new"
-                                    TextFileEncoding.Utf8
-                                    (Some(sha256Hex (TestHelpers.utf8 "old")))
-                                    false
-                            )
-
-                        do! Promise.sleep 300
-                        release ()
-                        let! _ = hold
-
-                        match! save with
-                        | Ok(SaveTextFileOutcome.Saved _) -> ()
-                        | _ -> failwith "Expected Saved"
-                    finally
-                        ARC_VAULTS.Vaults.Remove windowId |> ignore
-                        TestHelpers.electronMock?reset () |> ignore
-                })
-        )
+                    )
+            )
 
         Vitest.test (
             "saveTextFile returns an error that is not a busy vault without retrying",
