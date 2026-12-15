@@ -1,4 +1,4 @@
-/// Pure helpers of the large objects service.
+/// A pure helper of the large objects service.
 module Main.Services.LargeObjects.LargeObjectsHelpers
 
 /// Whether the file on disk disagrees with the indexed state of its large object. Git LFS lists an object as checked

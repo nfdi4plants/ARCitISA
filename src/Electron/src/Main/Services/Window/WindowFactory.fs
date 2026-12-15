@@ -58,7 +58,7 @@ let createWindow () =
     // A reload starts a renderer that knows none of the diff handles the old one opened.
     let windowId = window.id
 
-    window.webContents.onDidNavigate (fun _ _ _ _ -> Main.VersionControl.TextDiffHandles.windowReloaded windowId)
+    window.webContents.onDidNavigate (fun _ _ _ _ -> VersionControl.TextDiffHandles.windowReloaded windowId)
 
     window
 

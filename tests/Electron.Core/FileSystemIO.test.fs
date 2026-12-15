@@ -9,25 +9,42 @@ Vitest.describe (
     "FileSystemIO retries",
     fun () ->
 
-        Vitest.test (
-            "retries transient recursive remove errors",
-            fun () -> promise {
-                let mutable attempts = 0
-                let targetPath = "/tmp/arcitisa-retry-target"
+        for code, retried in
+            [
+                "ENOTEMPTY", true
+                "EBUSY", true
+                "EPERM", true
+                "EACCES", true
+                "ENOENT", false
+            ] do
+            let behavior = if retried then "retries" else "does not retry"
 
-                let removePathAsync path = promise {
-                    attempts <- attempts + 1
-                    Vitest.expect(path).toBe (targetPath)
+            Vitest.test (
+                $"removePathWithRetriesAsync {behavior} {code}",
+                fun () -> promise {
+                    let mutable attempts = 0
+                    let targetPath = "/tmp/arcitisa-retry-target"
 
-                    if attempts < 3 then
-                        return raise (TestHelpers.nodeError "directory is still changing" "ENOTEMPTY")
+                    let removePathAsync path = promise {
+                        attempts <- attempts + 1
+                        Vitest.expect(path).toBe (targetPath)
+
+                        if attempts < 3 then
+                            return raise (TestHelpers.nodeError "the remove failed" code)
+                    }
+
+                    Vitest.vi.useFakeTimers () |> ignore
+
+                    try
+                        let removal = removePathWithRetriesAsync removePathAsync targetPath
+                        do! Vitest.vi.advanceTimersByTimeAsync (Array.sum defaultRetryDelaysMs)
+                        let! result = removal
+                        Vitest.expect(attempts).toBe (if retried then 3 else 1)
+                        Vitest.expect(Result.isOk result).toBe retried
+                    finally
+                        Vitest.vi.useRealTimers () |> ignore
                 }
-
-                match! removePathWithRetriesAsync removePathAsync targetPath with
-                | Error error -> failwith error.Message
-                | Ok() -> Vitest.expect(attempts).toBe (3)
-            }
-        )
+            )
 
         Vitest.test (
             "retryWhileTransientAsync stops at the first error that is not transient",

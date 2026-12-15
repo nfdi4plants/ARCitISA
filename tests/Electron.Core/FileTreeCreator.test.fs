@@ -97,7 +97,6 @@ Vitest.describe (
                 for relativePath, expectedIgnored in cases do
                     let name = PathHelpers.getNameFromPath relativePath
                     Vitest.expect(ignored name relativePath false).toBe expectedIgnored
-
                     Vitest.expect(FileWatcherConfig.isFileWatcherPathIgnored relativePath).toBe expectedIgnored
         )
 

@@ -6,7 +6,8 @@ open Arcitisa.Electron.Shared.FileIOTypes
 open Fable.Core
 open Main.Bindings
 
-/// Text files above this size get no preview.
+/// The text read limit. readTextDocumentAsync reads no file above it as text. Above it, openFile shows HTML and SVG
+/// as base64, and other files that go through readTextDocumentAsync get no preview.
 let internal maxTextPreviewBytes = 20.0 * 1024.0 * 1024.0
 
 let private binarySniffBytes = 8192

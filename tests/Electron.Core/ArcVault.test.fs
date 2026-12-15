@@ -7531,8 +7531,8 @@ Vitest.describe (
     fun () ->
         let renamingOrClosing = "The ARC is renaming or closing. Try again in a moment."
 
-        /// CanCheckGitStateOnFocus needs a large object index. The empty listing keeps its background build
-        /// from opening a real Git session.
+        // CanCheckGitStateOnFocus needs a large object index. The empty listing keeps its background build
+        // from opening a real Git session.
         let withLifecycleVault (check: ArcVault -> JS.Promise<unit>) =
             TestHelpers.withTempDirectory
                 "arcitisa-lifecycle-"

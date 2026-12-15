@@ -105,10 +105,10 @@ type ArcVault(window: BrowserWindow) as self =
     //I am not sure if performance of calculating changes or precision should be more important. Lets see in the future. Maybe you can add this comment as /// comment on this member?
     /// Dirty marker for unsaved in-memory ARC mutations.
     member val hasUnsavedArcChanges: bool = false with get, private set
-    member this.Sync: SyncService = sync
-    member this.FileTree: FileTreeService = fileTree
-    member this.FileWatcher: FileWatcherService = fileWatcher
-    member this.LargeObjects: LargeObjectsService = largeObjects
+    member _.Sync: SyncService = sync
+    member _.FileTree: FileTreeService = fileTree
+    member _.FileWatcher: FileWatcherService = fileWatcher
+    member _.LargeObjects: LargeObjectsService = largeObjects
 
     /// True while RenameOpenArcRoot runs. The focus handler leaves the watcher alone then.
     member val isRenamingArcRoot: bool = false with get, set
@@ -124,9 +124,10 @@ type ArcVault(window: BrowserWindow) as self =
     member private this.IsRenamingRootOrClosing =
         this.isRenamingArcRoot || this.isCloseRequestPending || this.isCloseApproved
 
-    /// True when the renderer may ask for a revalidation. During a write, a root rename, an initialization or a
-    /// pending close the tree is about to change anyway, so the request is skipped.
-    /// The large object checks and the focus watcher restart use it too, so a change here changes them.
+    /// True when the renderer may ask for a revalidation: an ARC path is set and the window is open. During a write,
+    /// a root rename, an initialization or a pending or approved close, the tree is about to change anyway, so it
+    /// returns false. The large object checks and the focus watcher restart use it too, so a change here changes
+    /// them.
     member private this.CanRevalidateFileTree =
         this.path.IsSome
         && not this.isInitializingArc

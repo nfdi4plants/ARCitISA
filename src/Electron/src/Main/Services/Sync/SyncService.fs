@@ -64,12 +64,13 @@ type SyncService(window: BrowserWindow, vault: VaultContext, context: SyncContex
 
     /// The file versions memory was last in sync with. None until a load or a first scan set it, which only a vault opened without Startup sees.
     member val internal KnownDisk: ArcDiskSnapshot option = None with get, set
-    /// Grows each time a sync changes memory.
+    /// Grows each time a sync or PublishMemoryChange changes memory. Edits from the renderer leave it alone.
     member internal _.ArcRevision = arcRevision
-    /// The revision at which a sync last changed each file. A DataMap counts as its parent workbook through resolveArcPreviewPath, because one page edits both.
+    /// The revision at which a sync or PublishMemoryChange last changed each file. A DataMap counts as its parent workbook through resolveArcPreviewPath, because one page edits both.
     member internal _.FileRevisions = fileRevisions
 
-    /// Forgets the disk baseline and the file revisions after a failed initialization. Ownership is left as it is.
+    /// Forgets the disk baseline and the revisions after a failed initialization, and clears the last sync failure.
+    /// It leaves ownership as it is.
     member internal this.ResetDiskBaseline() =
         this.KnownDisk <- None
         lastSyncFailed <- false

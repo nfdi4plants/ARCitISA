@@ -428,48 +428,66 @@ Vitest.describe (
         )
 )
 
+type private ReadOnlyFile = {
+    Name: string
+    Bytes: byte[]
+    Encoding: TextFileEncoding
+    Reason: TextReadOnlyReason option
+}
+
 Vitest.describe (
     "saveTextFileAsync read-only rules",
     fun () ->
-        let lowSurrogateFile = [| 0xFFuy; 0xFEuy; 0x61uy; 0uy; 0uy; 0xD8uy; 0x62uy; 0uy |]
+        let loneSurrogateFile = [| 0xFFuy; 0xFEuy; 0x61uy; 0uy; 0uy; 0xD8uy; 0x62uy; 0uy |]
 
         // Each file opens read-only or not at all. The request claims the encoding and hash of an editable file,
         // as a renderer with stale state would send them. The reason is None for a file that does not open.
-        for name, bytes, encoding, reason in
+        for file in
             [
-                "a file that is not valid UTF-8",
-                [| 0x63uy; 0x61uy; 0x66uy; 0xE9uy |],
-                TextFileEncoding.Utf8,
-                Some TextReadOnlyReason.NotUtf8
-                "a UTF-16 file with a lone surrogate",
-                lowSurrogateFile,
-                TextFileEncoding.Utf16LE,
-                Some TextReadOnlyReason.InvalidUtf16
-                "a file larger than 5 MB",
-                TestHelpers.utf8 (String.replicate (6 * 1024 * 1024) "a"),
-                TextFileEncoding.Utf8,
-                Some TextReadOnlyReason.TooLargeToEdit
-                "a file with binary content", [| 0x61uy; 0uy; 0x62uy |], TextFileEncoding.Utf8, None
+                {
+                    Name = "a file that is not valid UTF-8"
+                    Bytes = [| 0x63uy; 0x61uy; 0x66uy; 0xE9uy |]
+                    Encoding = TextFileEncoding.Utf8
+                    Reason = Some TextReadOnlyReason.NotUtf8
+                }
+                {
+                    Name = "a UTF-16 file with a lone surrogate"
+                    Bytes = loneSurrogateFile
+                    Encoding = TextFileEncoding.Utf16LE
+                    Reason = Some TextReadOnlyReason.InvalidUtf16
+                }
+                {
+                    Name = "a file larger than 5 MB"
+                    Bytes = TestHelpers.utf8 (String.replicate (6 * 1024 * 1024) "a")
+                    Encoding = TextFileEncoding.Utf8
+                    Reason = Some TextReadOnlyReason.TooLargeToEdit
+                }
+                {
+                    Name = "a file with binary content"
+                    Bytes = [| 0x61uy; 0uy; 0x62uy |]
+                    Encoding = TextFileEncoding.Utf8
+                    Reason = None
+                }
             ] do
             for overwrite in [ false; true ] do
                 Vitest.test (
-                    $"refuses {name} with overwrite {overwrite} and keeps it",
+                    $"refuses {file.Name} with overwrite {overwrite} and keeps it",
                     fun () ->
                         withDirectory (fun dir -> promise {
                             let path = join [| dir; "a.txt" |]
-                            do! TestHelpers.writeBufferAsync path bytes
+                            do! TestHelpers.writeBufferAsync path file.Bytes
 
                             let! result =
                                 saveTextFileAsync
                                     dir
-                                    (saveRequest "a.txt" "mine" encoding (Some(sha256Hex bytes)) overwrite)
+                                    (saveRequest "a.txt" "mine" file.Encoding (Some(sha256Hex file.Bytes)) overwrite)
 
-                            match reason with
+                            match file.Reason with
                             | Some reason -> expectRefusedWith reason result
                             | None -> expectRefused result
 
                             let! onDisk = readBytesAsync path
-                            Vitest.expect(sha256Hex onDisk).toBe (sha256Hex bytes)
+                            Vitest.expect(sha256Hex onDisk).toBe (sha256Hex file.Bytes)
                         })
                 )
 

@@ -166,35 +166,27 @@ let private withPreviewFile (name: string) (content: string) (check: string -> J
         do! check filePath
     })
 
-/// A sparse file of the given size. The bytes are zeros and the test never reads them.
-let private withSizedPreviewFile (name: string) (sizeBytes: float) (check: string -> JS.Promise<unit>) =
-    withPreviewFile
-        name
-        ""
-        (fun path -> promise {
-            do! TestHelpers.truncateFileAsync path sizeBytes
-            do! check path
-        })
-
-let private megabytes (count: int) = float count * 1024.0 * 1024.0
-
 Vitest.describe (
     "readTextDocumentAsync for the preview",
     fun () ->
         Vitest.test (
             "reports a text file above 20 MB as too large",
             fun () ->
-                withSizedPreviewFile
+                let size = 21.0 * 1024.0 * 1024.0
+
+                withPreviewFile
                     "big.txt"
-                    (megabytes 21)
+                    ""
                     (fun path -> promise {
+                        // truncateFileAsync makes a 21 MB file of zeros.
+                        do! TestHelpers.truncateFileAsync path size
                         let! dto, _ = readTextDocumentAsync path "big.txt"
 
                         Vitest
                             .expect(dto.noPreview)
                             .toEqual (
                                 Some {|
-                                    sizeBytes = megabytes 21
+                                    sizeBytes = size
                                     reason = NoPreviewReason.TooLarge
                                 |}
                             )

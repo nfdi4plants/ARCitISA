@@ -157,10 +157,6 @@ module PathHelpers =
         |> getFileName
         |> pathMatchesAny protectedDeleteTargetNames
 
-    let pathExistsInSnapshot (existingPaths: string seq) (targetPath: string) =
-        existingPaths
-        |> Seq.exists (fun existingPath -> pathsEqualCaseInsensitive existingPath targetPath)
-
 /// Shared ordering for directory entry names, so listings do not depend on readdir order.
 [<RequireQualifiedAccess>]
 module PathOrder =

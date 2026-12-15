@@ -53,18 +53,6 @@ let isRootFolderPath (rootFolderName: string) (candidateRelativePath: string) =
     | [| candidateRoot |] -> PathHelpers.pathsEqualCaseSensitive rootFolderName candidateRoot
     | _ -> false
 
-let isRootFolderForTargetPath
-    (createTargetPath: 'Target -> string option)
-    (target: 'Target)
-    (candidateRelativePath: string)
-    =
-    match
-        createTargetPath target |> Option.bind (getNonEmptyPathParts >> Array.tryHead),
-        getNonEmptyPathParts candidateRelativePath
-    with
-    | Some targetRoot, [| candidateRoot |] -> PathHelpers.pathsEqualCaseSensitive targetRoot candidateRoot
-    | _ -> false
-
 let private tryGetRepoRelativePathCore (repoRoot: string) (absolutePath: string) (allowRoot: bool) =
     let normalizedRoot = PathHelpers.normalizePath repoRoot
     let normalizedAbsolutePath = PathHelpers.normalizePath absolutePath

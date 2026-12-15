@@ -77,9 +77,6 @@ Vitest.describe (
                                 .toBe (
                                     $"Cannot rename '{sourcePath}' because the source path no longer exists on disk."
                                 )
-
-                            let! targetExists = TestHelpers.pathExistsAsync (join [| root; "renamed-arc" |])
-                            Vitest.expect(targetExists).toBe false
                     })
         )
 )

@@ -34,14 +34,14 @@ let tests =
         testCase "pathsEqualCaseInsensitive normalizes the paths and ignores letter case"
         <| fun _ ->
             Expect.isTrue
-                (PathHelpers.pathsEqualCaseInsensitive @"C:\Repo\Assays\A" "c:/repo/assays/a/")
-                "Comparison should ignore slash direction, trailing slash, and casing."
+                (PathHelpers.pathsEqualCaseInsensitive @"C:\Repo\Assays\A" " c:/repo/assays/a/ ")
+                "Comparison should ignore surrounding whitespace, slash direction, a trailing slash and casing."
 
         testCase "pathsEqualCaseSensitive normalizes the same way and keeps letter case"
         <| fun _ ->
             Expect.isTrue
-                (PathHelpers.pathsEqualCaseSensitive @"C:\Repo\Assays\A" "C:/Repo/Assays/A/")
-                "Comparison should ignore slash direction and a trailing slash."
+                (PathHelpers.pathsEqualCaseSensitive @"C:\Repo\Assays\A" " C:/Repo/Assays/A/ ")
+                "Comparison should ignore surrounding whitespace, slash direction and a trailing slash."
 
             Expect.isFalse
                 (PathHelpers.pathsEqualCaseSensitive @"C:\Repo\Assays\A" "c:/repo/assays/a/")
