@@ -2,7 +2,6 @@ namespace Renderer.Components.LeftSidebar.FileExplorer
 
 open Fable.Core
 open Feliz
-open Arcitisa.Components
 open Arcitisa.Components.Composite.Actionbar.Types
 open Arcitisa.Components.Primitive.ErrorModal.Context
 open Arcitisa.Components.Primitive.ErrorModal.Types
@@ -95,17 +94,6 @@ type Main =
         // The file tree hosts the note dialog and puts the function that opens it here.
         let createNoteHandle = React.useRef (None: (unit -> unit) option)
 
-        let copyArcPathToClipboard path =
-            promise {
-                try
-                    do! navigator.clipboard.writeText path
-                with ex ->
-                    errorModalCtx.enqueue (
-                        ErrorModalRequest.create ($"Failed to copy path: {ex.Message}", title = "Copy path failed")
-                    )
-            }
-            |> Promise.start
-
         match appStateCtx with
         | Some path ->
             Html.div [
@@ -151,7 +139,7 @@ type Main =
                         prop.children [
                             Arcitisa.Components.Composite.ArcVaultActions.ArcVaultActions.ArcVaultActions(
                                 path,
-                                copyArcPathToClipboard,
+                                FileTreeContextMenu.copyPathToClipboard errorModalCtx.enqueue,
                                 fun () ->
                                     promise {
                                         match! Api.ipcArcVaultApi.openArcFolderInFileExplorer () with

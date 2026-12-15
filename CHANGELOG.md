@@ -37,10 +37,13 @@ Planned as 4.0.0. Upgrading from 3.x: see [Upgrading from ARCitISA 3.x to 4.0](d
 - The rename has affected some user preferences, the clipboard format, temporary files and the Excel add-in manifest. Some preferences reset once, see the upgrade guide. (by @Freymaurer)
 - The changelog and Git diffs use the same close button as files. The DataHub browser does too. (by @Etschbeijer)
 - Closing a file or a page clears the selection in the file explorer. A click on a folder no longer selects it. (by @Etschbeijer)
+- In the file tree's right-click menu, "Copy Path" copies the full path and "Copy Relative Path" the path inside the ARC. Before, "Copy Path" copied the path inside the ARC and "Copy Full Path" the full path. (by @Etschbeijer)
+- In the file tree's right-click menu, "Add Study", "Add Assay", "Add Workflow" and "Add Run" only appear on the ARC name and on their own folder, such as "Add Assay" on the assays folder. (by @Etschbeijer)
 
 ### 🐛 Fixed
 
 - Opening one image after another no longer shows the dimensions and additional info of the first image. (by @Etschbeijer)
+- When "Copy Path" or "Copy Relative Path" in the file tree cannot write to the clipboard, an error message says so. (by @Etschbeijer)
 
 ## 3.4.0 - 2026-12-08
 

@@ -14111,6 +14111,16 @@ let private historyDependencies listRevisions = {
         listRefs = fun _ -> promise { return Ok(succeeded refs) }
         getStoragePolicySettings = fun _ -> promise { return Ok(succeeded (lfsSettings 3 true)) }
         listRevisions = listRevisions
+        refreshSynchronization = fun _ -> promise { return Ok(succeeded cleanStatus.Synchronization.Value) }
+        synchronize =
+            fun _ -> promise {
+                let unchanged = {
+                    operation cleanStatus.Synchronization.Value with
+                        Effect = OperationEffectDto.Unchanged None
+                }
+
+                return Ok(OperationResultDto.Succeeded unchanged)
+            }
 }
 
 let private servingPage (page: RevisionPageDto) =
@@ -14142,6 +14152,18 @@ let private loadMoreWith (deps: GitDependencies) (state: GitState) = promise {
 
     return requesting, current
 }
+
+/// Runs a write and applies its completion, including the refresh that follows a successful write.
+let private writeWith (writeRequest: WriteRequest) (deps: GitDependencies) (state: GitState) = promise {
+    let requesting, requestCmd = update deps ignore (WriteRequested writeRequest) state
+    let! messages = collectWriteMessages requestCmd
+
+    match messages with
+    | [| (WriteCompleted _ as message) |] -> return fst (update deps ignore message requesting)
+    | _ -> return failwith "Expected write completion message."
+}
+
+let private fetchWith = writeWith Fetch
 
 let private commitIds (state: GitState) =
     state.History |> Option.map (fun history -> history.Commits |> Array.map _.Id)
@@ -14238,12 +14260,12 @@ Vitest.describe (
                 let! first = refreshWith deps openArcState
                 let! requesting, loaded = loadMoreWith deps first
 
-                Vitest.expect(requesting.History.Value.IsLoadingMore).toBe true
+                Vitest.expect(requesting.History.Value.NextRequest.IsSome).toBe true
                 Vitest.expect(requests.[1].Cursor).toEqual (Some "cursor-1")
                 Vitest.expect(requests.[1].Limit).toBe HistoryPageSize
                 Vitest.expect(commitIds loaded).toEqual (Some [| "c3"; "c2"; "c1" |])
                 Vitest.expect(loaded.History.Value.NextCursor).toEqual None
-                Vitest.expect(loaded.History.Value.IsLoadingMore).toBe false
+                Vitest.expect(loaded.History.Value.NextRequest).toEqual None
             }
         )
 
@@ -14253,14 +14275,7 @@ Vitest.describe (
                 let! complete = refreshWith (servingPage (historyPage [ "c1" ] None)) openArcState
                 let! partial = refreshWith (servingPage (historyPage [ "c1" ] (Some "cursor-1"))) openArcState
 
-                let loading = {
-                    partial with
-                        History =
-                            Some {
-                                partial.History.Value with
-                                    IsLoadingMore = true
-                            }
-                }
+                let loading, _ = update defaultDependencies ignore HistoryLoadMoreRequested partial
 
                 for state in [ complete; loading ] do
                     let next, cmd = update defaultDependencies ignore HistoryLoadMoreRequested state
@@ -14289,13 +14304,13 @@ Vitest.describe (
                 let! _, failedLoad = loadMoreWith deps first
                 let history = failedLoad.History.Value
 
-                Vitest.expect(history.IsLoadingMore).toBe false
+                Vitest.expect(history.NextRequest).toEqual None
                 Vitest.expect(history.LoadError.Value.Contains "network down").toBe true
                 Vitest.expect(history.Commits).toEqual first.History.Value.Commits
                 Vitest.expect(history.NextCursor).toEqual (Some "cursor-1")
 
                 let retrying, _ = update deps ignore HistoryLoadMoreRequested failedLoad
-                Vitest.expect(retrying.History.Value.IsLoadingMore).toBe true
+                Vitest.expect(retrying.History.Value.NextRequest.IsSome).toBe true
                 Vitest.expect(retrying.History.Value.LoadError).toEqual None
             }
         )
@@ -14304,20 +14319,31 @@ Vitest.describe (
             "a late page for another ARC session or another cursor is ignored",
             fun () -> promise {
                 let! state = refreshWith (servingPage (historyPage [ "c1" ] (Some "cursor-1"))) openArcState
+                let pending, _ = update defaultDependencies ignore HistoryLoadMoreRequested state
+                let request = pending.History.Value.NextRequest.Value
                 let page = historyPage [ "c0" ] None
 
                 let otherSession, _ =
                     update
                         defaultDependencies
                         ignore
-                        (HistoryPageLoaded(state.ArcSessionId + 1, "cursor-1", Ok page))
-                        state
+                        (HistoryPageLoaded(pending.ArcSessionId + 1, request, Ok page))
+                        pending
+
+                let otherCursorRequest = {
+                    request with
+                        Cursor = Some "cursor-0"
+                }
 
                 let otherCursor, _ =
-                    update defaultDependencies ignore (HistoryPageLoaded(state.ArcSessionId, "cursor-0", Ok page)) state
+                    update
+                        defaultDependencies
+                        ignore
+                        (HistoryPageLoaded(pending.ArcSessionId, otherCursorRequest, Ok page))
+                        pending
 
-                Vitest.expect(otherSession).toEqual state
-                Vitest.expect(otherCursor).toEqual state
+                Vitest.expect(otherSession).toEqual pending
+                Vitest.expect(otherCursor).toEqual pending
             }
         )
 
@@ -14326,6 +14352,7 @@ Vitest.describe (
             fun () -> promise {
                 let! first = refreshWith (servingPage (historyPage [ "c3"; "c2" ] (Some "cursor-1"))) openArcState
                 let pending, _ = update defaultDependencies ignore HistoryLoadMoreRequested first
+                let pendingRequest = pending.History.Value.NextRequest.Value
 
                 let! replaced = refreshWith (servingPage (historyPage [ "c4"; "c3" ] (Some "cursor-9"))) pending
 
@@ -14333,17 +14360,17 @@ Vitest.describe (
                     update
                         defaultDependencies
                         ignore
-                        (HistoryPageLoaded(replaced.ArcSessionId, "cursor-1", Ok(historyPage [ "c1" ] None)))
+                        (HistoryPageLoaded(replaced.ArcSessionId, pendingRequest, Ok(historyPage [ "c1" ] None)))
                         replaced
 
-                Vitest.expect(pending.History.Value.IsLoadingMore).toBe true
-                Vitest.expect(replaced.History.Value.IsLoadingMore).toBe false
+                Vitest.expect(pending.History.Value.NextRequest.IsSome).toBe true
+                Vitest.expect(replaced.History.Value.NextRequest).toEqual None
                 Vitest.expect(commitIds afterLatePage).toEqual (Some [| "c4"; "c3" |])
             }
         )
 
         Vitest.test (
-            "a refresh whose page equals the head of the list keeps the commits loaded further down",
+            "a refresh with an unchanged first page keeps later pages and the pending load",
             fun () -> promise {
                 let deps =
                     historyDependencies (fun request ->
@@ -14354,10 +14381,13 @@ Vitest.describe (
 
                 let! first = refreshWith deps openArcState
                 let! _, loaded = loadMoreWith deps first
-                let! refreshed = refreshWith deps loaded
+                let pending, _ = update defaultDependencies ignore HistoryLoadMoreRequested loaded
+                let pendingRequest = pending.History.Value.NextRequest.Value
+                let! refreshed = refreshWith deps pending
 
                 Vitest.expect(commitIds refreshed).toEqual (Some [| "c3"; "c2"; "c1"; "c0" |])
                 Vitest.expect(refreshed.History.Value.NextCursor).toEqual (Some "cursor-2")
+                Vitest.expect(refreshed.History.Value.NextRequest).toEqual (Some pendingRequest)
             }
         )
 
@@ -14381,6 +14411,244 @@ Vitest.describe (
                 Vitest.expect(commitIds newTip).toEqual (Some [| "c3"; "c2" |])
                 Vitest.expect(newTip.History.Value.NextCursor).toEqual (Some "cursor-9")
                 Vitest.expect(changedPublication.History.Value.Commits.[0].IsLocalOnly).toBe true
+            }
+        )
+
+        Vitest.test (
+            "a fetch with an unchanged first page discards later pages so load more shows new branch labels",
+            fun () -> promise {
+                let deps = servingPage (historyPage [ "c3"; "c2" ] (Some "cursor-1"))
+                let! first = refreshWith deps openArcState
+                let! _, loaded = loadMoreWith (servingPage (historyPage [ "c1" ] (Some "cursor-2"))) first
+                Vitest.expect(commitIds loaded).toEqual (Some [| "c3"; "c2"; "c1" |])
+
+                let! fetched = fetchWith deps loaded
+
+                Vitest.expect(commitIds fetched).toEqual (Some [| "c3"; "c2" |])
+                Vitest.expect(fetched.History.Value.NextCursor).toEqual (Some "cursor-1")
+                Vitest.expect(fetched.History.Value.NextRequest).toEqual None
+
+                let refreshedOlderPage: RevisionPageDto = {
+                    Revisions = [|
+                        commitEntry "c1" PublicationStateDto.Published [| remoteBranch "release" |]
+                    |]
+                    NextCursor = Some "cursor-2"
+                }
+
+                let! _, reloaded = loadMoreWith (servingPage refreshedOlderPage) fetched
+
+                let olderCommit =
+                    reloaded.History.Value.Commits |> Array.find (fun commit -> commit.Id = "c1")
+
+                Vitest.expect(olderCommit.Branches |> Array.map _.RefName).toEqual [| "origin/release" |]
+            }
+        )
+
+        Vitest.test (
+            "an up-to-date pull, push or save with upload discards older pages even when HEAD stays put",
+            fun () -> promise {
+                let deps = {
+                    servingPage (historyPage [ "c3"; "c2" ] (Some "cursor-1")) with
+                        createRevision = fun _ -> promise { return Ok(succeeded "c3") }
+                }
+
+                let! first = refreshWith deps openArcState
+                let! _, loaded = loadMoreWith (servingPage (historyPage [ "c1" ] None)) first
+
+                let save =
+                    prepareCommitSelection {
+                        Message = "Save"
+                        Paths = [| "notes.txt" |]
+                    }
+
+                for request in
+                    [
+                        Pull GitUpdateAcceptance.RequirePreview
+                        Push GitUpdateAcceptance.RequirePreview
+                        PrimarySave save
+                    ] do
+                    let! synced = writeWith request deps loaded
+                    Vitest.expect(synced.ErrorNotice).toEqual None
+                    Vitest.expect(synced.History).toEqual first.History
+            }
+        )
+
+        Vitest.test (
+            "a pull that needs confirmation or reports a workspace change discards the old pages",
+            fun () -> promise {
+                let deps = servingPage (historyPage [ "c3"; "c2" ] (Some "cursor-1"))
+                let! first = refreshWith deps openArcState
+                let! _, loaded = loadMoreWith (servingPage (historyPage [ "c1" ] None)) first
+
+                let pullWith failure =
+                    let failing = {
+                        deps with
+                            synchronize = fun _ -> promise { return Ok(OperationResultDto.Failed failure) }
+                    }
+
+                    writeWith (Pull GitUpdateAcceptance.RequirePreview) failing loaded
+
+                let preview = {
+                    makeFailure Conflict VersionControlCodes.UpdateWouldCreateConflictSession "Confirm merge" None [||] with
+                        RevisionEvidence = [|
+                            {
+                                Label = "observed_target"
+                                Revision = "new-target"
+                            }
+                        |]
+                }
+
+                let! confirmation = pullWith preview
+                Vitest.expect(confirmation.PendingConfirmation.IsSome).toBe true
+                Vitest.expect(confirmation.History).toEqual first.History
+
+                let changed = {
+                    makeFailure Timeout "inspection_timeout" "Inspection timed out" None [||] with
+                        StateChanged = true
+                }
+
+                let! failed = pullWith changed
+                Vitest.expect(failed.ErrorNotice).toEqual (Some(failureMessage changed))
+                Vitest.expect(failed.History).toEqual first.History
+            }
+        )
+
+        Vitest.test (
+            "a page requested before a fetch cannot replace a new load for the same cursor",
+            fun () -> promise {
+                let deps = servingPage (historyPage [ "c3"; "c2" ] (Some "cursor-1"))
+                let! first = refreshWith deps openArcState
+                let pending, _ = update deps ignore HistoryLoadMoreRequested first
+                let preFetchRequest = pending.History.Value.NextRequest.Value
+
+                let! reset = fetchWith deps pending
+                Vitest.expect(reset.History.Value.NextRequest).toEqual None
+
+                let reloadDeps = {
+                    deps with
+                        newOperationId = fun () -> "reload"
+                }
+
+                let loading, _ = update reloadDeps ignore HistoryLoadMoreRequested reset
+                let reloadRequest = loading.History.Value.NextRequest.Value
+
+                let afterLatePage, _ =
+                    update
+                        deps
+                        ignore
+                        (HistoryPageLoaded(loading.ArcSessionId, preFetchRequest, Ok(historyPage [ "stale" ] None)))
+                        loading
+
+                Vitest.expect(preFetchRequest.Cursor).toEqual reloadRequest.Cursor
+                Vitest.expect(preFetchRequest.OperationId).not.toBe reloadRequest.OperationId
+                Vitest.expect(afterLatePage).toEqual loading
+            }
+        )
+
+        Vitest.test (
+            "a successful fetch with a failed history read discards stale history and shows the error",
+            fun () -> promise {
+                let deps =
+                    historyDependencies (fun _ -> promise {
+                        return Ok(failed NotFound "history_unavailable" "The history is gone")
+                    })
+
+                let! loaded = refreshWith (servingPage (historyPage [ "c2"; "c1" ] (Some "cursor-1"))) openArcState
+                let pending, _ = update deps ignore HistoryLoadMoreRequested loaded
+                let! afterFetch = fetchWith deps pending
+                let history = afterFetch.History.Value
+
+                Vitest.expect(commitIds afterFetch).toEqual (Some [||])
+                Vitest.expect(history.NextCursor).toEqual None
+                Vitest.expect(history.NextRequest).toEqual None
+                Vitest.expect(history.LoadError.Value.Contains "The history is gone").toBe true
+            }
+        )
+
+        Vitest.test (
+            "fetch and synchronize discard later pages and the pending load even if the refs refresh fails",
+            fun () -> promise {
+                let deps = servingPage (historyPage [ "c3"; "c2" ] (Some "cursor-1"))
+                let! first = refreshWith deps openArcState
+                let! _, loaded = loadMoreWith (servingPage (historyPage [ "c1" ] (Some "cursor-2"))) first
+                let pending, _ = update deps ignore HistoryLoadMoreRequested loaded
+
+                let failingRefs = {
+                    deps with
+                        listRefs = fun _ -> promise { return Error(exn "Cannot refresh refs") }
+                }
+
+                for request in
+                    [
+                        Fetch
+                        Pull GitUpdateAcceptance.RequirePreview
+                        Push GitUpdateAcceptance.RequirePreview
+                    ] do
+                    let! fetched = writeWith request failingRefs pending
+
+                    Vitest.expect(fetched.ErrorNotice.Value.Contains "Cannot refresh refs").toBe true
+                    Vitest.expect(fetched.History).toEqual first.History
+
+                    let! refreshed = refreshWith deps fetched
+                    Vitest.expect(refreshed.History).toEqual first.History
+            }
+        )
+
+        Vitest.test (
+            "a failed session read or rejected refresh after fetch keeps History visible with the error",
+            fun () -> promise {
+                let deps = servingPage (historyPage [ "c3"; "c2" ] (Some "cursor-1"))
+                let! first = refreshWith deps openArcState
+                let! _, loaded = loadMoreWith (servingPage (historyPage [ "c1" ] (Some "cursor-2"))) first
+                let pending, _ = update deps ignore HistoryLoadMoreRequested loaded
+
+                let rejectingStatus = {
+                    deps with
+                        getStatus = fun _ -> promise { return failwith "Cannot refresh status" }
+                }
+
+                let failingSession = {
+                    deps with
+                        getSessionInfo = fun _ -> promise { return Error(exn "Cannot open session") }
+                }
+
+                for failure, message in
+                    [
+                        rejectingStatus, "Cannot refresh status"
+                        failingSession, "Cannot open session"
+                    ] do
+                    let! fetched = fetchWith failure pending
+
+                    Vitest.expect(fetched.ErrorNotice.Value.Contains message).toBe true
+                    let history = fetched.History.Value
+                    Vitest.expect(history.Commits).toEqual [||]
+                    Vitest.expect(history.NextCursor).toEqual None
+                    Vitest.expect(history.NextRequest).toEqual None
+                    Vitest.expect(history.LoadError.Value.Contains message).toBe true
+
+                    let! recovered = refreshWith deps fetched
+                    Vitest.expect(recovered.History).toEqual first.History
+            }
+        )
+
+        Vitest.test (
+            "a failed fetch keeps the cached history",
+            fun () -> promise {
+                let! first = refreshWith (servingPage (historyPage [ "c2" ] (Some "cursor-1"))) openArcState
+                let! _, loaded = loadMoreWith (servingPage (historyPage [ "c1" ] None)) first
+
+                let failingFetchDeps = {
+                    defaultDependencies with
+                        refreshSynchronization =
+                            fun _ -> promise {
+                                return Ok(failed NotFound "fetch_unavailable" "The fetch is unavailable")
+                            }
+                }
+
+                let! afterFetch = fetchWith failingFetchDeps loaded
+
+                Vitest.expect(afterFetch.History).toEqual loaded.History
+                Vitest.expect(afterFetch.ErrorNotice.Value.Contains "The fetch is unavailable").toBe true
             }
         )
 

@@ -5,6 +5,7 @@ open Renderer.Context.LfsActivityContext
 open Renderer.Components.LeftSidebar.FileExplorer.Helper
 open Renderer.Components.LeftSidebar.FileExplorer.FileTreeContextMenu
 open Arcitisa.Components.Page.FileExplorer.Types
+open Arcitisa.Components.Primitive.ErrorModal.Types
 open Arcitisa.Components.Shared
 open Arcitisa.Electron.Shared.FileIOTypes
 open Vitest
@@ -262,6 +263,85 @@ Vitest.describe (
         )
 
         Vitest.test (
+            "Copy Path copies the full path and Copy Relative Path the ARC-relative path",
+            fun () -> promise {
+                let written = ResizeArray<string>()
+
+                Vitest.vi.stubGlobal (
+                    "navigator",
+                    box {|
+                        clipboard = {|
+                            writeText =
+                                fun (text: string) ->
+                                    written.Add text
+                                    promise { return () }
+                        |}
+                    |}
+                )
+
+                try
+                    let item = createFileItem "protocol.md" (Some "assays/AssayA/protocol.md")
+                    let menuItems = copyPathContextMenuItems ignore (Some "C:\\arc-root") item
+
+                    Vitest.expect(labels menuItems).toEqual ([| "Copy Path"; "Copy Relative Path" |])
+
+                    for menuItem in menuItems do
+                        menuItem.OnClick()
+
+                    do! Promise.sleep 0
+
+                    Vitest
+                        .expect(written.ToArray())
+                        .toEqual (
+                            [|
+                                "C:/arc-root/assays/AssayA/protocol.md"
+                                "assays/AssayA/protocol.md"
+                            |]
+                        )
+                finally
+                    Vitest.vi.unstubAllGlobals ()
+            }
+        )
+
+        Vitest.test (
+            "a failed clipboard write shows the Copy path failed dialog",
+            fun () -> promise {
+                let errors = ResizeArray<ErrorModalRequest>()
+
+                Vitest.vi.stubGlobal (
+                    "navigator",
+                    box {|
+                        clipboard = {|
+                            writeText = fun (_: string) -> promise { return failwith "Clipboard blocked" }
+                        |}
+                    |}
+                )
+
+                try
+                    let item = createFileItem "protocol.md" (Some "assays/AssayA/protocol.md")
+
+                    let config = {
+                        createContextMenuConfig () with
+                            enqueueError = errors.Add
+                    }
+
+                    let copyPathItem =
+                        createComposedContextMenuItems config item
+                        |> List.find (fun menuItem -> menuItem.Label = "Copy Path")
+
+                    copyPathItem.OnClick()
+
+                    do! Promise.sleep 0
+
+                    Vitest.expect(errors.Count).toEqual (1)
+                    Vitest.expect(errors[0].Title).toEqual ("Copy path failed")
+                    Vitest.expect(errors[0].Message).toEqual ("Failed to copy path: Clipboard blocked")
+                finally
+                    Vitest.vi.unstubAllGlobals ()
+            }
+        )
+
+        Vitest.test (
             "importRevealPaths returns the target and the imported folders only for a completed import",
             fun () ->
                 let reveal result = importRevealPaths result "assays/A"
@@ -326,17 +406,13 @@ Vitest.describe (
                             "Refresh folder"
                             "<divider>"
                             "Copy Path"
-                            "Copy Full Path"
+                            "Copy Relative Path"
                             "<divider>"
                             "New File"
                             "New Folder"
                             "<divider>"
                             "Add DataMap"
                             "<divider>"
-                            "Add Study"
-                            "Add Assay"
-                            "Add Workflow"
-                            "Add Run"
                             "Add Note"
                             "<divider>"
                             "Rename"
@@ -391,6 +467,35 @@ Vitest.describe (
                         |]
                     )
         )
+
+        let arcCreateFolders = [
+            "Study", "studies"
+            "Assay", "assays"
+            "Workflow", "workflows"
+            "Run", "runs"
+        ]
+
+        for label, folder in arcCreateFolders do
+            Vitest.test (
+                $"Add {label} shows only on the ARC root and the top-level {folder} folder",
+                fun () ->
+                    let labelsFor (path: string) =
+                        createFolderItem (PathHelpers.getNameFromPath path) (Some path)
+                        |> arcCreateContextMenuItems ignore ignore
+                        |> labels
+
+                    for path in [ ""; folder ] do
+                        Vitest.expect(labelsFor path).toContain ($"Add {label}")
+
+                    for path in
+                        [
+                            $"{folder}/Entity1"
+                            $"{folder}/Entity1/dataset"
+                            $"data/{folder}"
+                            yield! arcCreateFolders |> List.map snd |> List.filter ((<>) folder)
+                        ] do
+                        Vitest.expect(labelsFor path).not.toContain ($"Add {label}")
+            )
 
         Vitest.test (
             "root import action targets the empty ARC-relative path",
@@ -716,7 +821,7 @@ Vitest.describe (
                             "Open Folder Location"
                             "<divider>"
                             "Copy Path"
-                            "Copy Full Path"
+                            "Copy Relative Path"
                             "<divider>"
                             "Mark Git LFS"
                             "Git LFS: not marked"
