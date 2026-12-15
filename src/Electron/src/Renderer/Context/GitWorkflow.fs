@@ -183,7 +183,8 @@ type GitHistoryState = {
     Commits: GitSidebarCommit[]
     /// The cursor of the next page. None when the list is complete.
     NextCursor: string option
-    IsLoadingMore: bool
+    /// The pending "Load more" request, or None when idle. A fetch can invalidate it without changing the cursor.
+    NextRequest: ListRevisionsRequestDto option
     /// The message of the last load that failed.
     LoadError: string option
 }
@@ -198,7 +199,7 @@ type GitState = {
     /// Whether the version control provider can deduplicate the ARC. None until the check answers or
     /// when it could not tell.
     CanDeduplicateStorage: bool option
-    /// None before the first refresh, and when the provider has no history service or its session cannot be opened.
+    /// None before the first refresh or when the session or its history service is unavailable.
     History: GitHistoryState option
     PendingConfirmation: GitSidebarConfirmationDialog option
     PendingRemoteAction: GitPendingRemoteAction
@@ -621,6 +622,8 @@ let private joinMessages first second =
 type WriteAttemptOutcome =
     | Completed of WriteSuccess
     | FinalizedButRefreshFailed of message: string
+    /// Remote refs may have changed. The refresh may still have returned the first history page.
+    | FetchedButRefreshFailed of history: Result<RevisionPageDto, OperationFailureDto> option * message: string
     | CompletedWithPendingRemoteConfirmation of WriteSuccess * GitSidebarConfirmationDialog * GitPendingRemoteAction
     | CompletedWithPendingRemoteFailure of WriteSuccess * string
     /// Opens the upload dialog. owners Some is a freshly loaded owner list to store and None keeps
@@ -697,7 +700,7 @@ type Msg =
     | ArcPathChanged of ArcRootPath
     | StorageDeduplicationChecked of arcSessionId: int * canDeduplicate: bool
     | HistoryLoadMoreRequested
-    | HistoryPageLoaded of arcSessionId: int * cursor: string * Result<RevisionPageDto, string>
+    | HistoryPageLoaded of arcSessionId: int * request: ListRevisionsRequestDto * Result<RevisionPageDto, string>
     | GitRepositoryInitialized of arcPath: string
     | RefreshRequested
     | RefreshRequestedSilently
@@ -1405,29 +1408,30 @@ let private mapCommit (entry: RevisionEntryDto) : GitSidebarCommit = {
     IsLocalOnly = (entry.Publication = PublicationStateDto.LocalOnly)
 }
 
-/// A first page that starts like the current list keeps the list, so commits loaded further down survive the refreshes
-/// that change nothing. A page without a cursor is the whole history and always replaces the list.
-let private applyHistory (result: Result<RevisionPageDto, OperationFailureDto> option) (model: GitState) =
+let private emptyHistory: GitHistoryState = {
+    Commits = [||]
+    NextCursor = None
+    NextRequest = None
+    LoadError = None
+}
+
+/// Ordinary refreshes keep later pages and any pending load when the first page still matches.
+/// A page without a cursor is the whole history and always replaces the list.
+let private applyHistory
+    (result: Result<RevisionPageDto, OperationFailureDto> option)
+    (history: GitHistoryState option)
+    =
     match result with
     | None -> None
     | Some(Error failure) ->
-        let current =
-            model.History
-            |> Option.defaultValue {
-                Commits = [||]
-                NextCursor = None
-                IsLoadingMore = false
-                LoadError = None
-            }
-
         Some {
-            current with
+            defaultArg history emptyHistory with
                 LoadError = Some(failureMessage failure)
         }
     | Some(Ok page) ->
         let commits = page.Revisions |> Array.map mapCommit
 
-        match model.History with
+        match history with
         | Some current when
             page.NextCursor.IsSome
             && current.Commits.Length >= commits.Length
@@ -1436,10 +1440,9 @@ let private applyHistory (result: Result<RevisionPageDto, OperationFailureDto> o
             Some { current with LoadError = None }
         | _ ->
             Some {
-                Commits = commits
-                NextCursor = page.NextCursor
-                IsLoadingMore = false
-                LoadError = None
+                emptyHistory with
+                    Commits = commits
+                    NextCursor = page.NextCursor
             }
 
 let private applyRefreshResult (refreshResult: GitRefreshResult) (model: GitState) =
@@ -1484,7 +1487,7 @@ let private applyRefreshResult (refreshResult: GitRefreshResult) (model: GitStat
 
     {
         modelWithSettings with
-            History = applyHistory refreshResult.History modelWithSettings
+            History = applyHistory refreshResult.History model.History
             Services = refreshResult.Session |> Result.toOption |> Option.map _.Services
             OriginRemoteRepositoryWebUrl = refreshResult.OriginRemoteRepositoryWebUrl
             RepositoryAvailability = GitRepositoryAvailability.Ready
@@ -1494,10 +1497,22 @@ let private applyRefreshResult (refreshResult: GitRefreshResult) (model: GitStat
             PendingRefreshWarningNotice = None
     }
 
-let private applyWriteSuccessModel model success =
+/// Fetch and synchronize can move branch labels on older commits while the first page stays identical.
+let private prepareHistoryAfterWrite writeRequest (model: GitState) =
+    match writeRequest with
+    | Fetch
+    | Pull _
+    | Push _
+    | PrimarySave _ -> { model with History = None }
+    | _ -> model
+
+let private applyWriteSuccessModel writeRequest model success =
     match success with
     | UnitSuccess success ->
-        let refreshedModel = applyRefreshResult success.Refresh model
+        let refreshedModel =
+            model
+            |> prepareHistoryAfterWrite writeRequest
+            |> applyRefreshResult success.Refresh
 
         let selectionAdjustedModel =
             match success.SelectedChangePath with
@@ -1786,23 +1801,16 @@ let private toResult (call: JS.Promise<Result<OperationResultDto<'T>, exn>>) = p
 
 let private request (deps: GitDependencies) : OperationRequestDto = { OperationId = deps.newOperationId () }
 
-/// One page of the commit list. No cursor asks for the first page.
-let private listRevisionsAsync
-    (deps: GitDependencies)
-    (cursor: string option)
-    : JS.Promise<Result<RevisionPageDto, OperationFailureDto>> =
-    promise {
-        let! result =
-            toResult (
-                deps.listRevisions {
-                    OperationId = deps.newOperationId ()
-                    Cursor = cursor
-                    Limit = HistoryPageSize
-                }
-            )
+let private historyPageRequest (deps: GitDependencies) cursor : ListRevisionsRequestDto = {
+    OperationId = deps.newOperationId ()
+    Cursor = cursor
+    Limit = HistoryPageSize
+}
 
-        return result |> Result.map (fun (outcome, _) -> outcome.Value)
-    }
+let private listRevisionsAsync (deps: GitDependencies) request = promise {
+    let! result = toResult (deps.listRevisions request)
+    return result |> Result.map (fun (outcome, _) -> outcome.Value)
+}
 
 let private refreshAllAsync (deps: GitDependencies) = promise {
     let! sessionResult = toResult (deps.getSessionInfo (request deps))
@@ -1846,7 +1854,7 @@ let private refreshAllAsync (deps: GitDependencies) = promise {
         and! history =
             if session.Services.History then
                 promise {
-                    let! page = listRevisionsAsync deps None
+                    let! page = listRevisionsAsync deps (historyPageRequest deps None)
                     return Some page
                 }
             else
@@ -1891,15 +1899,19 @@ let loadRevisionChangesAsync
     }
 
 /// One more page of the commit list. A rejected call becomes the Error case, so the load never stays pending.
-let private loadHistoryPageCmd (deps: GitDependencies) (arcSessionId: int) (cursor: string) : Cmd<Msg> =
+let private loadHistoryPageCmd
+    (deps: GitDependencies)
+    (arcSessionId: int)
+    (request: ListRevisionsRequestDto)
+    : Cmd<Msg> =
     Cmd.OfPromise.either
-        (fun () -> promise {
-            let! page = listRevisionsAsync deps (Some cursor)
+        (fun request -> promise {
+            let! page = listRevisionsAsync deps request
             return page |> Result.mapError failureMessage
         })
-        ()
-        (fun result -> HistoryPageLoaded(arcSessionId, cursor, result))
-        (fun err -> HistoryPageLoaded(arcSessionId, cursor, Error(string err)))
+        request
+        (fun result -> HistoryPageLoaded(arcSessionId, request, result))
+        (fun err -> HistoryPageLoaded(arcSessionId, request, Error(string err)))
 
 let private versionOf (refreshResult: GitRefreshResult) =
     refreshResult.Status |> Result.toOption |> Option.map _.WorkspaceVersion
@@ -3898,37 +3910,6 @@ let private routedToOutcome (deps: GitDependencies) (routed: RoutedFailure) = pr
     | RoutedFailure.Error message -> return Error message
 }
 
-let private refreshAfterSuccessWithOutcome
-    (deps: GitDependencies)
-    (partial: OperationFailureDto option)
-    (pageChange: GitPageChange)
-    (selectedChangePathOverride: string option option)
-    (warningMessage: string option)
-    (published: bool option)
-    =
-    promise {
-        let! refreshResult = refreshAllAsync deps
-
-        return
-            match refreshResult.Status, refreshErrorMessage refreshResult with
-            | Error failure, _ -> Error(failureMessage failure)
-            | Ok _, Some message -> Error message
-            | Ok _, None ->
-                Ok(
-                    Completed(
-                        UnitSuccess {
-                            Refresh = refreshResult
-                            PageChange = pageChange
-                            SelectedChangePath = selectedChangePathOverride
-                            Warning = warningMessage
-                            Partial = partial
-                            Published = published
-                            ObjectsMissing = None
-                        }
-                    )
-                )
-    }
-
 let private refreshAfterSuccess
     (deps: GitDependencies)
     (partial: OperationFailureDto option)
@@ -3936,10 +3917,34 @@ let private refreshAfterSuccess
     (selectedChangePathOverride: string option option)
     (warningMessage: string option)
     =
-    let combinedWarningMessage =
-        joinMessages warningMessage (partial |> Option.map partialFailureMessage)
+    promise {
+        let! refresh = refreshAllAsync deps
 
-    refreshAfterSuccessWithOutcome deps partial pageChange selectedChangePathOverride combinedWarningMessage None
+        match refreshErrorMessage refresh with
+        | Some message -> return Error message
+        | None ->
+            let success = {
+                unitSuccess refresh with
+                    PageChange = pageChange
+                    SelectedChangePath = selectedChangePathOverride
+                    Warning = joinMessages warningMessage (partial |> Option.map partialFailureMessage)
+                    Partial = partial
+            }
+
+            return Ok(Completed(UnitSuccess success))
+    }
+
+/// Fetch and synchronize can change remote refs even when the subsequent workspace refresh fails.
+let private refreshAfterFetchAsync (deps: GitDependencies) onSuccess = promise {
+    try
+        let! refresh = refreshAllAsync deps
+
+        match refreshErrorMessage refresh with
+        | Some message -> return Ok(FetchedButRefreshFailed(refresh.History, message))
+        | None -> return Ok(onSuccess refresh)
+    with err ->
+        return Ok(FetchedButRefreshFailed(None, string err))
+}
 
 let private completeAfterSynchronizeAsync
     (deps: GitDependencies)
@@ -3947,19 +3952,27 @@ let private completeAfterSynchronizeAsync
     (pendingWarning: string option)
     (published: bool option)
     =
-    promise {
-        if partial |> Option.exists isConflictPartial then
-            return! completeAfterUpdateAsync deps partial pendingWarning
-        else
-            let partialMessage = partial |> Option.map partialFailureMessage
+    if partial |> Option.exists isConflictPartial then
+        completeAfterUpdateAsync deps partial pendingWarning
+    else
+        let partialMessage = partial |> Option.map partialFailureMessage
 
-            let finalWarning =
-                match recoveryOfPartial partial with
-                | None -> joinMessages pendingWarning partialMessage
-                | Some _ -> pendingWarning |> Option.orElse partialMessage
+        let finalWarning =
+            match recoveryOfPartial partial with
+            | None -> joinMessages pendingWarning partialMessage
+            | Some _ -> pendingWarning |> Option.orElse partialMessage
 
-            return! refreshAfterSuccessWithOutcome deps partial GitPageChange.NoChange None finalWarning published
-    }
+        let complete refresh =
+            let success = {
+                unitSuccess refresh with
+                    Partial = partial
+                    Warning = finalWarning
+                    Published = published
+            }
+
+            Completed(UnitSuccess success)
+
+        refreshAfterFetchAsync deps complete
 
 let private acceptanceConfirmation
     (deps: GitDependencies)
@@ -3967,25 +3980,15 @@ let private acceptanceConfirmation
     (action: GitPendingRemoteAction)
     (pendingWarning: string option)
     =
-    promise {
-        let! refreshResult = refreshAllAsync deps
+    let confirm refresh =
+        let success = {
+            unitSuccess refresh with
+                Warning = pendingWarning
+        }
 
-        match refreshResult.Status, refreshErrorMessage refreshResult with
-        | Error failure, _ -> return Error(failureMessage failure)
-        | Ok _, Some message -> return Error message
-        | Ok _, None ->
-            return
-                Ok(
-                    CompletedWithPendingRemoteConfirmation(
-                        UnitSuccess {
-                            unitSuccess refreshResult with
-                                Warning = pendingWarning
-                        },
-                        dialog,
-                        action
-                    )
-                )
-    }
+        CompletedWithPendingRemoteConfirmation(UnitSuccess success, dialog, action)
+
+    refreshAfterFetchAsync deps confirm
 
 /// Runs one library call and hands the outcome and its partial failure on. Failures are
 /// routed structurally.
@@ -4412,7 +4415,12 @@ let private runPushAttemptAsync (deps: GitDependencies) (state: GitState) (accep
 let private runFetchAttemptAsync (deps: GitDependencies) (state: GitState) = promise {
     match requireSynchronization state with
     | Error message -> return Error message
-    | Ok() -> return! simpleWriteAsync deps (fun () -> deps.refreshSynchronization (request deps))
+    | Ok() ->
+        return!
+            runTrackedWriteAsync
+                deps
+                (fun () -> deps.refreshSynchronization (request deps))
+                (fun _ partial -> completeAfterSynchronizeAsync deps partial None None)
 }
 
 /// Primary save commits the exact selection, then synchronizes the workspace. A partial
@@ -5338,6 +5346,7 @@ let private resolveStaleWriteCompletedCmd writeRequest result =
     | Ok(ProvisioningIncomplete(_, message)) -> resolveCloneReplyCmd writeRequest (Error message)
     | Ok(OperationCancelled message) -> resolveCloneReplyCmd writeRequest (Error message)
     | Ok(StaleWorkspaceVersion(message, _)) -> resolveCloneReplyCmd writeRequest (Error message)
+    | Ok(FetchedButRefreshFailed(_, message))
     | Ok(FinalizedButRefreshFailed message) -> resolveCloneReplyCmd writeRequest (Error message)
     | Error message -> resolveCloneReplyCmd writeRequest (Error message)
 
@@ -5532,33 +5541,35 @@ let private updateCore
         match model.History with
         | Some({
                    NextCursor = Some cursor
-                   IsLoadingMore = false
+                   NextRequest = None
                } as history) ->
+            let request = historyPageRequest deps (Some cursor)
+
             {
                 model with
                     History =
                         Some {
                             history with
-                                IsLoadingMore = true
+                                NextRequest = Some request
                                 LoadError = None
                         }
             },
-            loadHistoryPageCmd deps model.ArcSessionId cursor
+            loadHistoryPageCmd deps model.ArcSessionId request
         | _ -> model, Cmd.none
-    | HistoryPageLoaded(arcSessionId, cursor, result) ->
+    | HistoryPageLoaded(arcSessionId, request, result) ->
         match model.History with
-        | Some history when arcSessionId = model.ArcSessionId && history.NextCursor = Some cursor ->
+        | Some history when arcSessionId = model.ArcSessionId && history.NextRequest = Some request ->
             let loaded =
                 match result with
                 | Ok page -> {
                     history with
                         Commits = Array.append history.Commits (page.Revisions |> Array.map mapCommit)
                         NextCursor = page.NextCursor
-                        IsLoadingMore = false
+                        NextRequest = None
                   }
                 | Error message -> {
                     history with
-                        IsLoadingMore = false
+                        NextRequest = None
                         LoadError = Some message
                   }
 
@@ -6807,7 +6818,7 @@ let private updateCore
                      writeRequest,
                      Ok(CompletedWithPendingRemoteConfirmation(success, dialog, pendingRemoteAction))) ->
         let baseModel, pageChange, warningMessage, _, recoveryMessage, _ =
-            applyWriteSuccessModel model success
+            applyWriteSuccessModel writeRequest model success
 
         // The confirmation dialog owns the pending action, so a recovery offer cannot be shown at the same time.
         // Surface its message as a warning until the dialog is resolved.
@@ -6832,7 +6843,7 @@ let private updateCore
         nextModel, applyPageChangeCmd setPageState pageChange
     | WriteCompleted(_, _, writeRequest, Ok(CompletedWithPendingRemoteFailure(success, message))) ->
         let baseModel, pageChange, warningMessage, recovery, _, _ =
-            applyWriteSuccessModel model success
+            applyWriteSuccessModel writeRequest model success
 
         let nextModel = {
             clearBusy baseModel with
@@ -6857,6 +6868,25 @@ let private updateCore
             resolveCloneReplyCmd writeRequest (Error message)
             report
         ]
+    | WriteCompleted(_, _, _, Ok(FetchedButRefreshFailed(history, message))) ->
+        let refreshedHistory =
+            match history with
+            | Some _ -> applyHistory history None
+            | None ->
+                model.History
+                |> Option.map (fun _ -> {
+                    emptyHistory with
+                        LoadError = Some message
+                })
+
+        let nextModel = {
+            writeErrorModel message model with
+                History = refreshedHistory
+                PendingPostMergePush = false
+        }
+
+        nextModel,
+        reportOperationErrorCmd deps model.CurrentLog "Could not refresh Git state after fetching changes" message
     | WriteCompleted(_, _, writeRequest, Ok(FinalizedButRefreshFailed message)) ->
         let nextModel = {
             writeErrorModel message model with
@@ -6868,7 +6898,7 @@ let private updateCore
         nextModel, reportWriteErrorCmd deps model.CurrentLog writeRequest message
     | WriteCompleted(_, _, writeRequest, Ok(Completed success)) ->
         let baseModel, pageChange, warningMessage, recovery, partial, published =
-            applyWriteSuccessModel model success
+            applyWriteSuccessModel writeRequest model success
 
         let nextModel = {
             clearBusy baseModel with
