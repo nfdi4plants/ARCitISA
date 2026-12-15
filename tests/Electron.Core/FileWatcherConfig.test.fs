@@ -120,6 +120,8 @@ Vitest.describe (
                     "Thumbs.db"
                     "desktop.ini"
                     "assays/.DS_Store"
+                    "assays/Thumbs.db"
+                    "studies/desktop.ini"
                     "assays/A1/Thumbs.db"
                     "assays/A1/._isa.assay.xlsx"
                     "studies/S1/desktop.ini"
