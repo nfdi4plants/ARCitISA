@@ -1760,40 +1760,50 @@ Vitest.describe (
                     })
         )
 
-        Vitest.test (
-            "a change between the scan and the initial load still loads in the first sync",
-            fun () ->
-                withTempArc
-                    (fun arc -> arc.AddAssay(ArcAssay("DiskAssay", title = "Old title")))
-                    (fun arcPath -> promise {
-                        let vault = ArcVault(TestHelpers.testWindow ())
-                        vault.path <- Some arcPath
-                        let scanCalls = ref 0
-                        let realScan = vault.Sync.DiskScan
+        // LoadArc scans before it loads, so the known versions are never newer than memory. A change after the scan
+        // shows as a difference in the first sync. A change as the scan starts is in the initial load. A load that ran
+        // before the scan would miss that change, and the first sync would find no difference.
+        for name, changeBeforeScan in
+            [
+                "a change between the scan and the initial load still loads in the first sync", false
+                "a change as the initial scan starts is in the initial load and the first sync loads nothing", true
+            ] do
+            Vitest.test (
+                name,
+                fun () ->
+                    withTempArc
+                        (fun arc -> arc.AddAssay(ArcAssay("DiskAssay", title = "Old title")))
+                        (fun arcPath -> promise {
+                            let vault = ArcVault(TestHelpers.testWindow ())
+                            vault.path <- Some arcPath
+                            let scanCalls = ref 0
+                            let realScan = vault.Sync.DiskScan
 
-                        vault.Sync.DiskScan <-
-                            fun caseInsensitive path -> promise {
-                                scanCalls.Value <- scanCalls.Value + 1
-                                let! snapshot = realScan caseInsensitive path
+                            vault.Sync.DiskScan <-
+                                fun caseInsensitive path -> promise {
+                                    scanCalls.Value <- scanCalls.Value + 1
 
-                                if scanCalls.Value = 1 then
-                                    do! changeAssayOnDisk arcPath "DiskAssay" "Changed after the scan"
+                                    if scanCalls.Value = 1 && changeBeforeScan then
+                                        do! changeAssayOnDisk arcPath "DiskAssay" "Changed on disk"
 
-                                return snapshot
-                            }
+                                    let! snapshot = realScan caseInsensitive path
 
-                        do! vault.LoadArc()
-                        let loadCalls = countLoads vault
+                                    if scanCalls.Value = 1 && not changeBeforeScan then
+                                        do! changeAssayOnDisk arcPath "DiskAssay" "Changed on disk"
 
-                        do! vault.Sync.RequestSync true
+                                    return snapshot
+                                }
 
-                        Vitest.expect(loadCalls.Value).toBe 1
+                            do! vault.LoadArc()
+                            let loadCalls = countLoads vault
 
-                        Vitest
-                            .expect(vault.arc.Value.GetAssay("DiskAssay").Title)
-                            .toEqual (Some "Changed after the scan")
-                    })
-        )
+                            do! vault.Sync.RequestSync true
+
+                            Vitest.expect(loadCalls.Value).toBe (if changeBeforeScan then 0 else 1)
+
+                            Vitest.expect(vault.arc.Value.GetAssay("DiskAssay").Title).toEqual (Some "Changed on disk")
+                        })
+            )
 
         Vitest.test (
             "a change after the initial load loads in the next sync",
