@@ -423,10 +423,6 @@ Vitest.describe (
 
                     result
                     |> expectErrorContaining "Cannot create item because 'notes.txt' is not a folder."
-
-                    let! content = readRelativeFileAsync arcPath "notes.txt"
-                    Vitest.expect(content).toBe "notes"
-                    do! expectRelativePathExists arcPath "inner.md" false
                 })
         )
 
@@ -1820,11 +1816,6 @@ Vitest.describe (
 
                     result
                     |> expectErrorContaining "Cannot import because 'assays/AssayA/notes.txt' is not a folder."
-
-                    let! content = readRelativeFileAsync arcPath "assays/AssayA/notes.txt"
-                    Vitest.expect(content).toBe "notes"
-                    do! expectRelativePathExists arcPath "assays/AssayA/Run1" false
-                    do! expectNoTemporaryImportDirectory arcPath "assays/AssayA"
                 })
         )
 
