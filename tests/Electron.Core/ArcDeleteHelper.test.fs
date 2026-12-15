@@ -738,6 +738,33 @@ Vitest.describe (
         )
 
         Vitest.test (
+            "deleting an assay loads the changed files without a notice",
+            fun () ->
+                withRecordingVault
+                    seedStudyWithAssay
+                    (fun vault sent arcPath -> promise {
+                        let loadCalls = ref 0
+                        let realLoad = vault.Sync.SnapshotLoad
+
+                        vault.Sync.SnapshotLoad <-
+                            fun path ->
+                                loadCalls.Value <- loadCalls.Value + 1
+                                realLoad path
+
+                        do! deleteOrFail vault arcPath "assays/AssayA"
+
+                        // The sync at the end of the delete loads what ARCtrl changed. The renderer blocks input
+                        // after an announced start, so this sync must not announce one.
+                        Vitest.expect(loadCalls.Value).toBeGreaterThan 0
+
+                        Vitest
+                            .expect(sent |> Seq.filter (fun text -> text.Contains "arcSyncStarted") |> Seq.length)
+                            .toBe
+                            0
+                    })
+        )
+
+        Vitest.test (
             "deleting an assay leaves a study that registers it without unsaved edits",
             fun () ->
                 withRecordingVault
