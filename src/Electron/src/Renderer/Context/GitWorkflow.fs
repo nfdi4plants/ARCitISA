@@ -65,6 +65,7 @@ type GitBusyOperation =
     | SavingGitLfsDownloadPreference
     | CreatingBranch
     | SwitchingBranch
+    | SwitchingDataHub
     | InstallingDependency of componentName: string
     | RenamingRepository
     | PruningGitLfsCache
@@ -578,6 +579,7 @@ type WriteRequest =
     | DedupLfsStorage
     | CreateBranch of GitSidebarCreateBranchRequest
     | SwitchBranch of string
+    | SwitchDataHub of DataHubSwitchRequestDto
     | FinalizeMerge
     | AbandonMerge
     | ClearStaleLock
@@ -795,6 +797,7 @@ type GitDependencies = {
     updatePageState: (PageState option -> PageState option) -> unit
     initializeWorkspace: InitializeWorkspaceRequestDto -> JS.Promise<Result<OperationResultDto<string>, exn>>
     bindWorkspace: BindWorkspaceRequestDto -> JS.Promise<Result<OperationResultDto<WorkspaceSessionInfoDto>, exn>>
+    switchDataHub: DataHubSwitchRequestDto -> JS.Promise<Result<OperationResultDto<string>, exn>>
     createRemoteProject: CreateProjectRequest -> JS.Promise<Result<ExploreProjectDto, CreateProjectError>>
     loadPublishOwners: unit -> JS.Promise<Result<PublishOwnersDto, GitLabError>>
     renameOpenArcRoot: string -> JS.Promise<Result<string, string>>
@@ -847,6 +850,7 @@ let busyNoticeFromOperation =
     | GitBusyOperation.SavingGitLfsDownloadPreference -> Some "Saving Git LFS download preference"
     | GitBusyOperation.CreatingBranch -> Some "Creating branch"
     | GitBusyOperation.SwitchingBranch -> Some "Switching branch"
+    | GitBusyOperation.SwitchingDataHub -> Some "Switching DataHUB"
     | GitBusyOperation.InstallingDependency componentName -> Some $"Installing {componentName}"
     | GitBusyOperation.RenamingRepository -> Some "Renaming ARC"
     | GitBusyOperation.PruningGitLfsCache -> Some "Cleaning Git LFS cache"
@@ -1503,7 +1507,8 @@ let private prepareHistoryAfterWrite writeRequest (model: GitState) =
     | Fetch
     | Pull _
     | Push _
-    | PrimarySave _ -> { model with History = None }
+    | PrimarySave _
+    | SwitchDataHub _ -> { model with History = None }
     | _ -> model
 
 let private applyWriteSuccessModel writeRequest model success =
@@ -1693,6 +1698,7 @@ let private titleForWriteRequest =
     | DedupLfsStorage -> "Could not deduplicate large files"
     | CreateBranch _ -> "Could not create branch"
     | SwitchBranch _ -> "Could not switch branch"
+    | SwitchDataHub _ -> "Could not switch DataHUB"
     | FinalizeMerge -> "Could not finalize merge"
     | AbandonMerge -> "Could not abandon merge"
     | ClearStaleLock -> "Could not clear the stale lock"
@@ -1812,19 +1818,20 @@ let private listRevisionsAsync (deps: GitDependencies) request = promise {
     return result |> Result.map (fun (outcome, _) -> outcome.Value)
 }
 
+let private failedRefresh failure : GitRefreshResult = {
+    Session = Error failure
+    Status = Error failure
+    Refs = Error failure
+    LfsSettings = Error failure
+    OriginRemoteRepositoryWebUrl = None
+    History = None
+}
+
 let private refreshAllAsync (deps: GitDependencies) = promise {
     let! sessionResult = toResult (deps.getSessionInfo (request deps))
 
     match sessionResult with
-    | Error failure ->
-        return {
-            Session = Error failure
-            Status = Error failure
-            Refs = Error failure
-            LfsSettings = Error failure
-            OriginRemoteRepositoryWebUrl = None
-            History = None
-        }
+    | Error failure -> return failedRefresh failure
     | Ok(sessionOutcome, _) ->
         let session = sessionOutcome.Value
         // The session info runs first because it decides whether the repository URL and history
@@ -4658,6 +4665,46 @@ let private runSwitchBranchAttemptAsync (deps: GitDependencies) (state: GitState
                 (fun _ partial -> refreshAfterSuccess deps partial GitPageChange.Clear (Some None) None)
 }
 
+/// Publication has finished when the switch returns. Even a failed refresh
+/// must leave the sidebar pointing at the new project.
+let private runSwitchDataHubAttemptAsync (deps: GitDependencies) (switchRequest: DataHubSwitchRequestDto) =
+    runTrackedWriteAsync
+        deps
+        (fun () ->
+            deps.switchDataHub {
+                switchRequest with
+                    OperationId = deps.newOperationId ()
+            }
+        )
+        (fun outcome partial -> promise {
+            let! refresh = promise {
+                try
+                    return! refreshAllAsync deps
+                with error ->
+                    return failedRefresh (transportFailure error.Message)
+            }
+
+            let warning =
+                refreshErrorMessage refresh
+                |> Option.map (fun message ->
+                    $"Switched to {outcome.Value}, but the sidebar could not refresh. {message}"
+                )
+                |> joinMessages (partial |> Option.map partialFailureMessage)
+
+            let success = {
+                unitSuccess {
+                    refresh with
+                        OriginRemoteRepositoryWebUrl = Some outcome.Value
+                } with
+                    Warning =
+                        outcome.Warnings
+                        |> Array.fold (fun text item -> joinMessages text (Some item.Message)) warning
+                    Partial = partial
+            }
+
+            return Ok(Completed(UnitSuccess success))
+        })
+
 let private materializePendingAfterFinalizeAsync
     (deps: GitDependencies)
     (downloadLargeFiles: bool)
@@ -4955,6 +5002,7 @@ let private executeWriteAttemptOnce
         | DedupLfsStorage -> return! simpleWriteAsync deps (fun () -> deps.deduplicateStorage (request deps))
         | CreateBranch branchRequest -> return! runCreateBranchAttemptAsync deps state branchRequest
         | SwitchBranch refName -> return! runSwitchBranchAttemptAsync deps state refName
+        | SwitchDataHub switchRequest -> return! runSwitchDataHubAttemptAsync deps switchRequest
         | FinalizeMerge -> return! runFinalizeMergeAttemptAsync deps state
         | AbandonMerge -> return! runAbandonMergeAttemptAsync deps state
         | ClearStaleLock -> return! runClearStaleLockAttemptAsync deps
@@ -4977,6 +5025,7 @@ let private replaysAfterStaleToken =
     | Pull _
     | Push(GitUpdateAcceptance.Accepted _)
     | SwitchBranch _
+    | SwitchDataHub _
     | FinalizeMerge
     | AbandonMerge -> false
     | _ -> true
@@ -5303,6 +5352,7 @@ let private busyOperationForWriteRequest =
     | DedupLfsStorage -> GitBusyOperation.DeduplicatingGitLfsStorage
     | CreateBranch _ -> GitBusyOperation.CreatingBranch
     | SwitchBranch _ -> GitBusyOperation.SwitchingBranch
+    | SwitchDataHub _ -> GitBusyOperation.SwitchingDataHub
     | FinalizeMerge -> GitBusyOperation.FinalizingMerge
     | AbandonMerge -> GitBusyOperation.AbandoningMerge
     | ClearStaleLock -> GitBusyOperation.ClearingStaleLock
@@ -6638,7 +6688,11 @@ let private updateCore
         let nextModel = {
             clearBusy model with
                 ErrorNotice = None
-                WarningNotice = Some "Git operation cancelled."
+                // A canceled switch can leave a new project. The message includes its address.
+                WarningNotice =
+                    match writeRequest with
+                    | SwitchDataHub _ -> Some message
+                    | _ -> Some "Git operation cancelled."
                 PendingPostMergePush = false
         }
 
@@ -6926,7 +6980,8 @@ let private updateCore
                 ProvisionedRemote =
                     match writeRequest with
                     | Push _
-                    | PrimarySave _ -> None
+                    | PrimarySave _
+                    | SwitchDataHub _ -> None
                     | _ -> model.ProvisionedRemote
         }
 

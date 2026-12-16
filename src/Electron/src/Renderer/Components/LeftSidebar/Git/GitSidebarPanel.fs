@@ -21,6 +21,7 @@ let private isCancellableBusyOperation (busyOperation: Renderer.Context.GitWorkf
     | Renderer.Context.GitWorkflow.GitBusyOperation.PullingFromRemote
     | Renderer.Context.GitWorkflow.GitBusyOperation.PushingToRemote
     | Renderer.Context.GitWorkflow.GitBusyOperation.CloningRepository _ -> true
+    | Renderer.Context.GitWorkflow.GitBusyOperation.SwitchingDataHub -> true
     | _ -> false
 
 /// One background item per running file tree action. The label names the kind and the folder or file. The detail

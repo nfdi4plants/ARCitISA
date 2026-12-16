@@ -128,6 +128,7 @@ type private FakeDiffClient() =
         updatePageState = fun update -> this.UpdatePageState update
         initializeWorkspace = fun _ -> never "initializeWorkspace"
         bindWorkspace = fun _ -> never "bindWorkspace"
+        switchDataHub = fun _ -> never "switchDataHub"
         createRemoteProject = fun _ -> never "createRemoteProject"
         loadPublishOwners = fun () -> never "loadPublishOwners"
         renameOpenArcRoot = fun _ -> never "renameOpenArcRoot"
