@@ -283,6 +283,39 @@ Vitest.describe (
         )
 
         Vitest.test (
+            "changes during the LFS transfer stop the switch before project creation",
+            fun () ->
+                withRepos (fun f -> promise {
+                    let duringDownload change = promise {
+                        let mutable changed = false
+
+                        let onProgress (progress: OperationProgress) =
+                            if not changed && progress.PhaseCode = "lfs-history-download" then
+                                change ()
+                                changed <- true
+
+                        let! result = run f (OperationContext.create "switch" OperationCancellation.none onProgress)
+                        Vitest.expect(changed).toBe true
+                        Vitest.expect(f.Created.Count).toBe 0
+                        Vitest.expect(origin f).toBe sourceUrl
+                        return (failureOf result).Code
+                    }
+
+                    let local args = git f.Repo args |> ignore
+                    let! branch = duringDownload (fun () -> local [| "switch"; "-c"; "same-commit" |])
+                    Vitest.expect(branch).toBe "datahub_preview_stale"
+                    local [| "switch"; "research" |]
+
+                    let! remote = duringDownload (fun () -> local [| "config"; "remote.origin.pushurl"; f.Target |])
+                    Vitest.expect(remote).toBe "datahub_target_mismatch"
+                    local [| "config"; "--unset"; "remote.origin.pushurl" |]
+
+                    let! workspace = duringDownload (fun () -> writeText (join [| f.Repo; "new.txt" |]) "local work")
+                    Vitest.expect(workspace).toBe "datahub_preview_stale"
+                })
+        )
+
+        Vitest.test (
             "a missing historical object stops the switch before project creation",
             fun () ->
                 withRepos (fun f -> promise {

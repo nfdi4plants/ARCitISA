@@ -56,8 +56,11 @@ let private unsupported () =
             "This workspace cannot switch DataHUBs."
     )
 
-let private stale () =
-    OperationResult.validationFailed "datahub_preview_stale" "The ARC or its remote changed. Preview the switch again."
+let private stalePreview () =
+    OperationFailure.create
+        Validation
+        "datahub_preview_stale"
+        "The ARC or its remote changed. Preview the switch again."
 
 let private canceled () =
     OperationResult.canceled "The DataHUB switch was canceled."
@@ -223,7 +226,8 @@ let private publish
             match! status hosted repository context with
             | Failed failure
             | PartiallySucceeded(_, failure) -> return Failed failure
-            | Succeeded current when branchOf current.Value <> Some confirmed.BranchName -> return stale ()
+            | Succeeded current when branchOf current.Value <> Some confirmed.BranchName ->
+                return Failed(stalePreview ())
             | Succeeded _ ->
                 let request = {
                     ExpectedRepositoryVersion = confirmed.WorkspaceVersion
@@ -362,26 +366,39 @@ let private createAndPublish
                 return! switchOrigin deps host hosted request.Preview source destination webUrl context
     }
 
-let private download deps (hosted: HostedSession) (request: DataHubSwitchRequestDto) (repository: Repository) context = async {
-    let confirmed = request.Preview
-
+let private validateSource deps (hosted: HostedSession) (confirmed: DataHubSwitchPreviewDto) repository context = async {
     match! status hosted repository context with
     | Failed failure
-    | PartiallySucceeded(_, failure) -> return Failed failure
+    | PartiallySucceeded(_, failure) -> return Error failure
     | Succeeded current when
         current.Value.RepositoryVersion <> confirmed.WorkspaceVersion
         || branchOf current.Value <> Some confirmed.BranchName
         ->
-        return stale ()
-    | Succeeded _ ->
-        match! deps.VerifyTarget hosted.WorkspaceRoot confirmed.BranchName confirmed.SourceUrl context with
-        | Error failure -> return Failed failure
-        | Ok() ->
-            return!
-                ProviderComposition.callFunction
-                    hosted.Provider.Functions.ObjectMaterialization.DownloadHistoryObjects
-                    "downloading large files"
-                    (fun get -> get repository context)
+        return Error(stalePreview ())
+    | Succeeded _ -> return! deps.VerifyTarget hosted.WorkspaceRoot confirmed.BranchName confirmed.SourceUrl context
+}
+
+let private download deps hosted confirmed repository context = async {
+    let validate () =
+        validateSource deps hosted confirmed repository context
+
+    match! validate () with
+    | Error failure -> return Failed failure
+    | Ok() ->
+        let! downloaded =
+            ProviderComposition.callFunction
+                hosted.Provider.Functions.ObjectMaterialization.DownloadHistoryObjects
+                "downloading large files"
+                (fun get -> get repository context)
+
+        // An external Git client or editor can change the ARC during the transfer.
+        // Check again while we can still stop without creating a project.
+        match downloaded with
+        | Succeeded _ when not (context.Cancellation.IsCancellationRequested()) ->
+            match! validate () with
+            | Error failure -> return Failed failure
+            | Ok() -> return downloaded
+        | _ -> return downloaded
 }
 
 let run deps host (request: DataHubSwitchRequestDto) (hosted: HostedSession) (context: OperationContext) = async {
@@ -395,7 +412,7 @@ let run deps host (request: DataHubSwitchRequestDto) (hosted: HostedSession) (co
         || (hosted.Repository.Descriptor.Location |> Option.map _.ProviderLocation)
            <> Some confirmed.SourceUrl
     then
-        return stale ()
+        return Failed(stalePreview ())
     elif
         String.IsNullOrWhiteSpace request.ProjectName
         || request.SourceAccountId = request.DestinationAccountId
@@ -429,7 +446,7 @@ let run deps host (request: DataHubSwitchRequestDto) (hosted: HostedSession) (co
                 | Some source when source.ProviderLocation = confirmed.SourceUrl ->
                     let! downloaded = async {
                         try
-                            return! download deps hosted request opened.Value context
+                            return! download deps hosted confirmed opened.Value context
                         with error ->
                             return Failed(unexpected error)
                     }
@@ -443,7 +460,7 @@ let run deps host (request: DataHubSwitchRequestDto) (hosted: HostedSession) (co
                     | Succeeded _ -> return! createAndPublish deps host hosted request source context
                 | _ ->
                     do! close hosted opened.Value
-                    return stale ()
+                    return Failed(stalePreview ())
         | _ ->
             return
                 OperationResult.validationFailed
