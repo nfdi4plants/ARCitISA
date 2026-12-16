@@ -936,6 +936,8 @@ Vitest.describe (
                 writeText (join [| workspace; "object.txt" |]) "object\n"
 
                 let objectMaterialization: ObjectMaterializationFunctions = {
+                    PreviewHistoryObjectDownload = Missing "unused"
+                    DownloadHistoryObjects = Missing "unused"
                     ListObjects = Implemented(fun _ _ -> async { return OperationResult.succeeded [||] })
                     Materialize =
                         Implemented(fun _ _ _ -> async {
@@ -1014,6 +1016,8 @@ Vitest.describe (
                     |> OperationFailure.withDetails [| "b.bin: no space" |]
 
                 let objectMaterialization: ObjectMaterializationFunctions = {
+                    PreviewHistoryObjectDownload = Missing "unused"
+                    DownloadHistoryObjects = Missing "unused"
                     ListObjects = Implemented(fun _ _ -> async { return OperationResult.succeeded [||] })
                     Materialize =
                         Implemented(fun _ paths _ -> async {
@@ -1076,6 +1080,8 @@ Vitest.describe (
                     |> OperationFailure.withDetails [| "a.bin: busy" |]
 
                 let service: ObjectMaterializationFunctions = {
+                    PreviewHistoryObjectDownload = Missing "unused"
+                    DownloadHistoryObjects = Missing "unused"
                     ListObjects = Implemented(fun _ _ -> async { return OperationResult.succeeded [||] })
                     Materialize = Implemented(fun _ _ _ -> async { return OperationResult.succeeded () })
                     Dematerialize =
@@ -1109,6 +1115,8 @@ Vitest.describe (
                 let mutable calls = 0
 
                 let service: ObjectMaterializationFunctions = {
+                    PreviewHistoryObjectDownload = Missing "unused"
+                    DownloadHistoryObjects = Missing "unused"
                     ListObjects = Implemented(fun _ _ -> async { return OperationResult.succeeded [||] })
                     Materialize =
                         Implemented(fun _ _ _ -> async {
