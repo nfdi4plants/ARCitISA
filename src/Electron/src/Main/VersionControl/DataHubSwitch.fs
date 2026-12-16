@@ -295,6 +295,29 @@ let private switchOrigin deps (host: WorkspaceSessionHost) hosted confirmed sour
     | Error failure -> return! restore host hosted source webUrl failure
 }
 
+let internal projectCreationFailure error =
+    let refused category code fallback details =
+        // GitLab can reject fields other than the name, including project visibility.
+        let message =
+            match details with
+            | Some reason when not (String.IsNullOrWhiteSpace reason) ->
+                $"DataHUB could not create the project. {reason}"
+            | _ -> fallback
+
+        OperationFailure.createRedacted category code message
+
+    match error with
+    | CreateProjectError.NameRefused details ->
+        refused Validation "datahub_name_refused" "DataHUB refused the project name. Choose a different name." details
+    | CreateProjectError.NotAllowed details ->
+        refused
+            Authorization
+            "datahub_project_forbidden"
+            "This account cannot create a project under the selected owner."
+            details
+    | CreateProjectError.Failed error ->
+        OperationFailure.createRedacted ProviderError "datahub_project_failed" error.GitLabErrorToString
+
 let private createAndPublish
     deps
     host
@@ -323,24 +346,7 @@ let private createAndPublish
             }
 
             match! deps.CreateProject user.TargetDataHub token project with
-            | Error(CreateProjectError.NameRefused _) ->
-                return
-                    OperationResult.validationFailed
-                        "datahub_name_refused"
-                        "DataHUB refused the project name. Choose a different name."
-            | Error(CreateProjectError.NotAllowed _) ->
-                return
-                    Failed(
-                        OperationFailure.create
-                            Authorization
-                            "datahub_project_forbidden"
-                            "This account cannot create a project under the selected owner."
-                    )
-            | Error(CreateProjectError.Failed error) ->
-                return
-                    Failed(
-                        OperationFailure.createRedacted ProviderError "datahub_project_failed" error.GitLabErrorToString
-                    )
+            | Error error -> return Failed(projectCreationFailure error)
             | Ok(url, webUrl) when not (onHub user url && onHub user webUrl) || url = request.Preview.SourceUrl ->
                 return
                     OperationResult.validationFailed

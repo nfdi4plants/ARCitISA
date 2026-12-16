@@ -4,6 +4,7 @@ open Fable.Core
 open Main.Bindings.Path
 open Main.VersionControl
 open Main.VersionControl.WorkspaceSessionHost
+open Arcitisa.Components.Api.GitLabApi
 open Arcitisa.Components.Composite.Authentication.Types
 open Arcitisa.Electron.Shared.VersionControlTypes
 open VersionControlService.Abstractions
@@ -186,6 +187,36 @@ let private refs root =
 Vitest.describe (
     "DataHUB switch",
     fun () ->
+        Vitest.test (
+            "project creation reports the field that GitLab rejected and redacts credentials",
+            fun () ->
+                let failure =
+                    classifyCreateProjectFailure
+                        400
+                        """{"message":{"visibility":["is restricted on https://user:secret@example.org"]}}"""
+                    |> DataHubSwitch.projectCreationFailure
+
+                Vitest.expect(failure.Category).toEqual Validation
+                Vitest.expect(failure.Message).toContain "visibility is restricted"
+                Vitest.expect(failure.Message).not.toContain "secret"
+        )
+
+        Vitest.test (
+            "project creation reports the account limit and falls back when GitLab provides no explanation",
+            fun () ->
+                let forbidden body =
+                    classifyCreateProjectFailure 403 body |> DataHubSwitch.projectCreationFailure
+
+                let limited = forbidden """{"error":["Your project limit is 5 projects!"]}"""
+                Vitest.expect(limited.Category).toEqual Authorization
+                Vitest.expect(limited.Message).toContain "Your project limit is 5 projects!"
+
+                let unknown = forbidden ""
+                Vitest.expect(unknown.Code).toBe limited.Code
+                Vitest.expect(System.String.IsNullOrWhiteSpace unknown.Message).toBe false
+                Vitest.expect(unknown.Message).not.toEqual limited.Message
+        )
+
         Vitest.test (
             "moves only the checked-out branch, including LFS files deleted from its tip",
             fun () ->
