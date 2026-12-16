@@ -337,6 +337,7 @@ type IGitLabApi = {
         ExploreGroupProjectsQuery -> JS.Promise<Result<PagedResponse<ExploreProjectDto>, GitLabError>>
     createProject: CreateProjectRequest -> JS.Promise<Result<ExploreProjectDto, CreateProjectError>>
     loadPublishOwners: unit -> JS.Promise<Result<PublishOwnersDto, GitLabError>>
+    loadPublishOwnersForAccount: string -> JS.Promise<Result<PublishOwnersDto, GitLabError>>
 }
 
 /// Two Way Bridge: Renderer <-> Main

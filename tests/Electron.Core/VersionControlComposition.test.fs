@@ -249,6 +249,26 @@ Vitest.describe (
         )
 
         Vitest.test (
+            "an expired or removed profile cannot borrow the active account's token on the same DataHUB",
+            fun () ->
+                let second = {
+                    gitLab with
+                        User = {
+                            gitLab.User with
+                                LocalArcitisaAccountId = "second"
+                        }
+                }
+
+                for stored in [ [ gitLab; second ]; [ gitLab ] ] do
+                    let accounts = source (state (Some gitLab) stored) [ "acc-gitlab", "active-token" ]
+
+                    let credential =
+                        DataHubStrategies.resolveCredential accounts "git.nfdi4plants.org" (Some "second")
+
+                    Vitest.expect(credential).toEqual None
+        )
+
+        Vitest.test (
             "the connection profile is only used for its own host",
             fun () ->
                 let tokens = [ "acc-gitlab", "glpat-1"; "acc-other", "glpat-2" ]

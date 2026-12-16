@@ -255,6 +255,28 @@ Vitest.describe (
         )
 
         Vitest.test (
+            "looks up the requested account and never falls back to the active account",
+            fun () ->
+                withAuthStore (fun () -> promise {
+                    let _ = stubGitLab ()
+                    let! firstId = signIn "https://first.example.org"
+                    let! secondId = signIn "https://second.example.org"
+
+                    match AuthService.tryGetAccountWithToken firstId with
+                    | Some(user, token) ->
+                        Vitest.expect(user.LocalArcitisaAccountId).toBe (firstId)
+                        Vitest.expect(token).toBe ("token-for-https://first.example.org")
+                    | None -> failwith "Expected the requested account to be returned."
+
+                    Vitest.expect(AuthService.tryGetAccountWithToken "missing-account").toEqual (None)
+
+                    Vitest
+                        .expect((AuthService.getState ()).ActiveAccount.Value.User.LocalArcitisaAccountId)
+                        .toBe (secondId)
+                })
+        )
+
+        Vitest.test (
             "a token the DataHUB deleted or no longer accepts counts as deleted",
             fun () ->
                 withAuthStore (fun () -> promise {
