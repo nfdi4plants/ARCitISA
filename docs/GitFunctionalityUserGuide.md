@@ -92,6 +92,14 @@ The status carries `WorkspaceVersion`, an opaque optimistic concurrency token. M
 
 Primary save in the sidebar is `createRevision` with the exact selected paths, a refresh and one `synchronize` with `PublishLocalRevisions = true`. The library refreshes, updates when the online copy is ahead and publishes. A `synchronize` that answers `publish_target_missing`, as a failure or as the partial result after an applied update, creates the project on the DataHub through `IGitLabApi.createProject`, binds the workspace with `bindWorkspace` and synchronizes again. A `target_unreachable` failure never triggers provisioning.
 
+### Switch DataHUB
+
+The Git sidebar offers **Switch DataHUB** for an ARC with a remote. Sign in to the source and destination accounts and choose a name and owner for a new private project. The preview estimates the missing Git LFS content for the current branch, including earlier versions and deleted files. Other branches, tags and uncommitted changes stay local. The switch leaves the old project intact.
+
+The switch requires an HTTPS origin with the same fetch and push URL. Turn off `push.followTags` for the ARC if you have enabled it. The main process checks the branch and workspace version against the preview. It downloads the missing objects into the local cache, creates the project with the selected account, binds the ARC and publishes the branch. It then updates the local list of branches on origin. The destination account applies to the open session. Reopening the ARC uses the usual account selection for the new host.
+
+If publication fails or is canceled, ARCitISA tries to restore the previous origin and reports the new project address. It never deletes a project during recovery.
+
 ## 5. Main process structure
 
 `src/Electron/src/Main/VersionControl`:

@@ -65,6 +65,7 @@
     <Compile Include="Components\LeftSidebar\FileExplorer\Main.fs" />
     <Compile Include="Components\LeftSidebar\Git\Types.fs" />
     <Compile Include="Components\LeftSidebar\Git\GitSidebarEmptyState.fs" />
+    <Compile Include="Components\LeftSidebar\Git\DataHubSwitch.fs" />
     <Compile Include="Components\LeftSidebar\Git\GitSidebarPanel.fs" />
     <Compile Include="Components\LeftSidebar\FileImportStatus.fs" />
     <Compile Include="Components\LeftSidebar\Main.fs" />

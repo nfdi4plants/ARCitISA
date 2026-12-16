@@ -297,6 +297,7 @@ type private AdvancedActionsProps = {
     IsBusy: bool
     RemoteActionsEnabled: bool
     RemoteActionsWarning: string option
+    AdditionalAdvancedAction: ReactElement option
     SubmitDownloadLargeFiles: bool -> unit
     SubmitUpdateFromOnline: unit -> unit
     IsAdvancedActionsOpen: bool
@@ -1473,6 +1474,9 @@ type GitSidebar =
                                         (props.LfsDedupUnavailableReason
                                          |> Option.defaultValue "Deduplicate Large Files:\n- git lfs dedup")
                                 )
+                                match props.AdditionalAdvancedAction with
+                                | Some action -> action
+                                | None -> Html.none
                             ]
                         ]
                         Html.div [
@@ -2191,7 +2195,8 @@ type GitSidebar =
             ?operationLog: GitSidebarLog,
             ?lastLog: GitSidebarLastLog,
             ?lfsDedupUnavailableReason: string,
-            ?history: GitSidebarHistory
+            ?history: GitSidebarHistory,
+            ?additionalAdvancedAction: ReactElement
         ) =
 
         let runStatus = defaultArg runStatus GitSidebarRunStatus.Idle
@@ -2653,6 +2658,7 @@ type GitSidebar =
                         IsBusy = isBusy
                         RemoteActionsEnabled = remoteActionsEnabled
                         RemoteActionsWarning = remoteActionsWarning
+                        AdditionalAdvancedAction = additionalAdvancedAction
                         SubmitDownloadLargeFiles = submitDownloadLargeFiles
                         SubmitUpdateFromOnline =
                             fun () ->

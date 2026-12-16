@@ -436,7 +436,7 @@ let candidateToFileChoiceVersion (candidate: ConflictCandidateDto) : FileChoiceV
     IsDeleted = candidate.Preview.IsNone && candidate.Object.IsNone
 }
 
-let private formatSizeBytes (sizeBytes: float) =
+let formatSizeBytes (sizeBytes: float) =
     if sizeBytes < 1024.0 then
         Math.Round(sizeBytes).ToString("0", Globalization.CultureInfo.InvariantCulture)
         + " bytes"

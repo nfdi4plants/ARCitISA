@@ -34,6 +34,7 @@
     <Compile Include="FileTreeFreeLfsModal.test.rtl.fs" />
     <Compile Include="GitLfsHelper.test.fs" />
     <Compile Include="GitSidebarPanel.test.fs" />
+    <Compile Include="DataHubSwitch.test.rtl.fs" />
     <Compile Include="VersionControlDependencyBanner.test.fs" />
     <Compile Include="SettingsPageTarget.test.fs" />
     <Compile Include="GitWorkflow.test.fs" />

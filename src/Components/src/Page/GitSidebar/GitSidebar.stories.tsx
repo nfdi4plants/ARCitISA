@@ -990,6 +990,37 @@ export const SwitchBranchModal: Story = {
   },
 };
 
+export const AdditionalAdvancedAction: Story = {
+  args: {
+    status: baseStatus,
+    changedFiles: changedFiles.slice(),
+    branchOptions: branchOptions.slice(),
+    callbacks: buildCallbacks(),
+    downloadLargeFiles: true,
+    lfsAutoTrackThresholdMb: 1,
+    diffIndexingLimitMb: 1024,
+    additionalAdvancedAction: (
+      <button
+        className="swt:btn swt:btn-outline swt:btn-sm"
+        data-testid="GitSidebarAdditionalAdvancedAction"
+        type="button"
+      >
+        Switch DataHUB
+      </button>
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.queryByTestId("GitSidebarAdditionalAdvancedAction"),
+    ).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByTestId("GitSidebarAdvancedActionsButton"));
+    await expect(
+      canvas.getByTestId("GitSidebarAdditionalAdvancedAction"),
+    ).toBeInTheDocument();
+  },
+};
+
 const submitPublishRenameSpy = fn();
 
 const publishOwners = [
