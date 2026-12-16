@@ -264,6 +264,8 @@ type IVersionControlApi = {
     cloneWorkspace: CloneWorkspaceRequestDto -> JS.Promise<Result<OperationResultDto<string>, exn>>
     initializeWorkspace: InitializeWorkspaceRequestDto -> JS.Promise<Result<OperationResultDto<string>, exn>>
     bindWorkspace: BindWorkspaceRequestDto -> JS.Promise<Result<OperationResultDto<WorkspaceSessionInfoDto>, exn>>
+    previewDataHubSwitch: OperationRequestDto -> JS.Promise<Result<OperationResultDto<DataHubSwitchPreviewDto>, exn>>
+    switchDataHub: DataHubSwitchRequestDto -> JS.Promise<Result<OperationResultDto<string>, exn>>
     cancelOperation: OperationRequestDto -> JS.Promise<Result<bool, exn>>
     checkDependencies: OperationRequestDto -> JS.Promise<Result<OperationResultDto<DependencyStatusDto[]>, exn>>
     installDependency: InstallDependencyRequestDto -> JS.Promise<Result<OperationResultDto<DependencyStatusDto>, exn>>

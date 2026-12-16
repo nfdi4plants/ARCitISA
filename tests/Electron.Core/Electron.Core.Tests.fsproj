@@ -56,6 +56,7 @@
     <Compile Include="UserDataMove.test.fs" />
     <Compile Include="DependencyState.test.fs" />
     <Compile Include="VersionControlComposition.test.fs" />
+    <Compile Include="DataHubSwitch.test.fs" />
     <Compile Include="VersionControlMappings.test.fs" />
     <Compile Include="VersionControlProgressThrottle.test.fs" />
     <Compile Include="VersionControlSessionHost.test.fs" />

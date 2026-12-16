@@ -281,7 +281,7 @@ let private isImplemented (entry: Entry<'call>) : bool =
     | Implemented _ -> true
     | Missing _ -> false
 
-/// A flag is true when every entry of its group is implemented.
+/// Each flag requires all the functions the corresponding action uses.
 let serviceAvailability (functions: ProviderFunctions) : ServiceAvailabilityDto =
     let synchronization = functions.Synchronization
     let textDiff = functions.TextDiff
@@ -292,6 +292,14 @@ let serviceAvailability (functions: ProviderFunctions) : ServiceAvailabilityDto 
     let history = functions.History
 
     {
+        DataHubSwitch =
+            isImplemented functions.Open
+            && isImplemented functions.GetStatus
+            && isImplemented functions.ListRefs
+            && isImplemented functions.Bind
+            && isImplemented synchronization.Publish
+            && isImplemented objectMaterialization.PreviewHistoryObjectDownload
+            && isImplemented objectMaterialization.DownloadHistoryObjects
         Synchronization =
             isImplemented synchronization.Refresh
             && isImplemented synchronization.PreviewUpdate

@@ -217,6 +217,24 @@ type WorkspaceSessionHost(runtime: VersionControlRuntime.VersionControlRuntime) 
 
     member _.TryGetSession(workspaceRoot: string) : HostedSession option = tryFindSession workspaceRoot
 
+    /// Keep the repository returned by Bind, including its selected account. A fresh Open
+    /// would lose the profile and start over from the user's default settings.
+    member _.AdoptBoundRepository(hosted: HostedSession, repository: Repository) = async {
+        match sessions.TryGetValue hosted.SessionId with
+        | true, live ->
+            let bound = {
+                live with
+                    SessionId = Guid.NewGuid().ToString()
+                    Repository = repository
+            }
+
+            sessions[bound.SessionId] <- bound
+            do! closeHostedSession live
+        | _ ->
+            // The vault closed while the publication was in flight.
+            do! hosted.Provider.Provider.Close repository
+    }
+
     member _.GetSettings(workspaceRoot: string) : VersionControlSettings =
         tryFindSession workspaceRoot
         |> Option.map (fun hosted -> hosted.Settings)

@@ -148,6 +148,7 @@ let private sessionInfo: WorkspaceSessionInfoDto = {
     Location = None
     Services = {
         Synchronization = true
+        DataHubSwitch = true
         TextDiff = true
         ConflictResolution = true
         ObjectMaterialization = true

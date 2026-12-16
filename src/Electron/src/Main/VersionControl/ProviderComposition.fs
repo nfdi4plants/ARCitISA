@@ -12,6 +12,7 @@ open VersionControlService.Abstractions
 
 module GitProvider = VersionControlService.Git.GitProvider
 module GitWorkspaceSession = VersionControlService.Git.GitWorkspaceSession
+module VcsProcess = VersionControlService.Runtime.Node.Process
 module LakeFsCredentials = VersionControlService.LakeFs.LakeFsCredentials
 module LakeFsProvider = VersionControlService.LakeFs.LakeFsProvider
 module LakeFsProviderOptions = VersionControlService.LakeFs.LakeFsProviderOptions
@@ -101,6 +102,112 @@ let callFunction
     match entry with
     | Implemented implemented -> call implemented
     | Missing _ -> async { return serviceUnavailable serviceName }
+
+/// Use the provider's executable and environment for local checks and tracking refs.
+let private dataHubGit root args context =
+    let request = {
+        VcsProcess.ProcessRequest.create (defaultArg (GitExecutableSetting.get ()) "git") args with
+            WorkingDirectory = Some root
+            Environment = VersionControlService.Git.GitExecution.environmentOverrides ()
+    }
+
+    VcsProcess.run request context
+
+/// Bind changes the fetch URL. Git may still publish elsewhere through a separate
+/// push URL, URL rewriting or a different branch remote.
+let verifyDataHubTarget root (branch: string) expectedUrl context = async {
+    let check args accept = async {
+
+        match! dataHubGit root args context with
+        | Failed failure
+        | PartiallySucceeded(_, failure) -> return Error failure
+        | Succeeded output when accept output.Value.ExitCode (output.Value.StdOut.Trim()) -> return Ok()
+        | Succeeded _ ->
+            return
+                Error(
+                    OperationFailure.create
+                        Validation
+                        "datahub_target_mismatch"
+                        "The branch must use origin with the same DataHUB URL for downloads and uploads."
+                )
+    }
+
+    let matchesUrl code url = code = 0 && url = expectedUrl
+
+    let matchesRemote code remote =
+        code = 1 || (code = 0 && remote = "origin")
+
+    // Publish respects push.followTags. The user confirmed only one branch.
+    match!
+        dataHubGit
+            root
+            [|
+                "config"
+                "--get"
+                "--bool"
+                "--default=false"
+                "push.followTags"
+            |]
+            context
+    with
+    | Failed failure
+    | PartiallySucceeded(_, failure) -> return Error failure
+    | Succeeded output when output.Value.ExitCode <> 0 || output.Value.StdOut.Trim() <> "false" ->
+        return
+            Error(
+                OperationFailure.create
+                    Validation
+                    "datahub_follow_tags"
+                    "Set Git's push.followTags option to false for this ARC before switching. Otherwise Git could also publish annotated tags."
+            )
+    | Succeeded _ ->
+        match! check [| "config"; "--get"; $"branch.{branch}.remote" |] matchesRemote with
+        | Error failure -> return Error failure
+        | Ok() ->
+            match! check [| "remote"; "get-url"; "--all"; "origin" |] matchesUrl with
+            | Error failure -> return Error failure
+            | Ok() -> return! check [| "remote"; "get-url"; "--push"; "--all"; "origin" |] matchesUrl
+}
+
+/// The newly created project has just one branch. Bind retains the previous
+/// project's tracking refs. Update origin/HEAD and remove only the obsolete
+/// local remote-tracking branches once publication has succeeded.
+let reconcileDataHubRefs (functions: ProviderFunctions) (repository: Repository) branch = async {
+    let context = OperationContext.detached "reconcile-datahub-refs"
+
+    let run args = async {
+        match! dataHubGit repository.Descriptor.RepositoryRoot args context with
+        | Succeeded output -> return output.Value.ExitCode = 0
+        | _ -> return false
+    }
+
+    try
+        match! callFunction functions.ListRefs "listing branches" (fun list -> list repository context) with
+        | Succeeded refs ->
+            let stale =
+                refs.Value
+                |> Array.choose (fun reference ->
+                    if
+                        reference.Kind = RemoteRef
+                        && reference.Name.StartsWith("origin/", System.StringComparison.Ordinal)
+                        && reference.Name <> $"origin/{branch}"
+                        && reference.Name <> "origin/HEAD"
+                    then
+                        Some reference.Name
+                    else
+                        None
+                )
+
+            let! updated = run [| "remote"; "set-head"; "origin"; branch |]
+
+            if not updated || stale.Length = 0 then
+                return updated
+            else
+                return! run [| "branch"; "--remotes"; "--delete"; "--"; yield! stale |]
+        | _ -> return false
+    with _ ->
+        return false
+}
 
 let dataHubAccountSource: DataHubStrategies.DataHubAccountSource = {
     GetState = Main.Auth.AuthService.peekState

@@ -506,7 +506,7 @@ let conflictPageFor
                 }
             )
 
-        let isDeleted candidate =
+        let isDeleted (candidate: ConflictCandidateDto) =
             candidate.Preview.IsNone && candidate.Object.IsNone
 
         match item.SupportsResolvedContent, item.CombinedPreview, workspaceCandidate, targetCandidate with

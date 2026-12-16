@@ -461,6 +461,32 @@ Vitest.describe (
         )
 
         Vitest.test (
+            "only a provider with both history download operations offers a DataHUB switch",
+            fun () ->
+                let table = providers ()
+
+                let services id =
+                    table
+                    |> Array.find (fun provider -> provider.Id = id)
+                    |> fun provider -> provider.Functions
+
+                let git = services gitProviderId
+                Vitest.expect((Mappings.serviceAvailability git).DataHubSwitch).toBe true
+                Vitest.expect((Mappings.serviceAvailability (services lakeFsProviderId)).DataHubSwitch).toBe false
+
+                let withoutDownload = {
+                    git with
+                        ObjectMaterialization = {
+                            git.ObjectMaterialization with
+                                DownloadHistoryObjects = Missing "not available"
+                        }
+                }
+
+                Vitest.expect((Mappings.serviceAvailability withoutDownload).DataHubSwitch).toBe false
+                Vitest.expect((Mappings.serviceAvailability withoutDownload).ObjectMaterialization).toBe true
+        )
+
+        Vitest.test (
             "lakeFS state lives below the settings root",
             fun () ->
                 let options = ProviderComposition.lakeFsOptions "C:/settings" CaseSensitive

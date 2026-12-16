@@ -1625,6 +1625,39 @@ Vitest.describe (
         )
 
         Vitest.test (
+            "a DataHUB switch cannot start during another vault transfer",
+            fun () ->
+                withFixture (fun fixture -> promise {
+                    let vault = registerVault 97 fixture.RepoRoot
+                    let api = Main.IPC.IVersionControlApi.api (ipcEvent 97)
+
+                    let request: DataHubSwitchRequestDto = {
+                        OperationId = "switch"
+                        Preview = {
+                            SessionId = "session"
+                            WorkspaceVersion = "v1"
+                            SourceUrl = "https://source.example.org/first/arc.git"
+                            SourceAccountIds = [| "first" |]
+                            BranchName = "main"
+                            ProjectName = "arc"
+                            MissingObjectCount = 0
+                            MissingSizeBytes = 0.
+                        }
+                        SourceAccountId = "first"
+                        DestinationAccountId = "second"
+                        ProjectName = "arc"
+                        NamespaceId = None
+                    }
+
+                    let! result = vault.WithExternalOperationScope(false, fun () -> api.switchDataHub request)
+
+                    match result with
+                    | Error error -> Vitest.expect(ArcVaultSync.isVaultBusyError error).toBe true
+                    | Ok _ -> failwith "The switch entered a vault with a running transfer."
+                })
+        )
+
+        Vitest.test (
             "session info, status, selected revision and synchronize run through the package",
             fun () ->
                 withFixture (fun fixture -> promise {
