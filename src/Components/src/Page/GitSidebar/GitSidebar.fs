@@ -950,7 +950,7 @@ type GitSidebar =
         ]
 
     [<ReactComponent>]
-    static member private ActionButton
+    static member ActionButton
         (
             label: string,
             iconClassName: string,

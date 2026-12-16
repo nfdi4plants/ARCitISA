@@ -4,6 +4,7 @@ open System
 open Fable.Core
 open Feliz
 open Arcitisa.Components.Composite.Authentication.Types
+open Arcitisa.Components.Page
 open Arcitisa.Components.Primitive.BaseModal
 open Arcitisa.Electron.Shared.VersionControlTypes
 open Renderer.Context.GitWorkflow
@@ -139,7 +140,7 @@ type DataHubSwitch =
                         pending <- false
 
                         Api.ipcVersionControlApi.cancelOperation request
-                        |> Promise.map ignore
+                        |> Promise.catch (fun error -> Error error)
                         |> Promise.start
             ),
             [||]
@@ -319,19 +320,15 @@ type DataHubSwitch =
         let isOpen, setOpen = React.useState false
 
         React.Fragment [
-            Html.button [
-                prop.testId "DataHubSwitchButton"
-                prop.type'.button
-                prop.className "swt:btn swt:btn-outline swt:btn-sm swt:gap-2"
-                prop.disabled isBusy
-                prop.onClick (fun _ -> setOpen true)
-                prop.children [
-                    Html.span [
-                        prop.className "swt:iconify swt:fluent--arrow-swap-24-regular swt:size-4"
-                    ]
-                    Html.text "Switch DataHUB"
-                ]
-            ]
+            GitSidebar.ActionButton(
+                "Switch DataHUB",
+                "swt:fluent--cloud-arrow-right-24-regular",
+                isBusy,
+                (fun () -> setOpen true),
+                testId = "DataHubSwitchButton",
+                tooltipText =
+                    "Switch DataHUB\nCopy the current branch and its history to a new private project under another account."
+            )
             if isOpen then
                 DataHubSwitch.Dialog(accounts, isBusy, onSwitch, fun () -> setOpen false)
         ]

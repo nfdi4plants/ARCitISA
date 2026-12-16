@@ -13,6 +13,8 @@ open Vitest
 
 let private previewCalls = ResizeArray<OperationRequestDto>()
 let private ownerCalls = ResizeArray<string>()
+let private cancelCalls = ResizeArray<OperationRequestDto>()
+let mutable private previewReady = Promise.lift ()
 
 let private operationOutcome (value: 'T) : OperationOutcomeDto<'T> = {
     Value = value
@@ -53,6 +55,7 @@ let private previewDataHubSwitch
     : JS.Promise<Result<OperationResultDto<DataHubSwitchPreviewDto>, exn>> =
     promise {
         previewCalls.Add request
+        do! previewReady
         return Ok(OperationResultDto.Succeeded(operationOutcome previewValue))
     }
 
@@ -61,7 +64,9 @@ let private loadPublishOwners (accountId: string) : JS.Promise<Result<PublishOwn
     return Ok ownersValue
 }
 
-let private cancelOperation (_: OperationRequestDto) : JS.Promise<Result<bool, exn>> = promise { return Ok true }
+let private cancelOperation (request: OperationRequestDto) : JS.Promise<Result<bool, exn>> =
+    cancelCalls.Add request
+    Promise.reject (exn "cancel failed")
 
 // DataHubSwitch uses the renderer Api module directly. Replace that module with a small in-memory IPC
 // implementation so the tests exercise the real component and its asynchronous request flow.
@@ -89,6 +94,8 @@ Vitest.vi.mock (
 Vitest.afterEach (fun () ->
     previewCalls.Clear()
     ownerCalls.Clear()
+    cancelCalls.Clear()
+    previewReady <- Promise.lift ()
     RTL.cleanup ()
 )
 
@@ -148,6 +155,7 @@ Vitest.test (
             |]
             ignore
 
+        Vitest.expect((RTL.screen.getByTestId "DataHubSwitchButton").title).toContain "new private project"
         do! openPreview ()
 
         let estimate = RTL.screen.getByTestId "DataHubSwitchLfsEstimate"
@@ -215,5 +223,23 @@ Vitest.test (
 
         RTL.fireEvent.click confirm
         Vitest.expect(switchCalls.Count).toBe 0
+    }
+)
+
+Vitest.test (
+    "closing a pending preview cancels its operation even when the IPC call rejects",
+    fun () -> promise {
+        let mutable release = ignore
+        previewReady <- Promise.create (fun resolve _ -> release <- resolve)
+
+        renderSwitch [| sourceAccount; destinationAccount |] ignore
+        RTL.fireEvent.click (RTL.screen.getByTestId "DataHubSwitchButton")
+        do! RTL.waitFor (fun () -> Vitest.expect(previewCalls.Count).toBe 1)
+
+        RTL.fireEvent.click (RTL.screen.getByTestId "DataHubSwitchCancel")
+        do! RTL.waitFor (fun () -> Vitest.expect(cancelCalls.Count).toBe 1)
+
+        release ()
+        Vitest.expect(cancelCalls.[0].OperationId).toBe previewCalls.[0].OperationId
     }
 )
