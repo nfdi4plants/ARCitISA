@@ -65,11 +65,13 @@
     <Compile Include="Components\LeftSidebar\FileExplorer\Main.fs" />
     <Compile Include="Components\LeftSidebar\Git\Types.fs" />
     <Compile Include="Components\LeftSidebar\Git\GitSidebarEmptyState.fs" />
+    <Compile Include="Components\LeftSidebar\Git\DataHubSwitch.fs" />
     <Compile Include="Components\LeftSidebar\Git\GitSidebarPanel.fs" />
     <Compile Include="Components\LeftSidebar\FileImportStatus.fs" />
     <Compile Include="Components\LeftSidebar\Main.fs" />
     <Compile Include="Components\MainContent\Types.fs" />
     <Compile Include="Components\MainContent\ArcSyncNotice.fs" />
+    <Compile Include="Components\MainContent\ClosablePage.fs" />
     <Compile Include="Components\MainContent\SettingsPageTarget.fs" />
     <Compile Include="Components\MainContent\ChangelogTarget.fs" />
     <Compile Include="Components\MainContent\ArcFilePreviewTargetHelper.fs" />
@@ -103,8 +105,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\..\Components\src\Swate.Components.fsproj" />
-    <ProjectReference Include="..\Swate.Electron.Shared\Swate.Electron.Shared.fsproj" />
+    <ProjectReference Include="..\..\..\Components\src\Arcitisa.Components.fsproj" />
+    <ProjectReference Include="..\Arcitisa.Electron.Shared\Arcitisa.Electron.Shared.fsproj" />
   </ItemGroup>
 
 </Project>

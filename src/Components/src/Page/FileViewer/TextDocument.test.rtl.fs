@@ -1,12 +1,12 @@
-module internal Swate.Components.Page.FileViewer.TextDocumentRtlTests
+module internal Arcitisa.Components.Page.FileViewer.TextDocumentRtlTests
 
 open Browser.Types
 open Fable.Core
 open Feliz
 open Vitest
-open Swate.Components.Composite.TextEditor.JsBindings.CodeMirror
-open Swate.Components.Page.FileViewer
-open Swate.Components.Page.FileViewer.Types
+open Arcitisa.Components.Composite.TextEditor.JsBindings.CodeMirror
+open Arcitisa.Components.Page.FileViewer
+open Arcitisa.Components.Page.FileViewer.Types
 
 type private EditorViewLookup =
     /// The view of an editor element or of its content element.
@@ -162,7 +162,7 @@ Vitest.test (
 )
 
 Vitest.test (
-    "Close file comes right after Save, outside the formatting toolbar, on both sides, and runs onClose",
+    "Close page comes right after Save, outside the formatting toolbar, on both sides, and runs onClose",
     fun () ->
         let closed = ref 0
 
@@ -178,18 +178,18 @@ Vitest.test (
 
         let expectNextToSave () =
             let names = buttonNames ()
-            Vitest.expect(Array.findIndex ((=) "Close file") names).toBe (Array.findIndex ((=) "Save") names + 1)
+            Vitest.expect(Array.findIndex ((=) "Close page") names).toBe (Array.findIndex ((=) "Save") names + 1)
 
         let toolbar =
             RTL.screen.getByRole ("toolbar", ByRoleOptions(name = Text "Markdown formatting"))
 
-        Vitest.expect(toolbar.contains (button "Close file")).toBe false
+        Vitest.expect(toolbar.contains (button "Close page")).toBe false
         expectNextToSave ()
 
         RTL.fireEvent.click (modeRadio "Preview")
         expectNextToSave ()
 
-        RTL.fireEvent.click (button "Close file")
+        RTL.fireEvent.click (button "Close page")
         Vitest.expect(closed.Value).toBe 1
 )
 

@@ -1,11 +1,11 @@
-module internal Swate.Components.Page.FileExplorer.Tests
+module internal Arcitisa.Components.Page.FileExplorer.Tests
 
 open Fable.Core
 open Feliz
 open Fable.Core.JsInterop
 open Vitest
-open Swate.Components.Page.FileExplorer
-open Swate.Components.Page.FileExplorer.Types
+open Arcitisa.Components.Page.FileExplorer
+open Arcitisa.Components.Page.FileExplorer.Types
 
 let private file (id: string) : FileItem = {
     FileTree.createFile id None FileItemIcon.Document with
@@ -164,6 +164,24 @@ let private ControlledTreeHarness () =
             )
     )
 
+[<ReactComponent>]
+let private ClearableSelectionHarness () =
+    let selectedId, setSelectedId = React.useState (None: string option)
+
+    Html.div [
+        Html.button [
+            prop.text "Clear selection"
+            prop.onClick (fun _ -> setSelectedId None)
+        ]
+        FileExplorer.FileExplorer(
+            initialItems = tree,
+            expandedIds = set [ "src"; "sub" ],
+            selectedItemId = selectedId,
+            selectionControlled = true,
+            onItemClick = (fun item -> setSelectedId (Some item.Id))
+        )
+    ]
+
 let private isHighlighted (id: string) =
     let row = treeItem id
 
@@ -214,6 +232,30 @@ Vitest.describe (
                 RTL.fireEvent.click (RTL.screen.getByText "a.txt")
                 Vitest.expect((treeItem "a.txt").getAttribute "aria-selected").toBe "true"
                 Vitest.expect(clicked.ToArray()).toEqual [| "a.txt" |]
+        )
+
+        Vitest.test (
+            "shows no selected row after the parent clears its selection",
+            fun () -> promise {
+                RTL.render (ClearableSelectionHarness()) |> ignore
+
+                RTL.fireEvent.click (RTL.screen.getByText "a.txt")
+                do! flushRender ()
+                Vitest.expect((treeItem "a.txt").getAttribute "aria-selected").toBe "true"
+
+                RTL.fireEvent.click (RTL.screen.getByText "Clear selection")
+                do! flushRender ()
+                Vitest.expect((treeItem "a.txt").getAttribute "aria-selected").toBe "false"
+
+                RTL.fireEvent.click (RTL.screen.getByText "deep.txt")
+                do! flushRender ()
+                Vitest.expect((treeItem "deep.txt").getAttribute "aria-selected").toBe "true"
+
+                RTL.fireEvent.click (RTL.screen.getByText "Clear selection")
+                do! flushRender ()
+                Vitest.expect((treeItem "deep.txt").getAttribute "aria-selected").toBe "false"
+                Vitest.expect((treeItem "a.txt").getAttribute "aria-selected").toBe "false"
+            }
         )
 
         Vitest.test (

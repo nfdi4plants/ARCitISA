@@ -1,15 +1,15 @@
-module internal Swate.Components.Page.ArcFileEditor.DataAnnotatorTests
+module internal Arcitisa.Components.Page.ArcFileEditor.DataAnnotatorTests
 
 open ARCtrl
 open Browser.Types
 open Fable.Core
 open Feliz
 open Vitest
-open Swate.Components
-open Swate.Components.Composite.AnnotationTable
-open Swate.Components.Composite.AnnotationTable.Context
-open Swate.Components.Shared
-open Swate.Components.Page.ArcFileEditor.Types
+open Arcitisa.Components
+open Arcitisa.Components.Composite.AnnotationTable
+open Arcitisa.Components.Composite.AnnotationTable.Context
+open Arcitisa.Components.Shared
+open Arcitisa.Components.Page.ArcFileEditor.Types
 
 module private TestHelpers =
 
@@ -34,7 +34,12 @@ module private TestHelpers =
         let file = createFile content "data.csv"
         defineFileText file content
 
-        let! uploadInput = RTL.screen.findByLabelText (System.Text.RegularExpressions.Regex "Upload a CSV or TSV")
+        // The first render also loads the widget through React Suspense.
+        let! uploadInput =
+            RTL.waitFor (
+                (fun () -> RTL.screen.getByLabelText ("Upload a CSV or TSV", ByLabelTextOptions(exact = false))),
+                RTLWaitForOptions(timeout = 5_000)
+            )
 
         RTL.fireEvent.change (
             uploadInput,
@@ -101,6 +106,7 @@ Vitest.afterEach (fun () ->
 
 Vitest.test (
     "lazy DataAnnotator receives insertion props and enables after selecting a destination",
+    TestOptions(timeout = 10_000),
     fun () -> promise {
         TestHelpers.installTableGeometry ()
 

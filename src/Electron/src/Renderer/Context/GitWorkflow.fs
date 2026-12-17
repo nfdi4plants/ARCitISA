@@ -5,12 +5,12 @@ open Elmish
 open Fable.Core
 
 open Renderer.Types
-open Swate.Components.Api.GitLabApi
-open Swate.Components.Page.GitSidebarTypes
-open Swate.Electron.Shared
-open Swate.Electron.Shared.IPCTypes
-open Swate.Electron.Shared.IPCTypes.MainToRendererIpc
-open Swate.Electron.Shared.VersionControlTypes
+open Arcitisa.Components.Api.GitLabApi
+open Arcitisa.Components.Page.GitSidebarTypes
+open Arcitisa.Electron.Shared
+open Arcitisa.Electron.Shared.IPCTypes
+open Arcitisa.Electron.Shared.IPCTypes.MainToRendererIpc
+open Arcitisa.Electron.Shared.VersionControlTypes
 
 /// Large copies need time to settle before Git hashes their contents again.
 let private externalChangesRefreshDelayMs = 1500
@@ -19,7 +19,11 @@ let private externalChangesRefreshDelayMs = 1500
 [<Literal>]
 let DefaultDiffIndexingLimitMb = 1024
 
-/// The defaults Swate ships with. The renderer starts from these values until the main process
+/// The number of commits one history page asks for. The first page and every load more use it.
+[<Literal>]
+let HistoryPageSize = 50
+
+/// The defaults ARCitISA ships with. The renderer starts from these values until the main process
 /// reports the effective ones, and keeps them when that call fails.
 let builtInUserDefaults: UserDefaultValuesDto = {
     LfsAutoTrackThresholdMb = 1
@@ -28,7 +32,7 @@ let builtInUserDefaults: UserDefaultValuesDto = {
     UploadRightAway = true
     AutoCreateNotesFolder = true
     GitExecutablePath = None
-    DataHubUrls = Swate.Components.Composite.Authentication.Helper.Default_DataHub_Urls
+    DataHubUrls = Arcitisa.Components.Composite.Authentication.Helper.Default_DataHub_Urls
 }
 
 [<RequireQualifiedAccess>]
@@ -61,6 +65,7 @@ type GitBusyOperation =
     | SavingGitLfsDownloadPreference
     | CreatingBranch
     | SwitchingBranch
+    | SwitchingDataHub
     | InstallingDependency of componentName: string
     | RenamingRepository
     | PruningGitLfsCache
@@ -174,6 +179,17 @@ type GitDiffReopen = {
     TargetPageIndex: int
 }
 
+/// The commit list of the history section.
+type GitHistoryState = {
+    Commits: GitSidebarCommit[]
+    /// The cursor of the next page. None when the list is complete.
+    NextCursor: string option
+    /// The pending "Load more" request, or None when idle. A fetch can invalidate it without changing the cursor.
+    NextRequest: ListRevisionsRequestDto option
+    /// The message of the last load that failed.
+    LoadError: string option
+}
+
 type GitState = {
     Status: GitSidebarStatus
     ChangedFiles: GitSidebarChange[]
@@ -184,6 +200,8 @@ type GitState = {
     /// Whether the version control provider can deduplicate the ARC. None until the check answers or
     /// when it could not tell.
     CanDeduplicateStorage: bool option
+    /// None before the first refresh or when the session or its history service is unavailable.
+    History: GitHistoryState option
     PendingConfirmation: GitSidebarConfirmationDialog option
     PendingRemoteAction: GitPendingRemoteAction
     PendingPublishRename: GitPublishRenamePrompt option
@@ -295,6 +313,7 @@ type GitState = {
         Refs = [||]
         OriginRemoteRepositoryWebUrl = None
         CanDeduplicateStorage = None
+        History = None
         PendingConfirmation = None
         PendingRemoteAction = GitPendingRemoteAction.None
         PendingPublishRename = None
@@ -358,6 +377,7 @@ type GitRefreshResult = {
     Refs: Result<LogicalRefDto[], OperationFailureDto>
     LfsSettings: Result<StoragePolicySettingsDto, OperationFailureDto>
     OriginRemoteRepositoryWebUrl: string option
+    History: Result<RevisionPageDto, OperationFailureDto> option
 }
 
 type Reply<'T> = Result<'T, string> -> unit
@@ -416,7 +436,7 @@ let candidateToFileChoiceVersion (candidate: ConflictCandidateDto) : FileChoiceV
     IsDeleted = candidate.Preview.IsNone && candidate.Object.IsNone
 }
 
-let private formatSizeBytes (sizeBytes: float) =
+let formatSizeBytes (sizeBytes: float) =
     if sizeBytes < 1024.0 then
         Math.Round(sizeBytes).ToString("0", Globalization.CultureInfo.InvariantCulture)
         + " bytes"
@@ -487,7 +507,7 @@ let conflictPageFor
                 }
             )
 
-        let isDeleted candidate =
+        let isDeleted (candidate: ConflictCandidateDto) =
             candidate.Preview.IsNone && candidate.Object.IsNone
 
         match item.SupportsResolvedContent, item.CombinedPreview, workspaceCandidate, targetCandidate with
@@ -559,6 +579,7 @@ type WriteRequest =
     | DedupLfsStorage
     | CreateBranch of GitSidebarCreateBranchRequest
     | SwitchBranch of string
+    | SwitchDataHub of DataHubSwitchRequestDto
     | FinalizeMerge
     | AbandonMerge
     | ClearStaleLock
@@ -603,6 +624,8 @@ let private joinMessages first second =
 type WriteAttemptOutcome =
     | Completed of WriteSuccess
     | FinalizedButRefreshFailed of message: string
+    /// Remote refs may have changed. The refresh may still have returned the first history page.
+    | FetchedButRefreshFailed of history: Result<RevisionPageDto, OperationFailureDto> option * message: string
     | CompletedWithPendingRemoteConfirmation of WriteSuccess * GitSidebarConfirmationDialog * GitPendingRemoteAction
     | CompletedWithPendingRemoteFailure of WriteSuccess * string
     /// Opens the upload dialog. owners Some is a freshly loaded owner list to store and None keeps
@@ -678,6 +701,8 @@ type Msg =
     | OperationStarted of OperationRequestDto
     | ArcPathChanged of ArcRootPath
     | StorageDeduplicationChecked of arcSessionId: int * canDeduplicate: bool
+    | HistoryLoadMoreRequested
+    | HistoryPageLoaded of arcSessionId: int * request: ListRevisionsRequestDto * Result<RevisionPageDto, string>
     | GitRepositoryInitialized of arcPath: string
     | RefreshRequested
     | RefreshRequestedSilently
@@ -691,7 +716,7 @@ type Msg =
     | SilentRefreshCompleted of requestId: int * result: Result<GitRefreshResult, string>
     | InitRepositoryRequested
     | InitRepositoryCompleted of sessionId: int * result: Result<unit, string>
-    | SelectChangeRequested of GitSidebarChange * Reply<unit>
+    | SelectChangeRequested of GitSidebarChange * DiffComparisonDto * Reply<unit>
     | SelectChangeCompleted of
         requestId: int *
         path: string *
@@ -757,6 +782,8 @@ type GitDependencies = {
     getStatus: OperationRequestDto -> JS.Promise<Result<OperationResultDto<WorkspaceStatusDto>, exn>>
     listRefs: OperationRequestDto -> JS.Promise<Result<OperationResultDto<LogicalRefDto[]>, exn>>
     getRepositoryWebUrl: OperationRequestDto -> JS.Promise<Result<OperationResultDto<string option>, exn>>
+    listRevisions: ListRevisionsRequestDto -> JS.Promise<Result<OperationResultDto<RevisionPageDto>, exn>>
+    getRevisionChanges: RevisionChangesRequestDto -> JS.Promise<Result<OperationResultDto<FileChangeDto[]>, exn>>
     getStoragePolicySettings:
         OperationRequestDto -> JS.Promise<Result<OperationResultDto<StoragePolicySettingsDto>, exn>>
     setStoragePolicySettings: StoragePolicySettingsRequestDto -> JS.Promise<Result<OperationResultDto<unit>, exn>>
@@ -770,6 +797,7 @@ type GitDependencies = {
     updatePageState: (PageState option -> PageState option) -> unit
     initializeWorkspace: InitializeWorkspaceRequestDto -> JS.Promise<Result<OperationResultDto<string>, exn>>
     bindWorkspace: BindWorkspaceRequestDto -> JS.Promise<Result<OperationResultDto<WorkspaceSessionInfoDto>, exn>>
+    switchDataHub: DataHubSwitchRequestDto -> JS.Promise<Result<OperationResultDto<string>, exn>>
     createRemoteProject: CreateProjectRequest -> JS.Promise<Result<ExploreProjectDto, CreateProjectError>>
     loadPublishOwners: unit -> JS.Promise<Result<PublishOwnersDto, GitLabError>>
     renameOpenArcRoot: string -> JS.Promise<Result<string, string>>
@@ -822,6 +850,7 @@ let busyNoticeFromOperation =
     | GitBusyOperation.SavingGitLfsDownloadPreference -> Some "Saving Git LFS download preference"
     | GitBusyOperation.CreatingBranch -> Some "Creating branch"
     | GitBusyOperation.SwitchingBranch -> Some "Switching branch"
+    | GitBusyOperation.SwitchingDataHub -> Some "Switching DataHUB"
     | GitBusyOperation.InstallingDependency componentName -> Some $"Installing {componentName}"
     | GitBusyOperation.RenamingRepository -> Some "Renaming ARC"
     | GitBusyOperation.PruningGitLfsCache -> Some "Cleaning Git LFS cache"
@@ -854,14 +883,13 @@ let mapStatus (status: WorkspaceStatusDto) : GitSidebarStatus = {
     IsMergeInProgress = status.ActiveConflictSession.IsSome
 }
 
-/// Porcelain-style status letters the sidebar already renders.
-let private changeCode (kind: FileChangeKindDto) =
+let private changeKind (kind: FileChangeKindDto) : GitSidebarChangeKind =
     match kind with
-    | FileChangeKindDto.Added -> "A"
-    | FileChangeKindDto.Modified -> "M"
-    | FileChangeKindDto.Deleted -> "D"
-    | FileChangeKindDto.Renamed -> "R"
-    | FileChangeKindDto.Conflicted -> "U"
+    | FileChangeKindDto.Added -> GitSidebarChangeKind.Added
+    | FileChangeKindDto.Modified -> GitSidebarChangeKind.Modified
+    | FileChangeKindDto.Deleted -> GitSidebarChangeKind.Deleted
+    | FileChangeKindDto.Renamed -> GitSidebarChangeKind.Renamed
+    | FileChangeKindDto.Conflicted -> GitSidebarChangeKind.Conflicted
 
 let mapChanges (status: WorkspaceStatusDto) : GitSidebarChange[] =
     let conflictedPaths =
@@ -870,19 +898,15 @@ let mapChanges (status: WorkspaceStatusDto) : GitSidebarChange[] =
         |> Option.defaultValue Set.empty
 
     status.Changes
-    |> Array.map (fun change ->
-        let isConflicted =
-            change.Kind = FileChangeKindDto.Conflicted
-            || conflictedPaths.Contains change.Path
-
-        {
-            Path = change.Path
-            OriginalPath = change.OldPath
-            IndexStatus = if isConflicted then "U" else changeCode change.Kind
-            WorkingTreeStatus = if isConflicted then "U" else "."
-            IsConflicted = isConflicted
-        }
-    )
+    |> Array.map (fun change -> {
+        Path = change.Path
+        OriginalPath = change.OldPath
+        Kind =
+            if conflictedPaths.Contains change.Path then
+                GitSidebarChangeKind.Conflicted
+            else
+                changeKind change.Kind
+    })
 
 let private mapRefKind (kind: RefKindDto) : GitSidebarBranchKind =
     match kind with
@@ -1028,7 +1052,7 @@ let private applyProgressToSteps
 /// The message shown for a structured failure: the library message plus its
 /// recovery instructions when it has any. A path_not_found failure also lists up to five affected paths.
 let failureMessage (failure: OperationFailureDto) =
-    // Only a commit that exists while the index lags behind gets Swate's text. A held
+    // Only a commit that exists while the index lags behind gets ARCitISA's text. A held
     // lock without a commit keeps the library's instructions for the lock dialog.
     let usesIndexRecoveryText =
         failure.Code = "index_reconciliation_failed"
@@ -1279,10 +1303,10 @@ let private personalPublishOwner: GitPublishOwner = {
 /// process refuses such a rename, so the check joins the parent of the current path with the
 /// name and compares both with PathHelpers.normalizePathForFsComparison, as ArcVaultHelper does.
 let private keepsArcFolderName (currentArcPath: string) (name: string) =
-    let comparable = Swate.Components.Shared.PathHelpers.normalizePathForFsComparison
+    let comparable = Arcitisa.Components.Shared.PathHelpers.normalizePathForFsComparison
 
     let target =
-        match Swate.Components.Shared.PathHelpers.tryGetParentPath currentArcPath with
+        match Arcitisa.Components.Shared.PathHelpers.tryGetParentPath currentArcPath with
         | Some parent -> $"{parent}/{name}"
         | None -> name
 
@@ -1370,6 +1394,61 @@ let applyStatus (status: WorkspaceStatusDto) (model: GitState) =
             PendingMaterializationSessionId = pendingMaterializationSessionId
     }
 
+let private mapCommitPerson (signature: RevisionSignatureDto) : GitSidebarCommitPerson = {
+    Name = signature.Name
+    Email = signature.Email
+    At = signature.At
+}
+
+// The history section does not show a tracking flag on a label, so the labels need no tracking ref.
+let private mapCommit (entry: RevisionEntryDto) : GitSidebarCommit = {
+    Id = entry.Id
+    ParentIds = entry.ParentIds
+    Summary = entry.Summary
+    Message = entry.Message
+    Committer = mapCommitPerson entry.Committer
+    Author = entry.Author |> Option.map mapCommitPerson
+    Branches = mapBranches None entry.Refs
+    IsLocalOnly = (entry.Publication = PublicationStateDto.LocalOnly)
+}
+
+let private emptyHistory: GitHistoryState = {
+    Commits = [||]
+    NextCursor = None
+    NextRequest = None
+    LoadError = None
+}
+
+/// Ordinary refreshes keep later pages and any pending load when the first page still matches.
+/// A page without a cursor is the whole history and always replaces the list.
+let private applyHistory
+    (result: Result<RevisionPageDto, OperationFailureDto> option)
+    (history: GitHistoryState option)
+    =
+    match result with
+    | None -> None
+    | Some(Error failure) ->
+        Some {
+            defaultArg history emptyHistory with
+                LoadError = Some(failureMessage failure)
+        }
+    | Some(Ok page) ->
+        let commits = page.Revisions |> Array.map mapCommit
+
+        match history with
+        | Some current when
+            page.NextCursor.IsSome
+            && current.Commits.Length >= commits.Length
+            && Array.take commits.Length current.Commits = commits
+            ->
+            Some { current with LoadError = None }
+        | _ ->
+            Some {
+                emptyHistory with
+                    Commits = commits
+                    NextCursor = page.NextCursor
+            }
+
 let private applyRefreshResult (refreshResult: GitRefreshResult) (model: GitState) =
     let modelWithStatus =
         match refreshResult.Status with
@@ -1412,6 +1491,7 @@ let private applyRefreshResult (refreshResult: GitRefreshResult) (model: GitStat
 
     {
         modelWithSettings with
+            History = applyHistory refreshResult.History model.History
             Services = refreshResult.Session |> Result.toOption |> Option.map _.Services
             OriginRemoteRepositoryWebUrl = refreshResult.OriginRemoteRepositoryWebUrl
             RepositoryAvailability = GitRepositoryAvailability.Ready
@@ -1421,10 +1501,23 @@ let private applyRefreshResult (refreshResult: GitRefreshResult) (model: GitStat
             PendingRefreshWarningNotice = None
     }
 
-let private applyWriteSuccessModel model success =
+/// Fetch and synchronize can move branch labels on older commits while the first page stays identical.
+let private prepareHistoryAfterWrite writeRequest (model: GitState) =
+    match writeRequest with
+    | Fetch
+    | Pull _
+    | Push _
+    | PrimarySave _
+    | SwitchDataHub _ -> { model with History = None }
+    | _ -> model
+
+let private applyWriteSuccessModel writeRequest model success =
     match success with
     | UnitSuccess success ->
-        let refreshedModel = applyRefreshResult success.Refresh model
+        let refreshedModel =
+            model
+            |> prepareHistoryAfterWrite writeRequest
+            |> applyRefreshResult success.Refresh
 
         let selectionAdjustedModel =
             match success.SelectedChangePath with
@@ -1605,6 +1698,7 @@ let private titleForWriteRequest =
     | DedupLfsStorage -> "Could not deduplicate large files"
     | CreateBranch _ -> "Could not create branch"
     | SwitchBranch _ -> "Could not switch branch"
+    | SwitchDataHub _ -> "Could not switch DataHUB"
     | FinalizeMerge -> "Could not finalize merge"
     | AbandonMerge -> "Could not abandon merge"
     | ClearStaleLock -> "Could not clear the stale lock"
@@ -1644,7 +1738,7 @@ let private keepLastLog (model: GitState) : GitState =
 /// A log name with the folder of the ARC path as the ARC name.
 let private logName (label: string) (arcPath: string option) : OperationLog.OperationLogName = {
     Label = label
-    ArcName = arcPath |> Option.map Swate.Components.Shared.PathHelpers.getFileName
+    ArcName = arcPath |> Option.map Arcitisa.Components.Shared.PathHelpers.getFileName
 }
 
 /// The log name of an operation: its busy notice and the folder of the open ARC.
@@ -1713,22 +1807,35 @@ let private toResult (call: JS.Promise<Result<OperationResultDto<'T>, exn>>) = p
 
 let private request (deps: GitDependencies) : OperationRequestDto = { OperationId = deps.newOperationId () }
 
+let private historyPageRequest (deps: GitDependencies) cursor : ListRevisionsRequestDto = {
+    OperationId = deps.newOperationId ()
+    Cursor = cursor
+    Limit = HistoryPageSize
+}
+
+let private listRevisionsAsync (deps: GitDependencies) request = promise {
+    let! result = toResult (deps.listRevisions request)
+    return result |> Result.map (fun (outcome, _) -> outcome.Value)
+}
+
+let private failedRefresh failure : GitRefreshResult = {
+    Session = Error failure
+    Status = Error failure
+    Refs = Error failure
+    LfsSettings = Error failure
+    OriginRemoteRepositoryWebUrl = None
+    History = None
+}
+
 let private refreshAllAsync (deps: GitDependencies) = promise {
     let! sessionResult = toResult (deps.getSessionInfo (request deps))
 
     match sessionResult with
-    | Error failure ->
-        return {
-            Session = Error failure
-            Status = Error failure
-            Refs = Error failure
-            LfsSettings = Error failure
-            OriginRemoteRepositoryWebUrl = None
-        }
+    | Error failure -> return failedRefresh failure
     | Ok(sessionOutcome, _) ->
         let session = sessionOutcome.Value
-        // The session info runs first because it decides whether the repository URL call is
-        // needed. The other four calls are independent and run together. and! awaits them
+        // The session info runs first because it decides whether the repository URL and history
+        // calls are needed. The other five calls are independent and run together. and! awaits them
         // through Promise.all, so a rejected call never stays unobserved.
         let! statusResult = toResult (deps.getStatus (request deps))
         and! refsResult = toResult (deps.listRefs (request deps))
@@ -1751,14 +1858,67 @@ let private refreshAllAsync (deps: GitDependencies) = promise {
             else
                 promise { return None }
 
+        and! history =
+            if session.Services.History then
+                promise {
+                    let! page = listRevisionsAsync deps (historyPageRequest deps None)
+                    return Some page
+                }
+            else
+                promise { return None }
+
         return {
             Session = Ok session
             Status = statusResult |> Result.map (fun (outcome, _) -> outcome.Value)
             Refs = refsResult |> Result.map (fun (outcome, _) -> outcome.Value)
             LfsSettings = settingsResult
             OriginRemoteRepositoryWebUrl = webUrl
+            History = history
         }
 }
+
+/// The files of one commit against its first parent, for the history section.
+let loadRevisionChangesAsync
+    (deps: GitDependencies)
+    (revision: string)
+    : JS.Promise<Result<GitSidebarChange[], string>> =
+    promise {
+        let! result =
+            toResult (
+                deps.getRevisionChanges {
+                    OperationId = deps.newOperationId ()
+                    Revision = revision
+                }
+            )
+
+        return
+            match result with
+            | Ok(outcome, _) ->
+                Ok(
+                    outcome.Value
+                    |> Array.map (fun change -> {
+                        Path = change.Path
+                        OriginalPath = change.OldPath
+                        Kind = changeKind change.Kind
+                    })
+                )
+            | Error failure -> Error(failureMessage failure)
+    }
+
+/// One more page of the commit list. A rejected call becomes the Error case, so the load never stays pending.
+let private loadHistoryPageCmd
+    (deps: GitDependencies)
+    (arcSessionId: int)
+    (request: ListRevisionsRequestDto)
+    : Cmd<Msg> =
+    Cmd.OfPromise.either
+        (fun request -> promise {
+            let! page = listRevisionsAsync deps request
+            return page |> Result.mapError failureMessage
+        })
+        request
+        (fun result -> HistoryPageLoaded(arcSessionId, request, result))
+        (fun err -> HistoryPageLoaded(arcSessionId, request, Error(string err)))
 
 let private versionOf (refreshResult: GitRefreshResult) =
     refreshResult.Status |> Result.toOption |> Option.map _.WorkspaceVersion
@@ -1783,7 +1943,7 @@ let private loadPageAsync
     (workspaceVersion: string option)
     (change: GitSidebarChange)
     =
-    if not change.IsConflicted then
+    if change.Kind <> GitSidebarChangeKind.Conflicted then
         promise { return Ok GitPageChange.NoChange }
     else
         promise {
@@ -1811,7 +1971,7 @@ let private loadPageAsync
 /// replaced is dropped, and a handle that arrives for such a page is closed at once.
 module GitDiffPageLoader =
 
-    module Paged = Swate.Components.Page.GitComparison.GitPagedDiffTypes
+    module Paged = Arcitisa.Components.Page.GitComparison.GitPagedDiffTypes
     module Presentation = Renderer.GitDiffPresentation
 
     [<Literal>]
@@ -1884,10 +2044,10 @@ module GitDiffPageLoader =
         }
     |]
 
-    let changeKindOf (change: GitSidebarChange) =
-        match change.IndexStatus with
-        | "A" -> Paged.GitDiffChangeKind.Added
-        | "D" -> Paged.GitDiffChangeKind.Deleted
+    let changeKindOf (kind: GitSidebarChangeKind) =
+        match kind with
+        | GitSidebarChangeKind.Added -> Paged.GitDiffChangeKind.Added
+        | GitSidebarChangeKind.Deleted -> Paged.GitDiffChangeKind.Deleted
         | _ -> Paged.GitDiffChangeKind.Modified
 
     /// The size a DTO takes on the wire, measured as the length of its JSON in UTF-16 code units.
@@ -1917,7 +2077,7 @@ module GitDiffPageLoader =
         | SourceChanged, _ -> GitDiffPageStatus.SourceChanged
         | DiffWorkerFailed, _ -> GitDiffPageStatus.WorkerFailed(failureMessage failure)
         | DiffEncodingMismatch, Some detail -> GitDiffPageStatus.EncodingChoice(detail.Side, None, mismatchCandidates)
-        // A session without a text diff service answers every diff call this way.
+        // A provider without a text diff answers every diff call this way.
         | VersionControlCodes.ServiceUnavailable, _ ->
             GitDiffPageStatus.Blocked(None, GitDiffBlockReason.ProviderUnsupported)
         | _ -> GitDiffPageStatus.Failed(failureMessage failure)
@@ -1946,7 +2106,6 @@ module GitDiffPageLoader =
         | DiffBlockerDto.LocalContentUnavailable(side, objectId) ->
             GitDiffPageStatus.Blocked(Some side, GitDiffBlockReason.LocalContentUnavailable objectId)
         | DiffBlockerDto.NotRegularFile side -> GitDiffPageStatus.Blocked(Some side, GitDiffBlockReason.NotRegularFile)
-        | DiffBlockerDto.ProviderUnsupported -> GitDiffPageStatus.Blocked(None, GitDiffBlockReason.ProviderUnsupported)
         | DiffBlockerDto.BlobTooLargeForMemory(side, blobBytes, limitBytes, cause) ->
             GitDiffPageStatus.Blocked(
                 Some side,
@@ -2062,6 +2221,7 @@ module GitDiffPageLoader =
             OperationId = deps.newOperationId ()
             Path = page.Path
             PreviousPath = page.PreviousPath
+            Comparison = page.Comparison
             PreparationTokenId = preparationTokenId
             PreviousEncoding = page.PreviousEncoding
             CurrentEncoding = page.CurrentEncoding
@@ -2070,11 +2230,19 @@ module GitDiffPageLoader =
         }
 
     /// A diff page for the change that is still opening, and the command that opens it.
-    let start (deps: GitDependencies) (generation: int) (change: GitSidebarChange) =
+    let start
+        (deps: GitDependencies)
+        (generation: int)
+        (path: string)
+        (previousPath: string option)
+        (changeKind: Paged.GitDiffChangeKind)
+        (comparison: DiffComparisonDto)
+        =
         let page: GitDiffPageData = {
-            Path = change.Path
-            PreviousPath = change.OriginalPath
-            ChangeKind = Some(changeKindOf change)
+            Path = path
+            PreviousPath = previousPath
+            Comparison = comparison
+            ChangeKind = Some changeKind
             Generation = generation
             Handle = None
             SourceInfos = None
@@ -3749,37 +3917,6 @@ let private routedToOutcome (deps: GitDependencies) (routed: RoutedFailure) = pr
     | RoutedFailure.Error message -> return Error message
 }
 
-let private refreshAfterSuccessWithOutcome
-    (deps: GitDependencies)
-    (partial: OperationFailureDto option)
-    (pageChange: GitPageChange)
-    (selectedChangePathOverride: string option option)
-    (warningMessage: string option)
-    (published: bool option)
-    =
-    promise {
-        let! refreshResult = refreshAllAsync deps
-
-        return
-            match refreshResult.Status, refreshErrorMessage refreshResult with
-            | Error failure, _ -> Error(failureMessage failure)
-            | Ok _, Some message -> Error message
-            | Ok _, None ->
-                Ok(
-                    Completed(
-                        UnitSuccess {
-                            Refresh = refreshResult
-                            PageChange = pageChange
-                            SelectedChangePath = selectedChangePathOverride
-                            Warning = warningMessage
-                            Partial = partial
-                            Published = published
-                            ObjectsMissing = None
-                        }
-                    )
-                )
-    }
-
 let private refreshAfterSuccess
     (deps: GitDependencies)
     (partial: OperationFailureDto option)
@@ -3787,10 +3924,34 @@ let private refreshAfterSuccess
     (selectedChangePathOverride: string option option)
     (warningMessage: string option)
     =
-    let combinedWarningMessage =
-        joinMessages warningMessage (partial |> Option.map partialFailureMessage)
+    promise {
+        let! refresh = refreshAllAsync deps
 
-    refreshAfterSuccessWithOutcome deps partial pageChange selectedChangePathOverride combinedWarningMessage None
+        match refreshErrorMessage refresh with
+        | Some message -> return Error message
+        | None ->
+            let success = {
+                unitSuccess refresh with
+                    PageChange = pageChange
+                    SelectedChangePath = selectedChangePathOverride
+                    Warning = joinMessages warningMessage (partial |> Option.map partialFailureMessage)
+                    Partial = partial
+            }
+
+            return Ok(Completed(UnitSuccess success))
+    }
+
+/// Fetch and synchronize can change remote refs even when the subsequent workspace refresh fails.
+let private refreshAfterFetchAsync (deps: GitDependencies) onSuccess = promise {
+    try
+        let! refresh = refreshAllAsync deps
+
+        match refreshErrorMessage refresh with
+        | Some message -> return Ok(FetchedButRefreshFailed(refresh.History, message))
+        | None -> return Ok(onSuccess refresh)
+    with err ->
+        return Ok(FetchedButRefreshFailed(None, string err))
+}
 
 let private completeAfterSynchronizeAsync
     (deps: GitDependencies)
@@ -3798,19 +3959,27 @@ let private completeAfterSynchronizeAsync
     (pendingWarning: string option)
     (published: bool option)
     =
-    promise {
-        if partial |> Option.exists isConflictPartial then
-            return! completeAfterUpdateAsync deps partial pendingWarning
-        else
-            let partialMessage = partial |> Option.map partialFailureMessage
+    if partial |> Option.exists isConflictPartial then
+        completeAfterUpdateAsync deps partial pendingWarning
+    else
+        let partialMessage = partial |> Option.map partialFailureMessage
 
-            let finalWarning =
-                match recoveryOfPartial partial with
-                | None -> joinMessages pendingWarning partialMessage
-                | Some _ -> pendingWarning |> Option.orElse partialMessage
+        let finalWarning =
+            match recoveryOfPartial partial with
+            | None -> joinMessages pendingWarning partialMessage
+            | Some _ -> pendingWarning |> Option.orElse partialMessage
 
-            return! refreshAfterSuccessWithOutcome deps partial GitPageChange.NoChange None finalWarning published
-    }
+        let complete refresh =
+            let success = {
+                unitSuccess refresh with
+                    Partial = partial
+                    Warning = finalWarning
+                    Published = published
+            }
+
+            Completed(UnitSuccess success)
+
+        refreshAfterFetchAsync deps complete
 
 let private acceptanceConfirmation
     (deps: GitDependencies)
@@ -3818,25 +3987,15 @@ let private acceptanceConfirmation
     (action: GitPendingRemoteAction)
     (pendingWarning: string option)
     =
-    promise {
-        let! refreshResult = refreshAllAsync deps
+    let confirm refresh =
+        let success = {
+            unitSuccess refresh with
+                Warning = pendingWarning
+        }
 
-        match refreshResult.Status, refreshErrorMessage refreshResult with
-        | Error failure, _ -> return Error(failureMessage failure)
-        | Ok _, Some message -> return Error message
-        | Ok _, None ->
-            return
-                Ok(
-                    CompletedWithPendingRemoteConfirmation(
-                        UnitSuccess {
-                            unitSuccess refreshResult with
-                                Warning = pendingWarning
-                        },
-                        dialog,
-                        action
-                    )
-                )
-    }
+        CompletedWithPendingRemoteConfirmation(UnitSuccess success, dialog, action)
+
+    refreshAfterFetchAsync deps confirm
 
 /// Runs one library call and hands the outcome and its partial failure on. Failures are
 /// routed structurally.
@@ -4263,7 +4422,12 @@ let private runPushAttemptAsync (deps: GitDependencies) (state: GitState) (accep
 let private runFetchAttemptAsync (deps: GitDependencies) (state: GitState) = promise {
     match requireSynchronization state with
     | Error message -> return Error message
-    | Ok() -> return! simpleWriteAsync deps (fun () -> deps.refreshSynchronization (request deps))
+    | Ok() ->
+        return!
+            runTrackedWriteAsync
+                deps
+                (fun () -> deps.refreshSynchronization (request deps))
+                (fun _ partial -> completeAfterSynchronizeAsync deps partial None None)
 }
 
 /// Primary save commits the exact selection, then synchronizes the workspace. A partial
@@ -4500,6 +4664,46 @@ let private runSwitchBranchAttemptAsync (deps: GitDependencies) (state: GitState
                 )
                 (fun _ partial -> refreshAfterSuccess deps partial GitPageChange.Clear (Some None) None)
 }
+
+/// Publication has finished when the switch returns. Even a failed refresh
+/// must leave the sidebar pointing at the new project.
+let private runSwitchDataHubAttemptAsync (deps: GitDependencies) (switchRequest: DataHubSwitchRequestDto) =
+    runTrackedWriteAsync
+        deps
+        (fun () ->
+            deps.switchDataHub {
+                switchRequest with
+                    OperationId = deps.newOperationId ()
+            }
+        )
+        (fun outcome partial -> promise {
+            let! refresh = promise {
+                try
+                    return! refreshAllAsync deps
+                with error ->
+                    return failedRefresh (transportFailure error.Message)
+            }
+
+            let warning =
+                refreshErrorMessage refresh
+                |> Option.map (fun message ->
+                    $"Switched to {outcome.Value}, but the sidebar could not refresh. {message}"
+                )
+                |> joinMessages (partial |> Option.map partialFailureMessage)
+
+            let success = {
+                unitSuccess {
+                    refresh with
+                        OriginRemoteRepositoryWebUrl = Some outcome.Value
+                } with
+                    Warning =
+                        outcome.Warnings
+                        |> Array.fold (fun text item -> joinMessages text (Some item.Message)) warning
+                    Partial = partial
+            }
+
+            return Ok(Completed(UnitSuccess success))
+        })
 
 let private materializePendingAfterFinalizeAsync
     (deps: GitDependencies)
@@ -4798,6 +5002,7 @@ let private executeWriteAttemptOnce
         | DedupLfsStorage -> return! simpleWriteAsync deps (fun () -> deps.deduplicateStorage (request deps))
         | CreateBranch branchRequest -> return! runCreateBranchAttemptAsync deps state branchRequest
         | SwitchBranch refName -> return! runSwitchBranchAttemptAsync deps state refName
+        | SwitchDataHub switchRequest -> return! runSwitchDataHubAttemptAsync deps switchRequest
         | FinalizeMerge -> return! runFinalizeMergeAttemptAsync deps state
         | AbandonMerge -> return! runAbandonMergeAttemptAsync deps state
         | ClearStaleLock -> return! runClearStaleLockAttemptAsync deps
@@ -4820,6 +5025,7 @@ let private replaysAfterStaleToken =
     | Pull _
     | Push(GitUpdateAcceptance.Accepted _)
     | SwitchBranch _
+    | SwitchDataHub _
     | FinalizeMerge
     | AbandonMerge -> false
     | _ -> true
@@ -5146,6 +5352,7 @@ let private busyOperationForWriteRequest =
     | DedupLfsStorage -> GitBusyOperation.DeduplicatingGitLfsStorage
     | CreateBranch _ -> GitBusyOperation.CreatingBranch
     | SwitchBranch _ -> GitBusyOperation.SwitchingBranch
+    | SwitchDataHub _ -> GitBusyOperation.SwitchingDataHub
     | FinalizeMerge -> GitBusyOperation.FinalizingMerge
     | AbandonMerge -> GitBusyOperation.AbandoningMerge
     | ClearStaleLock -> GitBusyOperation.ClearingStaleLock
@@ -5189,6 +5396,7 @@ let private resolveStaleWriteCompletedCmd writeRequest result =
     | Ok(ProvisioningIncomplete(_, message)) -> resolveCloneReplyCmd writeRequest (Error message)
     | Ok(OperationCancelled message) -> resolveCloneReplyCmd writeRequest (Error message)
     | Ok(StaleWorkspaceVersion(message, _)) -> resolveCloneReplyCmd writeRequest (Error message)
+    | Ok(FetchedButRefreshFailed(_, message))
     | Ok(FinalizedButRefreshFailed message) -> resolveCloneReplyCmd writeRequest (Error message)
     | Error message -> resolveCloneReplyCmd writeRequest (Error message)
 
@@ -5336,7 +5544,7 @@ let private updateCore
     | ArcPathChanged arcPath ->
         let pendingPublishAfterRefresh =
             match model.PendingPublishForPath, arcPath with
-            | Some pendingPath, Some nextPath -> Swate.Components.Shared.PathHelpers.pathsEqual pendingPath nextPath
+            | Some pendingPath, Some nextPath -> Arcitisa.Components.Shared.PathHelpers.pathsEqual pendingPath nextPath
             | _ -> false
 
         let nextModel = {
@@ -5379,6 +5587,44 @@ let private updateCore
                 CanDeduplicateStorage = Some canDeduplicate
         },
         Cmd.none
+    | HistoryLoadMoreRequested ->
+        match model.History with
+        | Some({
+                   NextCursor = Some cursor
+                   NextRequest = None
+               } as history) ->
+            let request = historyPageRequest deps (Some cursor)
+
+            {
+                model with
+                    History =
+                        Some {
+                            history with
+                                NextRequest = Some request
+                                LoadError = None
+                        }
+            },
+            loadHistoryPageCmd deps model.ArcSessionId request
+        | _ -> model, Cmd.none
+    | HistoryPageLoaded(arcSessionId, request, result) ->
+        match model.History with
+        | Some history when arcSessionId = model.ArcSessionId && history.NextRequest = Some request ->
+            let loaded =
+                match result with
+                | Ok page -> {
+                    history with
+                        Commits = Array.append history.Commits (page.Revisions |> Array.map mapCommit)
+                        NextCursor = page.NextCursor
+                        NextRequest = None
+                  }
+                | Error message -> {
+                    history with
+                        NextRequest = None
+                        LoadError = Some message
+                  }
+
+            { model with History = Some loaded }, Cmd.none
+        | _ -> model, Cmd.none
     | SidebarVisibilityChanged false ->
         {
             model with
@@ -5447,7 +5693,7 @@ let private updateCore
     | ExternalRefreshDue _ -> model, Cmd.ofMsg RefreshRequestedSilently
     | GitRepositoryInitialized arcPath ->
         match model.CurrentArcPath with
-        | Some currentArcPath when Swate.Components.Shared.PathHelpers.pathsEqual currentArcPath arcPath ->
+        | Some currentArcPath when Arcitisa.Components.Shared.PathHelpers.pathsEqual currentArcPath arcPath ->
             model, Cmd.ofMsg RefreshRequested
         | _ -> model, Cmd.none
     | RefreshRequested when model.CurrentArcPath.IsNone ->
@@ -5655,17 +5901,28 @@ let private updateCore
         }
 
         nextModel, Cmd.ofMsg RefreshRequested
-    | SelectChangeRequested(_, reply) when model.CurrentArcPath.IsNone ->
+    | SelectChangeRequested(_, _, reply) when model.CurrentArcPath.IsNone ->
         model, resolveReplyCmd reply (Error "No ARC is loaded.")
-    | SelectChangeRequested(change, reply) when not change.IsConflicted ->
+    | SelectChangeRequested(change, comparison, reply) when change.Kind <> GitSidebarChangeKind.Conflicted ->
         let requestId = nextPageLoadRequestId model
-        let page, openCmd = GitDiffPageLoader.start deps requestId change
+
+        let page, openCmd =
+            GitDiffPageLoader.start
+                deps
+                requestId
+                change.Path
+                change.OriginalPath
+                (GitDiffPageLoader.changeKindOf change.Kind)
+                comparison
 
         {
             model with
                 ErrorNotice = None
                 PageLoadRequestId = requestId
-                SelectedChangePath = Some change.Path
+                SelectedChangePath =
+                    match comparison with
+                    | DiffComparisonDto.WorkingFile -> Some change.Path
+                    | DiffComparisonDto.Revision _ -> model.SelectedChangePath
                 DiffPage = Some page
         },
         Cmd.batch [
@@ -5673,7 +5930,7 @@ let private updateCore
             openCmd
             resolveReplyCmd reply (Ok())
         ]
-    | SelectChangeRequested(change, reply) ->
+    | SelectChangeRequested(change, _, reply) ->
         let requestId = nextPageLoadRequestId model
 
         // An open diff stays with its handle until the loaded page replaces it on screen. The
@@ -5906,7 +6163,13 @@ let private updateCore
                 Cmd.ofMsg (WriteRequested(Push GitUpdateAcceptance.RequirePreview))
             ]
         else
-            nextModel, applyPageChangeCmd setPageState outcome.PageChange
+            // A finalized merge moves the tip, so the history is read again.
+            nextModel,
+            Cmd.batch [
+                applyPageChangeCmd setPageState outcome.PageChange
+                if outcome.Finalized then
+                    Cmd.ofMsg RefreshRequestedSilently
+            ]
     | SaveDownloadLargeFilesRequested downloadLargeFiles when model.CurrentArcPath.IsNone ->
         {
             model with
@@ -6156,7 +6419,9 @@ let private updateCore
         sessionId = model.ArcSessionId
         && not (
             model.CurrentArcPath
-            |> Option.exists (fun currentPath -> Swate.Components.Shared.PathHelpers.pathsEqual currentPath renamedPath)
+            |> Option.exists (fun currentPath ->
+                Arcitisa.Components.Shared.PathHelpers.pathsEqual currentPath renamedPath
+            )
         )
         ->
         {
@@ -6171,7 +6436,9 @@ let private updateCore
     | PublishRenameCompleted(sessionId, Ok renamedPath, selection) when
         sessionId <> model.ArcSessionId
         && (model.CurrentArcPath
-            |> Option.exists (fun currentPath -> Swate.Components.Shared.PathHelpers.pathsEqual currentPath renamedPath))
+            |> Option.exists (fun currentPath ->
+                Arcitisa.Components.Shared.PathHelpers.pathsEqual currentPath renamedPath
+            ))
         ->
         // The path change already reset the model. Its refresh may still be running or
         // may have finished before this reply, so a refresh is asked for either way and
@@ -6421,7 +6688,11 @@ let private updateCore
         let nextModel = {
             clearBusy model with
                 ErrorNotice = None
-                WarningNotice = Some "Git operation cancelled."
+                // A canceled switch can leave a new project. The message includes its address.
+                WarningNotice =
+                    match writeRequest with
+                    | SwitchDataHub _ -> Some message
+                    | _ -> Some "Git operation cancelled."
                 PendingPostMergePush = false
         }
 
@@ -6601,7 +6872,7 @@ let private updateCore
                      writeRequest,
                      Ok(CompletedWithPendingRemoteConfirmation(success, dialog, pendingRemoteAction))) ->
         let baseModel, pageChange, warningMessage, _, recoveryMessage, _ =
-            applyWriteSuccessModel model success
+            applyWriteSuccessModel writeRequest model success
 
         // The confirmation dialog owns the pending action, so a recovery offer cannot be shown at the same time.
         // Surface its message as a warning until the dialog is resolved.
@@ -6626,7 +6897,7 @@ let private updateCore
         nextModel, applyPageChangeCmd setPageState pageChange
     | WriteCompleted(_, _, writeRequest, Ok(CompletedWithPendingRemoteFailure(success, message))) ->
         let baseModel, pageChange, warningMessage, recovery, _, _ =
-            applyWriteSuccessModel model success
+            applyWriteSuccessModel writeRequest model success
 
         let nextModel = {
             clearBusy baseModel with
@@ -6651,6 +6922,25 @@ let private updateCore
             resolveCloneReplyCmd writeRequest (Error message)
             report
         ]
+    | WriteCompleted(_, _, _, Ok(FetchedButRefreshFailed(history, message))) ->
+        let refreshedHistory =
+            match history with
+            | Some _ -> applyHistory history None
+            | None ->
+                model.History
+                |> Option.map (fun _ -> {
+                    emptyHistory with
+                        LoadError = Some message
+                })
+
+        let nextModel = {
+            writeErrorModel message model with
+                History = refreshedHistory
+                PendingPostMergePush = false
+        }
+
+        nextModel,
+        reportOperationErrorCmd deps model.CurrentLog "Could not refresh Git state after fetching changes" message
     | WriteCompleted(_, _, writeRequest, Ok(FinalizedButRefreshFailed message)) ->
         let nextModel = {
             writeErrorModel message model with
@@ -6662,7 +6952,7 @@ let private updateCore
         nextModel, reportWriteErrorCmd deps model.CurrentLog writeRequest message
     | WriteCompleted(_, _, writeRequest, Ok(Completed success)) ->
         let baseModel, pageChange, warningMessage, recovery, partial, published =
-            applyWriteSuccessModel model success
+            applyWriteSuccessModel writeRequest model success
 
         let nextModel = {
             clearBusy baseModel with
@@ -6690,7 +6980,8 @@ let private updateCore
                 ProvisionedRemote =
                     match writeRequest with
                     | Push _
-                    | PrimarySave _ -> None
+                    | PrimarySave _
+                    | SwitchDataHub _ -> None
                     | _ -> model.ProvisionedRemote
         }
 

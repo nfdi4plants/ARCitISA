@@ -6,12 +6,12 @@ open Feliz
 open Feliz.UseElmish
 
 open Renderer.Types
-open Swate.Components.Page.GitSidebarTypes
-open Swate.Components.Primitive.ErrorModal.Context
-open Swate.Components.Primitive.ErrorModal.Types
-open Swate.Electron.Shared.IPCTypes
-open Swate.Electron.Shared.IPCTypes.MainToRendererIpc
-open Swate.Electron.Shared.VersionControlTypes
+open Arcitisa.Components.Page.GitSidebarTypes
+open Arcitisa.Components.Primitive.ErrorModal.Context
+open Arcitisa.Components.Primitive.ErrorModal.Types
+open Arcitisa.Electron.Shared.IPCTypes
+open Arcitisa.Electron.Shared.IPCTypes.MainToRendererIpc
+open Arcitisa.Electron.Shared.VersionControlTypes
 
 open Renderer.Context.GitWorkflow
 
@@ -40,11 +40,15 @@ type GitStateController = {
     saveDownloadLargeFiles: bool -> unit
     createBranch: GitSidebarCreateBranchRequest -> unit
     switchBranch: string -> unit
-    selectChange: GitSidebarChange -> JS.Promise<Result<unit, string>>
+    switchDataHub: DataHubSwitchRequestDto -> unit
+    selectChange: GitSidebarChange -> DiffComparisonDto -> JS.Promise<Result<unit, string>>
     confirmMergeResolution: GitMergeResolutionRequest -> unit
     abandonMerge: unit -> unit
     pruneLfsCache: unit -> unit
     dedupLfsStorage: unit -> unit
+    loadMoreHistory: unit -> unit
+    /// The files of one commit against its first parent.
+    loadRevisionChanges: string -> JS.Promise<Result<GitSidebarChange[], string>>
     /// Requests of the open diff page.
     sendDiffMsg: GitDiffMsg -> unit
 }
@@ -69,6 +73,8 @@ module private Helper =
             getStatus = Api.ipcVersionControlApi.getStatus
             listRefs = Api.ipcVersionControlApi.listRefs
             getRepositoryWebUrl = Api.ipcVersionControlApi.getRepositoryWebUrl
+            listRevisions = Api.ipcVersionControlApi.listRevisions
+            getRevisionChanges = Api.ipcVersionControlApi.getRevisionChanges
             getStoragePolicySettings = Api.ipcVersionControlApi.getStoragePolicySettings
             setStoragePolicySettings = Api.ipcVersionControlApi.setStoragePolicySettings
             getUploadRightAway = Api.ipcVersionControlApi.getUploadRightAway
@@ -77,6 +83,7 @@ module private Helper =
             updatePageState = updatePageState
             initializeWorkspace = Api.ipcVersionControlApi.initializeWorkspace
             bindWorkspace = Api.ipcVersionControlApi.bindWorkspace
+            switchDataHub = Api.ipcVersionControlApi.switchDataHub
             createRemoteProject = Api.ipcGitLabApi.createProject
             loadPublishOwners = Api.ipcGitLabApi.loadPublishOwners
             renameOpenArcRoot =
@@ -147,11 +154,14 @@ let GitStateCtx =
             saveDownloadLargeFiles = fun _ -> ()
             createBranch = fun _ -> ()
             switchBranch = fun _ -> ()
-            selectChange = fun _ -> promise { return Ok() }
+            switchDataHub = fun _ -> ()
+            selectChange = fun _ _ -> promise { return Ok() }
             confirmMergeResolution = fun _ -> ()
             abandonMerge = fun () -> ()
             pruneLfsCache = fun () -> ()
             dedupLfsStorage = fun () -> ()
+            loadMoreHistory = fun () -> ()
+            loadRevisionChanges = fun _ -> promise { return Ok [||] }
             sendDiffMsg = fun _ -> ()
         }
     )
@@ -290,8 +300,8 @@ let GitStateCtxProvider (children: ReactElement) =
     let switchBranchTo (branchName: string) =
         dispatch (SwitchBranchRequested branchName)
 
-    let selectChange (change: GitSidebarChange) =
-        Promise.create (fun resolve _reject -> dispatch (SelectChangeRequested(change, resolve)))
+    let selectChange (change: GitSidebarChange) (comparison: DiffComparisonDto) =
+        Promise.create (fun resolve _reject -> dispatch (SelectChangeRequested(change, comparison, resolve)))
 
     let confirmMergeResolutionAction (request: GitMergeResolutionRequest) =
         dispatch (ConfirmMergeResolutionRequested request)
@@ -301,6 +311,11 @@ let GitStateCtxProvider (children: ReactElement) =
     let pruneLfsCache () = dispatch PruneLfsCacheRequested
 
     let dedupLfsStorage () = dispatch DedupLfsStorageRequested
+
+    let loadMoreHistory () = dispatch HistoryLoadMoreRequested
+
+    let loadRevisionChanges (revision: string) =
+        loadRevisionChangesAsync dependencies revision
 
     React.useEffect ((fun () -> dispatch (ArcPathChanged appStateCtx)), [| box appStateCtx |])
 
@@ -340,11 +355,14 @@ let GitStateCtxProvider (children: ReactElement) =
                 saveDownloadLargeFiles = saveDownloadLargeFiles
                 createBranch = createBranchFrom
                 switchBranch = switchBranchTo
+                switchDataHub = SwitchDataHub >> WriteRequested >> dispatch
                 selectChange = selectChange
                 confirmMergeResolution = confirmMergeResolutionAction
                 abandonMerge = abandonMerge
                 pruneLfsCache = pruneLfsCache
                 dedupLfsStorage = dedupLfsStorage
+                loadMoreHistory = loadMoreHistory
+                loadRevisionChanges = loadRevisionChanges
                 sendDiffMsg = sendDiffMsg
             }),
             [| box gitState |]

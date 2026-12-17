@@ -4,7 +4,7 @@
 module Main.VersionControl.DataHubStrategies
 
 open System
-open Swate.Components.Composite.Authentication.Types
+open Arcitisa.Components.Composite.Authentication.Types
 open VersionControlService.Git.GitCredentialStrategy
 
 /// Username git sends together with a DataHUB personal access token.
@@ -45,7 +45,7 @@ let selectAccount (state: AuthStateDto) (targetHost: string option) (connectionP
         connectionProfileId
         |> Option.bind (fun profileId ->
             state.StoredAccounts
-            |> Array.tryFind (fun account -> account.User.LocalSwateAccountId = profileId)
+            |> Array.tryFind (fun account -> account.User.LocalArcitisaAccountId = profileId)
         )
         |> Option.filter (fun account ->
             match targetHost with
@@ -70,26 +70,26 @@ let resolveIdentity (source: DataHubAccountSource) (request: RevisionIdentityReq
     with _ ->
         None
 
-/// A credential is only returned for the exact host git connects to. The profile
-/// account is tried first when its hub is that host, then the host lookup that
-/// prefers the active account.
+/// A profile pins the account on its own host. If that token expires during a
+/// transfer, another account on the same DataHUB must not take its place.
 let resolveCredential (source: DataHubAccountSource) (host: string) (connectionProfileId: string option) =
     try
         let normalizedHost = host.Trim().ToLowerInvariant()
 
-        let profileToken =
-            connectionProfileId
-            |> Option.bind (fun profileId ->
-                (source.GetState()).StoredAccounts
-                |> Array.tryFind (fun account ->
-                    account.User.LocalSwateAccountId = profileId
-                    && hostMatches normalizedHost account
-                )
-            )
-            |> Option.bind (fun account -> source.TryGetTokenForAccount account.User.LocalSwateAccountId)
+        let token =
+            match connectionProfileId with
+            | None -> source.TryGetTokenForHost normalizedHost
+            | Some profileId ->
+                let account =
+                    (source.GetState()).StoredAccounts
+                    |> Array.tryFind (fun account -> account.User.LocalArcitisaAccountId = profileId)
 
-        profileToken
-        |> Option.orElseWith (fun () -> source.TryGetTokenForHost normalizedHost)
+                match account with
+                | None -> None
+                | Some account when hostMatches normalizedHost account -> source.TryGetTokenForAccount profileId
+                | Some _ -> source.TryGetTokenForHost normalizedHost
+
+        token
         |> Option.filter (String.IsNullOrWhiteSpace >> not)
         |> Option.map (fun token -> {
             Username = TokenUsername

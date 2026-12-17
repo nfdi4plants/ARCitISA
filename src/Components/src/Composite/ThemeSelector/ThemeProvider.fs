@@ -1,12 +1,12 @@
-namespace Swate.Components.Composite.ThemeSelector
+namespace Arcitisa.Components.Composite.ThemeSelector
 
 open Feliz
 open Fable.Core
 open Browser
 open Fable.React
-open Swate.Components
-open Swate.Components.Primitive
-open Swate.Components.Composite.ThemeSelector.Types
+open Arcitisa.Components
+open Arcitisa.Components.Primitive
+open Arcitisa.Components.Composite.ThemeSelector.Types
 
 [<Erase; Mangle(false)>]
 type ThemeProvider =
@@ -15,7 +15,7 @@ type ThemeProvider =
     static member ThemeProvider
         (children: ReactElement, ?dataAttribute: string, ?localStorageKey: string, ?enforceTheme: Theme)
         =
-        let localStorageKey = defaultArg localStorageKey "swate-theme-ctx"
+        let localStorageKey = defaultArg localStorageKey "arcitisa-theme-ctx"
         let dataAttribute = defaultArg dataAttribute "data-theme"
         let (theme, setTheme) = React.useLocalStorage (localStorageKey, Theme.Auto)
 

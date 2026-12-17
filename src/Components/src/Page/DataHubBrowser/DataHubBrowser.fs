@@ -1,19 +1,18 @@
-namespace Swate.Components.Page.DataHub
+namespace Arcitisa.Components.Page.DataHub
 
 open Fable.Core
 open Elmish
 open Feliz
 open Feliz.UseElmish
-open Swate.Components
-open Swate.Components.Composite.Authentication
-open Swate.Components.Composite.Authentication.Types
-open Swate.Components.Composite.Actionbar.Types
-open Swate.Components.Page.DataHub.DataHubTypes
-open Swate.Components.Api.GitLabApi
-open Swate.Components.Primitive
-open Swate.Components.Primitive.Buttons
-open Swate.Components.Page.MockData.DataHub
-open Swate.Components.Page.DataHubBrowser.sub
+open Arcitisa.Components
+open Arcitisa.Components.Composite.Authentication
+open Arcitisa.Components.Composite.Authentication.Types
+open Arcitisa.Components.Composite.Actionbar.Types
+open Arcitisa.Components.Page.DataHub.DataHubTypes
+open Arcitisa.Components.Api.GitLabApi
+open Arcitisa.Components.Primitive
+open Arcitisa.Components.Page.MockData.DataHub
+open Arcitisa.Components.Page.DataHubBrowser.sub
 
 [<Erase; Mangle(false)>]
 type DataHubBrowser =
@@ -266,13 +265,12 @@ type DataHubBrowser =
     [<ReactComponent>]
     static member ExplorePanel
         (
-            accounts: Swate.Components.Composite.Authentication.Types.AuthStateDto,
+            accounts: Arcitisa.Components.Composite.Authentication.Types.AuthStateDto,
             loaders: ExploreLoaders,
             ?reloadTrigger: int,
             ?onRender: (ExploreProjectDto -> unit),
             ?projectActionBtns: (ExploreProjectDto -> ButtonInfo[]),
-            ?classNames: string,
-            ?onClose: Browser.Types.MouseEvent -> unit
+            ?classNames: string
         ) =
 
         let user = accounts.UsableActiveUser()
@@ -410,19 +408,7 @@ type DataHubBrowser =
                     "swt:flex swt:flex-col swt:gap-2 swt:p-2 swt:grow swt:overflow-hidden swt:h-full swt:w-full swt:overflow-y-hidden"
             ]
             prop.children [
-                Html.div [
-                    prop.className "swt:flex swt:items-center swt:gap-2"
-                    prop.children [
-                        DataHubBrowser.SectionHeading("Download ARC from DataHUB")
-                        match onClose with
-                        | Some closeFn ->
-                            Html.div [
-                                prop.className "swt:ml-auto"
-                                prop.children [ Buttons.DeleteButton(props = [ prop.onClick closeFn ]) ]
-                            ]
-                        | None -> Html.none
-                    ]
-                ]
+                DataHubBrowser.SectionHeading("Download ARC from DataHUB")
                 // tabs
                 DataHubBrowser.Tabs(
                     model.Tab,
@@ -513,7 +499,7 @@ type DataHubBrowser =
         let mockUser: AccountSummary = {
             User = {
                 Id = 1
-                LocalSwateAccountId = "1"
+                LocalArcitisaAccountId = "1"
                 Username = "storybook-user"
                 Name = "storybook-user"
                 Email = "Storybook User"
@@ -882,7 +868,7 @@ type DataHubBrowser =
                     let userDTO: AccountSummary = {
                         User = {
                             Id = user.id
-                            LocalSwateAccountId = string user.id
+                            LocalArcitisaAccountId = string user.id
                             Username = user.username
                             Name = user.name
                             AvatarUrl = user.avatar_url |> Option.defaultValue ""

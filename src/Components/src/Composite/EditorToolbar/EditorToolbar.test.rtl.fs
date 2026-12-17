@@ -1,11 +1,11 @@
-module internal Swate.Components.Composite.EditorToolbar.EditorToolbarTests
+module internal Arcitisa.Components.Composite.EditorToolbar.EditorToolbarTests
 
 open Browser.Types
 open Feliz
 open Vitest
-open Swate.Components.Composite.TextEditor
-open Swate.Components.Util
-open Swate.Components.Composite.EditorToolbar
+open Arcitisa.Components.Composite.TextEditor
+open Arcitisa.Components.Util
+open Arcitisa.Components.Composite.EditorToolbar
 
 let private history canUndo canRedo = {|
     canUndo = canUndo
@@ -144,7 +144,7 @@ Vitest.test (
 )
 
 Vitest.test (
-    "Close file comes last, after the trailing elements, and runs onClose",
+    "Close page comes last, after the trailing elements, and runs onClose",
     fun () ->
         let mutable closed = 0
 
@@ -162,18 +162,18 @@ Vitest.test (
             |> Seq.map (fun b -> b.getAttribute "aria-label")
             |> Seq.toArray
 
-        Vitest.expect(names).toEqual [| "Undo"; "Redo"; "Share"; "Close file" |]
-        RTL.fireEvent.click (button "Close file")
+        Vitest.expect(names).toEqual [| "Undo"; "Redo"; "Share"; "Close page" |]
+        RTL.fireEvent.click (button "Close page")
         Vitest.expect(closed).toBe 1
 )
 
 Vitest.test (
-    "without onClose the toolbar has no Close file button",
+    "without onClose the toolbar has no Close page button",
     fun () ->
         RTL.render (
             EditorToolbar.EditorToolbar(children = EditorToolbar.HistoryButtons(history true true, ignore, ignore))
         )
         |> ignore
 
-        Vitest.expect(RTL.screen.queryByRole("button", ByRoleOptions(name = Text "Close file")).IsNone).toBe true
+        Vitest.expect(RTL.screen.queryByRole("button", ByRoleOptions(name = Text "Close page")).IsNone).toBe true
 )

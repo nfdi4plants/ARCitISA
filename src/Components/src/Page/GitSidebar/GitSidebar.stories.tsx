@@ -1,7 +1,7 @@
 import React from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fireEvent, fn, userEvent, waitFor, within } from "storybook/test";
-import { Main as GitSidebarComponent } from "./GitSidebar.fs.js";
+import { ActionButton, Main as GitSidebarComponent } from "./GitSidebar.fs.js";
 import { okResult } from "../../Util/Interop.fs.js";
 
 const noop = () => {};
@@ -100,23 +100,17 @@ const changedFiles = [
   {
     Path: "README.md",
     OriginalPath: undefined,
-    IndexStatus: "M",
-    WorkingTreeStatus: " ",
-    IsConflicted: false,
+    Kind: "Modified",
   },
   {
     Path: "assays/isa.assay.xlsx",
     OriginalPath: undefined,
-    IndexStatus: "?",
-    WorkingTreeStatus: "?",
-    IsConflicted: false,
+    Kind: "Added",
   },
   {
     Path: "notes/protocol.md",
     OriginalPath: "notes/protocol-draft.md",
-    IndexStatus: "R",
-    WorkingTreeStatus: "M",
-    IsConflicted: false,
+    Kind: "Renamed",
   },
 ] as const;
 
@@ -125,18 +119,14 @@ const conflictedFiles = [
   {
     Path: "studies/s-study-01/protocol.md",
     OriginalPath: undefined,
-    IndexStatus: "U",
-    WorkingTreeStatus: "U",
-    IsConflicted: true,
+    Kind: "Conflicted",
   },
 ] as const;
 
 const largeChangedFiles = Array.from({ length: 400 }, (_, index) => ({
   Path: `src/file-${String(index).padStart(3, "0")}.txt`,
   OriginalPath: undefined,
-  IndexStatus: "M",
-  WorkingTreeStatus: " ",
-  IsConflicted: false,
+  Kind: "Modified",
 }));
 
 function StatefulSidebar(
@@ -412,9 +402,7 @@ export const ConflictsPresent: Story = {
       {
         Path: "README.md",
         OriginalPath: undefined,
-        IndexStatus: "M",
-        WorkingTreeStatus: " ",
-        IsConflicted: false,
+        Kind: "Modified",
       },
     ],
     branchOptions: branchOptions.slice(),
@@ -482,9 +470,7 @@ export const DeletedFile: Story = {
       {
         Path: "obsolete.md",
         OriginalPath: undefined,
-        IndexStatus: "D",
-        WorkingTreeStatus: " ",
-        IsConflicted: false,
+        Kind: "Deleted",
       },
     ],
     branchOptions: branchOptions.slice(),
@@ -495,13 +481,7 @@ export const DeletedFile: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByTestId("GitSidebar")).not.toHaveTextContent("git: D.");
-    await expect(canvas.getByTestId("GitSidebar")).not.toHaveTextContent("Deleted");
     await expect(canvas.getByTestId("GitSidebarChangeStatusIcon-0")).toHaveClass("swt:text-error");
-    await expect(canvas.getByTestId("GitSidebarChangeStatusIcon-0")).toHaveAttribute(
-      "title",
-      "Deleted:\n- git: D.",
-    );
   },
 };
 
@@ -512,23 +492,17 @@ export const ChangeStatusIconColors: Story = {
       {
         Path: "new-file.md",
         OriginalPath: undefined,
-        IndexStatus: "A",
-        WorkingTreeStatus: " ",
-        IsConflicted: false,
+        Kind: "Added",
       },
       {
         Path: "changed-file.md",
         OriginalPath: undefined,
-        IndexStatus: "M",
-        WorkingTreeStatus: " ",
-        IsConflicted: false,
+        Kind: "Modified",
       },
       {
         Path: "deleted-file.md",
         OriginalPath: undefined,
-        IndexStatus: "D",
-        WorkingTreeStatus: " ",
-        IsConflicted: false,
+        Kind: "Deleted",
       },
     ],
     branchOptions: branchOptions.slice(),
@@ -553,9 +527,7 @@ export const LongWrappedFile: Story = {
       {
         Path: "src/very/long/path/that/wraps/in/the/sidebar/and/needs/a/fixed/status/icon.txt",
         OriginalPath: undefined,
-        IndexStatus: "M",
-        WorkingTreeStatus: " ",
-        IsConflicted: false,
+        Kind: "Modified",
       },
     ],
     branchOptions: branchOptions.slice(),
@@ -1018,6 +990,47 @@ export const SwitchBranchModal: Story = {
   },
 };
 
+export const AdditionalAdvancedAction: Story = {
+  decorators: [
+    (Story) => (
+      <div className="swt:h-full swt:w-[200px]">
+        <Story />
+      </div>
+    ),
+  ],
+  args: {
+    status: baseStatus,
+    changedFiles: changedFiles.slice(),
+    branchOptions: branchOptions.slice(),
+    callbacks: buildCallbacks(),
+    downloadLargeFiles: true,
+    lfsAutoTrackThresholdMb: 1,
+    diffIndexingLimitMb: 1024,
+    additionalAdvancedAction: (
+      <ActionButton
+        label="Switch DataHUB"
+        iconClassName="swt:fluent--cloud-arrow-right-24-regular"
+        isBusy={false}
+        onClick={noop}
+        testId="GitSidebarAdditionalAdvancedAction"
+        tooltipText={"Switch DataHUB\nCopy the current branch and its history to a new private project under another account."}
+      />
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.queryByTestId("GitSidebarAdditionalAdvancedAction"),
+    ).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByTestId("GitSidebarAdvancedActionsButton"));
+    const button = canvas.getByTestId("GitSidebarAdditionalAdvancedAction");
+    await expect(button).toHaveAccessibleName("Switch DataHUB");
+    const box = button.getBoundingClientRect();
+    const hovered = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    await expect(hovered?.closest("[title]")?.getAttribute("title")).toContain("new private project");
+  },
+};
+
 const submitPublishRenameSpy = fn();
 
 const publishOwners = [
@@ -1285,5 +1298,53 @@ export const SavesADiffIndexingLimitInTheMemoryRange: Story = {
     await userEvent.click(canvas.getByTestId("GitSidebarDiffIndexingLimitSaveButton"));
     await expect(saveDiffIndexingLimitSpy).toHaveBeenCalledTimes(1);
     await expect(saveDiffIndexingLimitSpy).toHaveBeenCalledWith(8);
+  },
+};
+
+const historyPerson = {
+  Name: "Ada Lovelace",
+  Email: "ada.lovelace@example.org",
+  At: 1_700_000_000,
+};
+
+export const WithHistory: Story = {
+  args: {
+    status: baseStatus,
+    changedFiles: changedFiles.slice(),
+    branchOptions: branchOptions.slice(),
+    callbacks: buildCallbacks(),
+    downloadLargeFiles: true,
+    lfsAutoTrackThresholdMb: 1,
+    diffIndexingLimitMb: 1024,
+    history: {
+      Commits: [
+        {
+          Id: "abc1234" + "0".repeat(33),
+          ParentIds: [],
+          Summary: "Add the first protocol",
+          Message: "Add the first protocol",
+          Committer: historyPerson,
+          Author: historyPerson,
+          Branches: [branchOptions[0]],
+          IsLocalOnly: true,
+        },
+      ],
+      HasMore: false,
+      IsLoadingMore: false,
+      LoadError: undefined,
+      OnLoadMore: noop,
+      OnLoadCommitChanges: () =>
+        Promise.resolve(okResult<typeof changedFiles, string>(changedFiles)),
+      OnSelectCommitChange: () =>
+        Promise.resolve(okResult<void, string>(undefined)),
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.click(canvas.getByTestId("GitSidebarHistoryToggle"));
+    await expect(canvas.getByTestId("GitSidebarHistoryCommit-0")).toHaveTextContent(
+      "Add the first protocol",
+    );
   },
 };

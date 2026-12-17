@@ -1,9 +1,9 @@
-namespace Swate.Components.Composite.EditorToolbar
+namespace Arcitisa.Components.Composite.EditorToolbar
 
 open Fable.Core
 open Feliz
-open Swate.Components.Composite.TextEditor
-open Swate.Components.Util
+open Arcitisa.Components.Composite.TextEditor
+open Arcitisa.Components.Util
 
 module private EditorToolbarHelpers =
 
@@ -132,7 +132,7 @@ type EditorToolbar =
         ]
 
     /// The bar itself: a toolbar row along the top of an editor, wrapping when the editor is narrow. children start
-    /// at the left. trailing sits at the right end, and with onClose a "Close file" button comes last. The host
+    /// at the left. trailing sits at the right end, and with onClose a "Close page" button comes last. The host
     /// decides what closing means, for example asking about unsaved changes first. ariaLabel names the toolbar for
     /// screen readers.
     [<ReactComponent>]
@@ -162,7 +162,7 @@ type EditorToolbar =
                             match onClose with
                             | Some close ->
                                 EditorToolbar.ToolbarButton(
-                                    "Close file",
+                                    "Close page",
                                     "swt:fluent--dismiss-24-regular",
                                     close,
                                     key = "close"

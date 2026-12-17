@@ -1,12 +1,9 @@
-namespace Swate.Components.Page.FileViewer
+namespace Arcitisa.Components.Page.FileViewer
 
 open Feliz
 open Fable.Core
 
 module private HtmlViewerHelpers =
-
-    [<Emit("atob($0).length")>]
-    let byteLength (base64Content: string) : int = jsNative
 
     /// Throws on content that is not base64. Bytes that are not UTF-8 become U+FFFD.
     [<Emit("new TextDecoder('utf-8').decode(Uint8Array.from(atob($0), c => c.charCodeAt(0)))")>]
@@ -44,19 +41,14 @@ type HtmlViewer =
                 [| box base64Content |]
             )
 
-        let fileSize = HtmlViewerHelpers.byteLength base64Content / 1024
+        let fileSize = Helper.Base64.byteLength base64Content / 1024
 
         Html.div [
             prop.className "swt:w-full swt:h-full swt:overflow-auto swt:p-4"
             prop.children [
                 match decoded with
                 | Ok html -> HtmlViewer.SandboxedFrame html
-                | Error _ ->
-                    Html.div [
-                        prop.role.alert
-                        prop.className "swt:badge swt:badge-error swt:text-error-content"
-                        prop.text "This file is broken or corrupted."
-                    ]
+                | Error _ -> BrokenFileAlert.BrokenFileAlert()
 
                 Html.div [
                     prop.className "swt:w-full swt:max-w-2xl swt:rounded swt:bg-base-200 swt:p-3"

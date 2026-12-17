@@ -1,34 +1,18 @@
-namespace Swate.Components.Page.DataHubBrowser.sub
+namespace Arcitisa.Components.Page.DataHubBrowser.sub
 
 open Fable.Core
 open Feliz
-open Swate.Components
-open Swate.Components.Api.GitLabApi
-open Swate.Components.Composite.Actionbar
-open Swate.Components.Composite.Actionbar.Types
-open Swate.Components.Primitive
+open Arcitisa.Components
+open Arcitisa.Components.Api.GitLabApi
+open Arcitisa.Components.Composite.Actionbar
+open Arcitisa.Components.Composite.Actionbar.Types
+open Arcitisa.Components.Primitive
 
 module private RepoListRowHelper =
 
     let timeAgoUpdated (dt: System.DateTime option) =
-        match dt with
-        | Some dateTime ->
-            let span = System.DateTime.UtcNow - dateTime.ToUniversalTime()
-
-            if span.TotalSeconds < 60.0 then
-                sprintf "Updated %d seconds ago" (int span.TotalSeconds)
-            elif span.TotalMinutes < 60.0 then
-                sprintf "Updated %d minutes ago" (int span.TotalMinutes)
-            elif span.TotalHours < 24.0 then
-                sprintf "Updated %d hours ago" (int span.TotalHours)
-            elif span.TotalDays < 30.0 then
-                sprintf "Updated %d days ago" (int span.TotalDays)
-            elif span.TotalDays < 365.0 then
-                sprintf "Updated %d months ago" (int (span.TotalDays / 30.0))
-            else
-                sprintf "Updated %d years ago" (int (span.TotalDays / 365.0))
-            |> Some
-        | None -> None
+        dt
+        |> Option.map (fun dateTime -> "Updated " + DateTimeExtensions.timeAgo System.DateTime.UtcNow dateTime)
 
 [<Erase; Mangle(false)>]
 type RepoListRow =

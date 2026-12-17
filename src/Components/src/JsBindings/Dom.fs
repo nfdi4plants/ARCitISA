@@ -1,4 +1,4 @@
-namespace Swate.Components.JsBindings
+namespace Arcitisa.Components.JsBindings
 
 open Browser.Types
 open Fable.Core
@@ -105,6 +105,10 @@ module Dom =
 
     [<Emit("URL.revokeObjectURL($0)")>]
     let revokeObjectUrl (url: string) : unit = jsNative
+
+    /// The URL constructor, for tests that spy on its static functions.
+    [<Global("URL")>]
+    let urlStatics: obj = jsNative
 
     /// Resolves when the image is loaded and can be drawn. Rejects when the source cannot be decoded.
     [<Emit("$0.decode()")>]

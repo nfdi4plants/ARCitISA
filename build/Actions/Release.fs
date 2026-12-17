@@ -34,7 +34,7 @@ let npm (version: Changelog.Version) (isDryRun: bool) =
         printGreenfn "Start updating .css file to use @layer swt-base instead of @layer base"
 
         let cssFilePath =
-            Path.Combine(ProjectPaths.componentsPath, "dist", "assets", "swate-components.css")
+            Path.Combine(ProjectPaths.componentsPath, "dist", "assets", "arcitisa-components.css")
 
         if not (System.IO.File.Exists(cssFilePath)) then
             failwithf "CSS file not found at %s" cssFilePath
@@ -106,7 +106,7 @@ let docker (username: string) (key: string) (version: Changelog.Version) (isDryR
     VersionIO.updateFSharpProjectVersions version
 
     let dockerRegistryTarget = "ghcr.io"
-    let imageName = "ghcr.io/nfdi4plants/swate"
+    let imageName = "ghcr.io/nfdi4plants/arcitisa"
 
     let login =
         run
@@ -129,7 +129,7 @@ let docker (username: string) (key: string) (version: Changelog.Version) (isDryR
     let imageLatest = $"{imageName}:latest"
     let imageNext = $"{imageName}:next"
 
-    // docker build -t ghcr.io/nfdi4plants/swate:next -t ghcr.io/nfdi4plants/swate:2.0.0 -t ghcr.io/nfdi4plants/swate:latest -f ./build/Dockerfile.publish .
+    // docker build -t ghcr.io/nfdi4plants/arcitisa:next -t ghcr.io/nfdi4plants/arcitisa:2.0.0 -t ghcr.io/nfdi4plants/arcitisa:latest -f ./build/Dockerfile.publish .
 
     let build =
         run
@@ -159,55 +159,15 @@ let docker (username: string) (key: string) (version: Changelog.Version) (isDryR
 
     ()
 
-open System.IO
-open System.IO.Compression
-
-/// Builds the frontend and zips it for the GitHub release
-let electron () =
-
-    let sourceDir = Path.Combine(ProjectPaths.deployPath, "public")
-    let targetZip = "./SwateClient.zip"
-
-    Bundle.Client(false)
-
-    if File.Exists(targetZip) then
-        File.Delete(targetZip)
-
-    ZipFile.CreateFromDirectory(sourceDir, targetZip, CompressionLevel.Optimal, includeBaseDirectory = false)
-
-    ()
-
-/// What one release_electron_binaries matrix entry builds. Makers is None when electron-forge
-/// runs every maker for the platform. Extensions are the files the release must contain.
-type private ElectronTarget = {
-    Makers: string list option
-    Extensions: string list
-}
-
-let private electronTarget (os: string) (arch: string) : ElectronTarget =
+/// The installers one release_electron_binaries matrix entry must produce, by file extension.
+/// src/Electron/scripts/make.cjs lists the electron-builder targets that make them.
+let private electronExtensions (os: string) (arch: string) : string list =
     match os, arch with
-    | "Windows", "x64" -> {
-        Makers = None
-        Extensions = [ ".exe"; ".nupkg" ]
-      }
-    | "macOS", ("x64" | "arm64") -> {
-        Makers = None
-        Extensions = [ ".zip"; ".dmg" ]
-      }
-    | "Linux", "x64" -> {
-        Makers = None
-        Extensions = [ ".deb"; ".rpm"; ".zip"; ".AppImage"; ".pkg.tar.zst" ]
-      }
-    // The pinned AppImage runtime and the pacman package are x64 only.
-    | "Linux", "arm64" -> {
-        Makers =
-            Some [
-                "@electron-forge/maker-zip"
-                "@electron-forge/maker-deb"
-                "@electron-forge/maker-rpm"
-            ]
-        Extensions = [ ".deb"; ".rpm"; ".zip" ]
-      }
+    | "Windows", "x64" -> [ ".exe" ]
+    | "macOS", ("x64" | "arm64") -> [ ".zip"; ".dmg" ]
+    | "Linux", "x64" -> [ ".deb"; ".rpm"; ".zip"; ".AppImage"; ".pkg.tar.zst" ]
+    // The AppImage and the pacman package are made for x64 only.
+    | "Linux", "arm64" -> [ ".deb"; ".rpm"; ".zip" ]
     | _ -> failwithf "No electron release target for %s %s" os arch
 
 let private currentRunnerOs () : string =
@@ -223,18 +183,18 @@ let private currentRunnerOs () : string =
 let private hasExtension (ext: string) (file: string) =
     file.EndsWith(ext, StringComparison.OrdinalIgnoreCase)
 
-let private verifyElectronMakeOutput (arch: string) (builtAfterUtc: DateTime) =
+let private verifyInstallers (arch: string) (builtAfterUtc: DateTime) =
 
-    let makeDir = Path.Combine(ProjectPaths.electronPath, "out", "make")
+    let installersDir = Path.Combine(ProjectPaths.electronPath, "out", "installers")
 
-    if not (Directory.Exists makeDir) then
-        failwithf "electron-forge make produced no output in %s" makeDir
+    if not (Directory.Exists installersDir) then
+        failwithf "electron-builder produced no output in %s" installersDir
 
     let os = currentRunnerOs ()
-    let expected = (electronTarget os arch).Extensions
+    let expected = electronExtensions os arch
 
     let freshFiles =
-        Directory.GetFiles(makeDir, "*", SearchOption.AllDirectories)
+        Directory.GetFiles(installersDir, "*", SearchOption.AllDirectories)
         |> Array.filter (fun file -> File.GetLastWriteTimeUtc file >= builtAfterUtc)
 
     let missing =
@@ -249,113 +209,34 @@ let private verifyElectronMakeOutput (arch: string) (builtAfterUtc: DateTime) =
                 String.Join(", ", freshFiles)
 
         failwithf
-            "electron-forge make on %s %s is missing fresh files with extension %s in %s. Fresh files found: %s"
+            "The installer build on %s %s is missing fresh files with extension %s in %s. Fresh files found: %s"
             os
             arch
             (String.Join(", ", missing))
-            makeDir
+            installersDir
             found
 
     for file in freshFiles do
         if expected |> List.exists (fun ext -> hasExtension ext file) then
             printGreenfn "Found electron binary: %s" file
 
-/// Builds the Arch Linux package from the unpacked app that electron-forge leaves in out/.
-let private pacmanPackage (version: Changelog.Version) (arch: string) =
-
-    // pacman forbids '-' in pkgver. Dropping it turns 3.1.0-alpha.1 into 3.1.0alpha.1, which vercmp
-    // sorts below 3.1.0. A '_' or '.' in its place would sort the prerelease above the release.
-    let pkgver = version.Version.ToString().Replace("-", "")
-
-    let outPath = Path.Combine(ProjectPaths.electronPath, "out")
-    let appDir = Path.Combine(outPath, $"ARCitISA-linux-{arch}")
-
-    if not (Directory.Exists appDir) then
-        failwithf "Cannot build the pacman package, the packaged app is missing: %s" appDir
-
-    let packagingDir = Path.Combine(ProjectPaths.electronPath, "packaging", "pacman")
-    let iconsDir = Path.Combine(ProjectPaths.electronPath, "assets", "icons", "png")
-    let stagingDir = Path.Combine(outPath, "pacman-build")
-    let outDir = Path.Combine(outPath, "make", "pacman", arch)
-
-    if Directory.Exists stagingDir then
-        Directory.Delete(stagingDir, true)
-
-    Directory.CreateDirectory stagingDir |> ignore
-    Directory.CreateDirectory(Path.Combine(stagingDir, "icons")) |> ignore
-    Directory.CreateDirectory outDir |> ignore
-
-    for file in [ "PKGBUILD"; "arcitisa.desktop" ] do
-        File.Copy(Path.Combine(packagingDir, file), Path.Combine(stagingDir, file))
-
-    File.Copy(Path.GetFullPath "LICENSE", Path.Combine(stagingDir, "LICENSE"))
-
-    for icon in Directory.GetFiles(iconsDir, "*.png") do
-        File.Copy(icon, Path.Combine(stagingDir, "icons", Path.GetFileName icon))
-
-    // makepkg needs Arch and refuses to run as root. docker cp instead of bind mounts keeps this
-    // working when the build itself runs inside a container that talks to the host docker daemon.
-    let container = $"arcitisa-pacman-{Guid.NewGuid():N}"
-
-    let buildCommand =
-        """useradd -m builder && mkdir -p /out && chown -R builder: /build /out && cd /build && runuser -u builder -- env ARCITISA_PKGVER="$ARCITISA_PKGVER" PKGDEST=/out makepkg --nodeps --noconfirm"""
-
-    try
-        run
-            "docker"
-            [
-                "create"
-                "--name"
-                container
-                "-e"
-                $"ARCITISA_PKGVER={pkgver}"
-                "archlinux:base-devel"
-                "bash"
-                "-c"
-                buildCommand
-            ]
-            ""
-
-        try
-            run "docker" [ "cp"; $"{stagingDir}/."; $"{container}:/build" ] ""
-            run "docker" [ "cp"; appDir; $"{container}:/build/ARCitISA-linux-x64" ] ""
-            run "docker" [ "start"; "-a"; container ] ""
-            run "docker" [ "cp"; $"{container}:/out/."; outDir ] ""
-        finally
-            run "docker" [ "rm"; "-f"; container ] ""
-    finally
-        Directory.Delete(stagingDir, true)
-
-let electronBinaries (version: Changelog.Version) (arch: string) =
+let electronBinaries (arch: string) =
 
     let builtAfterUtc = DateTime.UtcNow.AddSeconds(-2.0)
-    let target = electronTarget (currentRunnerOs ()) arch
 
     run "npm" [ "run"; "fable" ] ProjectPaths.electronPath
 
-    let makeArgs = [
-        "scripts/forge-make.cjs"
-        sprintf "--arch=%s" arch
-        match target.Makers with
-        | Some makers -> sprintf "--targets=%s" (String.Join(",", makers))
-        | None -> ()
-    ]
+    // make.cjs packages the app with electron-forge and makes the installers with electron-builder.
+    // It turns a killed package step into a failure (#1421). A run can also exit 0 without writing
+    // every installer, so verifyInstallers looks in out/installers for each expected extension.
+    run "node" [ "scripts/make.cjs"; sprintf "--arch=%s" arch ] ProjectPaths.electronPath
 
-    run "node" makeArgs ProjectPaths.electronPath
-
-    if target.Extensions |> List.contains ".pkg.tar.zst" then
-        pacmanPackage version arch
-
-    // forge-make.cjs turns a killed make into a failure. A make run can also exit 0 without writing
-    // every installer, so verifyElectronMakeOutput looks in out/make for each expected extension (#1421).
-    verifyElectronMakeOutput arch builtAfterUtc
-
-    ()
+    verifyInstallers arch builtAfterUtc
 
 let verifyReleaseAssets (dir: string) =
 
-    // Must match the artifact names uploaded by the electron-web target of the release job and by
-    // the release_electron_binaries matrix in .github/workflows/release-pipeline.yml.
+    // Must match the artifact names uploaded by the release_electron_binaries matrix in
+    // .github/workflows/release-pipeline.yml.
     let electronMatrix = [
         "Windows", "x64"
         "macOS", "x64"
@@ -364,12 +245,9 @@ let verifyReleaseAssets (dir: string) =
         "Linux", "arm64"
     ]
 
-    let expectedArtifacts = [
-        "release-assets-client", [ ".zip" ]
-        yield!
-            electronMatrix
-            |> List.map (fun (os, arch) -> $"release-assets-electron-{os}-{arch}", (electronTarget os arch).Extensions)
-    ]
+    let expectedArtifacts =
+        electronMatrix
+        |> List.map (fun (os, arch) -> $"release-assets-electron-{os}-{arch}", electronExtensions os arch)
 
     let problems =
         expectedArtifacts

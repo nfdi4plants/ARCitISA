@@ -2,10 +2,10 @@ module Main.IPC.IGitLabApi
 
 open System
 open Fable.Core
-open Swate.Electron.Shared.IPCTypes
-open Swate.Components.Page.DataHub.DataHubTypes
-open Swate.Components.Api.GitLabApi
-open Swate.Components.Composite.Authentication.Helper
+open Arcitisa.Electron.Shared.IPCTypes
+open Arcitisa.Components.Page.DataHub.DataHubTypes
+open Arcitisa.Components.Api.GitLabApi
+open Arcitisa.Components.Composite.Authentication.Helper
 open Main.Auth
 
 let private defaultPublicDataHubBaseUrl = Default_DataHub_Url
@@ -14,6 +14,12 @@ let private tryGetActiveGitLabContext () : Result<string * string, GitLabError> 
     match AuthService.tryGetActiveAccountWithToken () with
     | Some(user, token) when not (String.IsNullOrWhiteSpace user.TargetDataHub) -> Ok(user.TargetDataHub, token)
     | Some _ -> Error(GitLabError.InvalidRequest "Active account has no DataHUB endpoint configured.")
+    | None -> Error GitLabError.Unauthorized
+
+let private tryGetGitLabContextForAccount (localAccountId: string) : Result<string * string, GitLabError> =
+    match AuthService.tryGetAccountWithToken localAccountId with
+    | Some(user, token) when not (String.IsNullOrWhiteSpace user.TargetDataHub) -> Ok(user.TargetDataHub, token)
+    | Some _ -> Error(GitLabError.InvalidRequest "The selected account has no DataHUB endpoint configured.")
     | None -> Error GitLabError.Unauthorized
 
 let private tryGetBrowseContext () : Result<string * string, GitLabError> =
@@ -117,6 +123,12 @@ let api: IGitLabApi = {
     loadPublishOwners =
         fun () -> promise {
             match tryGetActiveGitLabContext () with
+            | Error err -> return Error err
+            | Ok(baseUrl, token) -> return! GitLabApi.ListPublishOwners(baseUrl, token)
+        }
+    loadPublishOwnersForAccount =
+        fun localAccountId -> promise {
+            match tryGetGitLabContextForAccount localAccountId with
             | Error err -> return Error err
             | Ok(baseUrl, token) -> return! GitLabApi.ListPublishOwners(baseUrl, token)
         }

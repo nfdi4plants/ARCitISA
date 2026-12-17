@@ -1,11 +1,11 @@
-module internal Swate.Components.Tests.GitSidebarNotices
+module internal Arcitisa.Components.Tests.GitSidebarNotices
 
 open Browser.Types
 open Fable.Core
 open Fable.Core.JsInterop
 open Feliz
-open Swate.Components.Page
-open Swate.Components.Page.GitSidebarTypes
+open Arcitisa.Components.Page
+open Arcitisa.Components.Page.GitSidebarTypes
 open Vitest
 
 let private callbacks: GitSidebarCallbacks = {
@@ -163,6 +163,34 @@ let private recordingClipboard (written: string option ref) =
 Vitest.afterEach (fun () ->
     RTL.cleanup ()
     removeClipboard ()
+)
+
+Vitest.test (
+    "renders an additional advanced action only after the advanced actions are opened",
+    fun () ->
+        RTL.render (
+            GitSidebar.Main(
+                status = status,
+                changedFiles = [||],
+                branchOptions = [||],
+                callbacks = callbacks,
+                downloadLargeFiles = true,
+                lfsAutoTrackThresholdMb = 1,
+                diffIndexingLimitMb = 1024,
+                additionalAdvancedAction =
+                    Html.button [
+                        prop.testId "GitSidebarAdditionalAdvancedAction"
+                        prop.text "Switch DataHUB"
+                    ]
+            )
+        )
+        |> ignore
+
+        Vitest.expect(RTL.screen.queryByTestId "GitSidebarAdditionalAdvancedAction" |> Option.isNone).toBe true
+
+        RTL.fireEvent.click (RTL.screen.getByTestId "GitSidebarAdvancedActionsButton")
+
+        RTL.screen.getByTestId "GitSidebarAdditionalAdvancedAction" |> ignore
 )
 
 Vitest.test (
@@ -751,4 +779,44 @@ Vitest.test (
 
         Vitest.expect((RTL.screen.getByTestId "GitSidebarBranchLocation").textContent).toBe
             "group/subgroup/my-arc · main"
+)
+
+let private historyElement (isMergeInProgress: bool) =
+    let history: GitSidebarHistory = {
+        Commits = [||]
+        HasMore = false
+        IsLoadingMore = false
+        LoadError = None
+        OnLoadMore = ignore
+        OnLoadCommitChanges = fun _ -> promise { return Ok [||] }
+        OnSelectCommitChange = fun _ -> promise { return Ok() }
+    }
+
+    GitSidebar.Main(
+        status = {
+            status with
+                IsMergeInProgress = isMergeInProgress
+        },
+        changedFiles = [||],
+        branchOptions = [||],
+        callbacks = callbacks,
+        downloadLargeFiles = true,
+        lfsAutoTrackThresholdMb = 1,
+        diffIndexingLimitMb = 1024,
+        history = history
+    )
+
+Vitest.test (
+    "the history section stays open when a merge starts and ends",
+    fun () ->
+        let result = RTL.render (historyElement false)
+        RTL.fireEvent.click (RTL.screen.getByTestId "GitSidebarHistoryToggle")
+
+        Vitest.expect((RTL.screen.queryByTestId "GitSidebarHistoryPanel").IsSome).toBe true
+
+        result.rerender (historyElement true)
+        Vitest.expect((RTL.screen.queryByTestId "GitSidebarHistoryPanel").IsSome).toBe true
+
+        result.rerender (historyElement false)
+        Vitest.expect((RTL.screen.queryByTestId "GitSidebarHistoryPanel").IsSome).toBe true
 )

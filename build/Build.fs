@@ -23,7 +23,7 @@ let main args =
                 Bundle.Client(true)
                 0
         | _ ->
-            run "dotnet" [ "restore"; "./Swate.sln" ] "."
+            run "dotnet" [ "restore"; "./Arcitisa.slnx" ] "."
             Bundle.All()
             0
     | "run" :: a ->
@@ -118,12 +118,6 @@ let main args =
 
             printGreenfn ("Release docker!")
             0
-        // electron-web builds the prebundled web client frontend,
-        // historically used as an iframe in an external Electron app.
-        | "electron-web" ->
-            Release.electron ()
-            printGreenfn ("Release electron-web!")
-            0
         | "electron-bin" ->
 
             let arch =
@@ -135,7 +129,7 @@ let main args =
                 printRedfn "No --arch provided for electron-bin target!"
                 exit 1
 
-            Release.electronBinaries latestVersion arch.Value
+            Release.electronBinaries arch.Value
             printGreenfn "Release electron-bin for arch %s!" arch.Value
             0
         | "storybook" ->

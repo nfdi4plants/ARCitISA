@@ -8,12 +8,13 @@ let client =
         Components.Tests.Table.KeyboardNavigation.Main
         Spreadsheet.Tests.DataAnnotator.Main
         OfficeAddIn.AnnotationTable.Successful.Main
+        Routing.Tests.Main
     ]
 
 let all =
     testList "All" [
 #if FABLE_COMPILER // This preprocessor directive makes editor happy
-        Swate.Components.Shared.Tests.shared
+        Arcitisa.Components.Shared.Tests.shared
 #endif
         client
     ]
