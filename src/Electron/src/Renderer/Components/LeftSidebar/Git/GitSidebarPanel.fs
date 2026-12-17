@@ -196,7 +196,7 @@ let Main () =
         | Some services, Some sourceUrl when services.DataHubSwitch && not (System.String.IsNullOrWhiteSpace sourceUrl) ->
             Some(
                 Renderer.Components.LeftSidebar.Git.DataHubSwitch.Main(
-                    accounts = authState.StoredAccounts,
+                    authState = authState,
                     isBusy = (gitStateCtx.state.BusyOperation.IsSome || runningLfsActions.Length > 0),
                     onSwitch = gitStateCtx.switchDataHub
                 )

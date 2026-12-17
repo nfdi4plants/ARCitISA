@@ -94,13 +94,20 @@ type DataHubSwitch =
     /// Mount for one confirmation only. Closing the dialog discards the choices and cancels any outstanding estimate.
     [<ReactComponent>]
     static member private Dialog
-        (accounts: AccountSummary[], isBusy: bool, onSwitch: DataHubSwitchRequestDto -> unit, close: unit -> unit)
+        (authState: AuthStateDto, isBusy: bool, onSwitch: DataHubSwitchRequestDto -> unit, close: unit -> unit)
         =
         let preview, setPreview =
             React.useState (None: Result<DataHubSwitchPreviewDto, string> option)
 
         let source, setSource = React.useState ""
-        let destination, setDestination = React.useState ""
+
+        let destination, setDestination =
+            React.useState (fun () ->
+                authState.UsableActiveAccount()
+                |> Option.map SwitchForm.accountId
+                |> Option.defaultValue ""
+            )
+
         let projectName, setProjectName = React.useState ""
         let ownerKey, setOwnerKey = React.useState "personal"
 
@@ -147,7 +154,7 @@ type DataHubSwitch =
         )
 
         let usable =
-            accounts
+            authState.StoredAccounts
             |> Array.filter (fun account -> account.TokenStatus <> TokenStatus.Invalid)
 
         let sources =
@@ -316,7 +323,7 @@ type DataHubSwitch =
         )
 
     [<ReactComponent>]
-    static member Main(accounts: AccountSummary[], isBusy: bool, onSwitch: DataHubSwitchRequestDto -> unit) =
+    static member Main(authState: AuthStateDto, isBusy: bool, onSwitch: DataHubSwitchRequestDto -> unit) =
         let isOpen, setOpen = React.useState false
 
         React.Fragment [
@@ -330,5 +337,5 @@ type DataHubSwitch =
                     "Switch DataHUB\nCopy the current branch and its history to a new private project under another account."
             )
             if isOpen then
-                DataHubSwitch.Dialog(accounts, isBusy, onSwitch, fun () -> setOpen false)
+                DataHubSwitch.Dialog(authState, isBusy, onSwitch, fun () -> setOpen false)
         ]

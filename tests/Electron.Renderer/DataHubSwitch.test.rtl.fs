@@ -134,9 +134,20 @@ let private destinationAccount =
 let private invalidDestinationAccount =
     account 4 "invalid-destination-account" "Invalid destination" "https://destination.example.org" TokenStatus.Invalid
 
-let private renderSwitch (accounts: AccountSummary[]) (onSwitch: DataHubSwitchRequestDto -> unit) =
-    RTL.render (DataHubSwitch.Main(accounts = accounts, isBusy = false, onSwitch = onSwitch))
+let private otherDestinationAccount =
+    account 5 "other-account" "Other destination" "https://destination.example.org" TokenStatus.Ok
+
+let private renderSwitch activeAccount accounts (onSwitch: DataHubSwitchRequestDto -> unit) =
+    let authState = {
+        ActiveAccount = activeAccount
+        StoredAccounts = accounts
+    }
+
+    RTL.render (DataHubSwitch.Main(authState = authState, isBusy = false, onSwitch = onSwitch))
     |> ignore
+
+let private destinationSelect () =
+    RTL.screen.getByTestId "DataHubSwitchDestinationAccount" :?> HTMLSelectElement
 
 let private openPreview () = promise {
     RTL.fireEvent.click (RTL.screen.getByTestId "DataHubSwitchButton")
@@ -147,6 +158,7 @@ Vitest.test (
     "shows the missing LFS size and filters invalid and source accounts",
     fun () -> promise {
         renderSwitch
+            None
             [|
                 sourceAccount
                 invalidSourceAccount
@@ -164,7 +176,7 @@ Vitest.test (
 
         Vitest.expect(RTL.screen.queryByTestId("DataHubSwitchSourceAccount").IsNone).toBe true
 
-        let destination = RTL.screen.getByTestId "DataHubSwitchDestinationAccount"
+        let destination = destinationSelect ()
         Vitest.expect(destination.textContent.Contains "@destination-account").toBe true
         Vitest.expect(destination.textContent.Contains "@invalid-destination-account").toBe false
         Vitest.expect(destination.textContent.Contains "@source-account").toBe false
@@ -172,16 +184,16 @@ Vitest.test (
 )
 
 Vitest.test (
-    "selects a group and sends the source, destination, and namespace ids",
+    "preselects the active account in stored order and submits the manually chosen destination and group",
     fun () -> promise {
         let switchCalls = ResizeArray<DataHubSwitchRequestDto>()
 
         renderSwitch
+            (Some otherDestinationAccount)
             [|
                 sourceAccount
-                invalidSourceAccount
                 destinationAccount
-                invalidDestinationAccount
+                otherDestinationAccount
             |]
             (fun request -> switchCalls.Add request)
 
@@ -190,7 +202,20 @@ Vitest.test (
 
         Vitest.expect(previewCalls.Count).toBe 1
         Vitest.expect(previewCalls.[0].OperationId.Length > 0).toBe true
-        Vitest.expect(ownerCalls.ToArray()).toEqual [| "destination-account" |]
+        let destination = destinationSelect ()
+        Vitest.expect(destination.value).toBe "other-account"
+        Vitest.expect(destination.selectedIndex).toBe 1
+        Vitest.expect(ownerCalls.ToArray()).toEqual [| "other-account" |]
+
+        RTL.fireEvent.change (
+            destination,
+            {|
+                target = {| value = "destination-account" |}
+            |}
+        )
+
+        do! RTL.waitFor (fun () -> RTL.screen.getByTestId ("DataHubSwitchNamespace") |> ignore)
+        Vitest.expect(ownerCalls.ToArray()).toEqual [| "other-account"; "destination-account" |]
 
         RTL.fireEvent.change (RTL.screen.getByTestId "DataHubSwitchNamespace", {| target = {| value = "42" |} |})
 
@@ -213,7 +238,7 @@ Vitest.test (
     fun () -> promise {
         let switchCalls = ResizeArray<DataHubSwitchRequestDto>()
 
-        renderSwitch [| sourceAccount; invalidDestinationAccount |] (fun request -> switchCalls.Add request)
+        renderSwitch None [| sourceAccount; invalidDestinationAccount |] (fun request -> switchCalls.Add request)
         do! openPreview ()
         RTL.screen.getByTestId ("DataHubSwitchDestinationAccountError") |> ignore
 
@@ -232,7 +257,7 @@ Vitest.test (
         let mutable release = ignore
         previewReady <- Promise.create (fun resolve _ -> release <- resolve)
 
-        renderSwitch [| sourceAccount; destinationAccount |] ignore
+        renderSwitch None [| sourceAccount; destinationAccount |] ignore
         RTL.fireEvent.click (RTL.screen.getByTestId "DataHubSwitchButton")
         do! RTL.waitFor (fun () -> Vitest.expect(previewCalls.Count).toBe 1)
 
@@ -243,3 +268,28 @@ Vitest.test (
         Vitest.expect(cancelCalls.[0].OperationId).toBe previewCalls.[0].OperationId
     }
 )
+
+for reason, active in
+    [
+        "the source", Some sourceAccount
+        "invalid", Some invalidDestinationAccount
+        "missing", None
+    ] do
+    Vitest.test (
+        $"falls back to the first eligible destination when the active account is {reason}",
+        fun () -> promise {
+            renderSwitch
+                active
+                [|
+                    sourceAccount
+                    invalidDestinationAccount
+                    destinationAccount
+                    otherDestinationAccount
+                |]
+                ignore
+
+            do! openPreview ()
+            Vitest.expect((destinationSelect ()).value).toBe "destination-account"
+            Vitest.expect(ownerCalls.ToArray()).toEqual [| "destination-account" |]
+        }
+    )
