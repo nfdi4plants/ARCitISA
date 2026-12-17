@@ -148,6 +148,7 @@ let private sessionInfo: WorkspaceSessionInfoDto = {
     Location = None
     Services = {
         Synchronization = true
+        DataHubSwitch = true
         TextDiff = true
         ConflictResolution = true
         ObjectMaterialization = true
@@ -363,6 +364,7 @@ let private defaultDependencies: GitDependencies = {
     updatePageState = ignore
     initializeWorkspace = fun _ -> unexpectedPromise "initializeWorkspace"
     bindWorkspace = fun _ -> unexpectedPromise "bindWorkspace"
+    switchDataHub = fun _ -> unexpectedPromise "switchDataHub"
     createRemoteProject = fun _ -> unexpectedGitLab "createRemoteProject"
     // An account without groups creates the repository in its personal namespace without a dialog.
     loadPublishOwners = fun () -> promise { return Ok { username = "carol"; groups = [||] } }
@@ -14739,6 +14741,194 @@ Vitest.describe (
                 match failure with
                 | Error message -> Vitest.expect(message.Contains "No such commit").toBe true
                 | Ok _ -> failwith "Expected a failure."
+            }
+        )
+)
+
+Vitest.describe (
+    "GitWorkflow DataHUB switch",
+    fun () ->
+        let switchRequest: DataHubSwitchRequestDto = {
+            OperationId = ""
+            Preview = {
+                SessionId = "session-1"
+                WorkspaceVersion = "v1"
+                SourceUrl = "https://source.example.org/arc.git"
+                SourceAccountIds = [| "source-account" |]
+                BranchName = "main"
+                ProjectName = "arc"
+                MissingObjectCount = 0
+                MissingSizeBytes = 0.
+            }
+            SourceAccountId = "source-account"
+            DestinationAccountId = "destination-account"
+            ProjectName = "arc-copy"
+            NamespaceId = None
+        }
+
+        let write = SwitchDataHub switchRequest
+
+        Vitest.test (
+            "starts a tracked switch with a generated operation id and allows cancellation",
+            fun () -> promise {
+                let failure =
+                    makeFailure ProviderError "datahub_switch_failed" "The switch failed." None [||]
+
+                let switchCalls = ResizeArray<DataHubSwitchRequestDto>()
+                let cancelCalls = ResizeArray<OperationRequestDto>()
+                let mutable nextId = 0
+
+                let deps = {
+                    defaultDependencies with
+                        newOperationId =
+                            fun () ->
+                                nextId <- nextId + 1
+                                $"datahub-op-{nextId}"
+                        switchDataHub =
+                            fun request ->
+                                switchCalls.Add request
+                                promise { return Ok(OperationResultDto.Failed failure) }
+                        cancelOperation =
+                            fun request ->
+                                cancelCalls.Add request
+                                promise { return Ok true }
+                }
+
+                let requested, requestCmd =
+                    update deps ignore (WriteRequested(SwitchDataHub switchRequest)) runningState
+
+                let canceling, cancelCmd =
+                    update deps ignore CancelCurrentOperationRequested requested
+
+                let! completion = collectWriteMessages requestCmd
+                let! _ = collectMessages cancelCmd
+
+                Vitest.expect(requested.BusyOperation).toEqual (Some GitBusyOperation.SwitchingDataHub)
+                Vitest.expect(requested.CurrentOperation).toEqual (Some { OperationId = "datahub-op-1" })
+                Vitest.expect(switchCalls.[0].OperationId).toBe "datahub-op-1"
+                Vitest.expect(switchCalls.[0].Preview).toEqual switchRequest.Preview
+                Vitest.expect(cancelCalls.ToArray()).toEqual ([| { OperationId = "datahub-op-1" } |])
+                Vitest.expect(canceling.WarningNotice).toEqual None
+
+                match completion with
+                | [| WriteCompleted(_, _, SwitchDataHub _, Error message) |] ->
+                    Vitest.expect(message).toBe "The switch failed."
+                | _ -> failwith "Expected the switch failure completion."
+            }
+        )
+
+
+        let refreshed result = {
+            withRefresh
+                {
+                    cleanStatus with
+                        WorkspaceVersion = "v2"
+                }
+                defaultDependencies with
+                switchDataHub = fun _ -> promise { return Ok result }
+                getSessionInfo =
+                    fun _ -> promise {
+                        let session = {
+                            sessionInfo with
+                                Services = {
+                                    sessionInfo.Services with
+                                        TextDiff = false
+                                }
+                        }
+
+                        return Ok(succeeded session)
+                    }
+                getRepositoryWebUrl = fun _ -> promise { return Ok(succeeded (Some "https://second.example.org/arc")) }
+                listRevisions = fun _ -> promise { return Ok(succeeded (historyPage [ "new-head" ] None)) }
+        }
+
+        let state = {
+            runningState with
+                OriginRemoteRepositoryWebUrl = Some "https://source.example.org/arc"
+                Services = Some sessionInfo.Services
+                History =
+                    Some {
+                        Commits = [||]
+                        NextCursor = Some "old-cursor"
+                        NextRequest = None
+                        LoadError = None
+                    }
+                ProvisionedRemote =
+                    Some {
+                        RemoteUrl = "https://pending.example.org/arc.git"
+                        ProjectName = "arc"
+                        IsBound = false
+                    }
+        }
+
+        let expectRefreshed (state: GitState) =
+            Vitest.expect(state.WorkspaceVersion).toEqual (Some "v2")
+            Vitest.expect(state.OriginRemoteRepositoryWebUrl).toEqual (Some "https://second.example.org/arc")
+            Vitest.expect(state.Services.Value.TextDiff).toBe false
+            Vitest.expect(commitIds state).toEqual (Some [| "new-head" |])
+            Vitest.expect(state.BusyOperation).toEqual None
+
+        Vitest.test (
+            "refreshes the session, URL and history and clears pending provisioning",
+            fun () -> promise {
+                let! switched = writeWith write (refreshed (succeeded "https://second.example.org/arc")) state
+                expectRefreshed switched
+                Vitest.expect(switched.ProvisionedRemote).toEqual None
+                Vitest.expect(switched.ErrorNotice).toEqual None
+            }
+        )
+
+        Vitest.test (
+            "a failed status read after publication keeps the new URL and warns about the refresh",
+            fun () -> promise {
+                let url = "https://new.example.org/group/project"
+
+                let deps = {
+                    refreshed (succeeded url) with
+                        getStatus =
+                            fun _ -> promise { return Ok(failed ProviderError "status_failed" "Status unavailable") }
+                }
+
+                let! switched = writeWith write deps state
+                Vitest.expect(switched.OriginRemoteRepositoryWebUrl).toEqual (Some url)
+                Vitest.expect(switched.WarningNotice.Value).toContain url
+                Vitest.expect(switched.WarningNotice.Value).toContain "Status unavailable"
+                Vitest.expect(switched.ErrorNotice).toEqual None
+                Vitest.expect(switched.ProvisionedRemote).toEqual None
+            }
+        )
+
+        Vitest.test (
+            "refreshes after a failed restore and reports which remote needs checking",
+            fun () -> promise {
+                let message =
+                    "Could not restore the original remote. Check origin before synchronizing."
+
+                let failure = {
+                    makeFailure ProviderError "datahub_restore_failed" message None [||] with
+                        StateChanged = true
+                }
+
+                let! failedState = writeWith write (refreshed (OperationResultDto.Failed failure)) state
+                expectRefreshed failedState
+                Vitest.expect(failedState.ErrorNotice).toEqual (Some message)
+            }
+        )
+
+        Vitest.test (
+            "keeps the cancellation recovery message when a new project already exists",
+            fun () -> promise {
+                let message =
+                    "The switch was canceled. The new project is at https://second.example.org/arc."
+
+                let failure = {
+                    makeFailure Canceled VersionControlCodes.OperationCanceled message None [||] with
+                        StateChanged = true
+                }
+
+                let! canceled = writeWith write (refreshed (OperationResultDto.Failed failure)) runningState
+                Vitest.expect(canceled.WarningNotice).toEqual (Some message)
+                Vitest.expect(canceled.ErrorNotice).toEqual None
             }
         )
 )

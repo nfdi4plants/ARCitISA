@@ -207,6 +207,28 @@ Vitest.describe (
                         Vitest.expect(hasOwnProperty bodies[1] "namespace_id").toBe (false)
                     })
         )
+
+        Vitest.test (
+            "sends private visibility when explicitly requested",
+            fun () ->
+                withFetchSpy
+                    (fun _ -> failedResponse 500)
+                    (fun () -> promise {
+                        let! _ =
+                            GitLabApi.CreateProject(
+                                "https://gitlab.example/",
+                                "token-123",
+                                {
+                                    Name = "Private ARC"
+                                    NamespaceId = None
+                                },
+                                isPrivate = true
+                            )
+
+                        let body = (projectBodies ()).[0]
+                        Vitest.expect(getProperty<string> body "visibility").toBe ("private")
+                    })
+        )
 )
 
 let private user =

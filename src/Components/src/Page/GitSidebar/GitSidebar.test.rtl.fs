@@ -166,6 +166,34 @@ Vitest.afterEach (fun () ->
 )
 
 Vitest.test (
+    "renders an additional advanced action only after the advanced actions are opened",
+    fun () ->
+        RTL.render (
+            GitSidebar.Main(
+                status = status,
+                changedFiles = [||],
+                branchOptions = [||],
+                callbacks = callbacks,
+                downloadLargeFiles = true,
+                lfsAutoTrackThresholdMb = 1,
+                diffIndexingLimitMb = 1024,
+                additionalAdvancedAction =
+                    Html.button [
+                        prop.testId "GitSidebarAdditionalAdvancedAction"
+                        prop.text "Switch DataHUB"
+                    ]
+            )
+        )
+        |> ignore
+
+        Vitest.expect(RTL.screen.queryByTestId "GitSidebarAdditionalAdvancedAction" |> Option.isNone).toBe true
+
+        RTL.fireEvent.click (RTL.screen.getByTestId "GitSidebarAdvancedActionsButton")
+
+        RTL.screen.getByTestId "GitSidebarAdditionalAdvancedAction" |> ignore
+)
+
+Vitest.test (
     "the background activity notice lists each activity with its detail and percent",
     fun () ->
         render

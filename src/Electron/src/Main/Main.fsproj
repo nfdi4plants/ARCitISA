@@ -47,13 +47,14 @@
     <Compile Include="Auth\AuthService.fs" />
     <Compile Include="VersionControl\DataHubStrategies.fs" />
     <Compile Include="VersionControl\TextDiffWorkers.fs" />
+    <Compile Include="VersionControl\GitExecutableSetting.fs" />
     <Compile Include="VersionControl\ProviderComposition.fs" />
     <Compile Include="VersionControl\VersionControlSettings.fs" />
     <Compile Include="Services\Settings\UserDefaults.fs" />
-    <Compile Include="VersionControl\GitExecutableSetting.fs" />
     <Compile Include="VersionControl\VersionControlRuntime.fs" />
     <Compile Include="VersionControl\Mappings.fs" />
     <Compile Include="VersionControl\WorkspaceSessionHost.fs" />
+    <Compile Include="VersionControl\DataHubSwitch.fs" />
     <Compile Include="VersionControl\DependencyState.fs" />
     <Compile Include="VersionControl\TextDiffHandles.fs" />
     <Compile Include="IndexedFileTree.fs" />

@@ -725,10 +725,10 @@ type RepositoryLocationDto = {
     ConnectionProfileId: string option
 }
 
-/// Which optional services the open session offers. The renderer reads Synchronization,
-/// RepositoryBrowser and History. A call to an absent service answers service_unavailable.
+/// Which actions the open session supports. A call to an absent service answers service_unavailable.
 type ServiceAvailabilityDto = {
     Synchronization: bool
+    DataHubSwitch: bool
     TextDiff: bool
     ConflictResolution: bool
     ObjectMaterialization: bool
@@ -744,6 +744,28 @@ type WorkspaceSessionInfoDto = {
     WorkspaceRoot: string
     Location: RepositoryLocationDto option
     Services: ServiceAvailabilityDto
+}
+
+/// The user confirms the branch and download estimate. Main checks the session
+/// and workspace version before starting the switch.
+type DataHubSwitchPreviewDto = {
+    SessionId: string
+    WorkspaceVersion: string
+    SourceUrl: string
+    SourceAccountIds: string[]
+    BranchName: string
+    ProjectName: string
+    MissingObjectCount: int
+    MissingSizeBytes: float
+}
+
+type DataHubSwitchRequestDto = {
+    OperationId: string
+    Preview: DataHubSwitchPreviewDto
+    SourceAccountId: string
+    DestinationAccountId: string
+    ProjectName: string
+    NamespaceId: int option
 }
 
 /// A request without payload. Every call carries an operation id so it can be canceled, and the

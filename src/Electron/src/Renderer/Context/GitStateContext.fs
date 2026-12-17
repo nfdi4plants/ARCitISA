@@ -40,6 +40,7 @@ type GitStateController = {
     saveDownloadLargeFiles: bool -> unit
     createBranch: GitSidebarCreateBranchRequest -> unit
     switchBranch: string -> unit
+    switchDataHub: DataHubSwitchRequestDto -> unit
     selectChange: GitSidebarChange -> DiffComparisonDto -> JS.Promise<Result<unit, string>>
     confirmMergeResolution: GitMergeResolutionRequest -> unit
     abandonMerge: unit -> unit
@@ -82,6 +83,7 @@ module private Helper =
             updatePageState = updatePageState
             initializeWorkspace = Api.ipcVersionControlApi.initializeWorkspace
             bindWorkspace = Api.ipcVersionControlApi.bindWorkspace
+            switchDataHub = Api.ipcVersionControlApi.switchDataHub
             createRemoteProject = Api.ipcGitLabApi.createProject
             loadPublishOwners = Api.ipcGitLabApi.loadPublishOwners
             renameOpenArcRoot =
@@ -152,6 +154,7 @@ let GitStateCtx =
             saveDownloadLargeFiles = fun _ -> ()
             createBranch = fun _ -> ()
             switchBranch = fun _ -> ()
+            switchDataHub = fun _ -> ()
             selectChange = fun _ _ -> promise { return Ok() }
             confirmMergeResolution = fun _ -> ()
             abandonMerge = fun () -> ()
@@ -352,6 +355,7 @@ let GitStateCtxProvider (children: ReactElement) =
                 saveDownloadLargeFiles = saveDownloadLargeFiles
                 createBranch = createBranchFrom
                 switchBranch = switchBranchTo
+                switchDataHub = SwitchDataHub >> WriteRequested >> dispatch
                 selectChange = selectChange
                 confirmMergeResolution = confirmMergeResolutionAction
                 abandonMerge = abandonMerge

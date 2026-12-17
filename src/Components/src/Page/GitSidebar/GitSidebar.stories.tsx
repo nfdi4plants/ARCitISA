@@ -1,7 +1,7 @@
 import React from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fireEvent, fn, userEvent, waitFor, within } from "storybook/test";
-import { Main as GitSidebarComponent } from "./GitSidebar.fs.js";
+import { ActionButton, Main as GitSidebarComponent } from "./GitSidebar.fs.js";
 import { okResult } from "../../Util/Interop.fs.js";
 
 const noop = () => {};
@@ -987,6 +987,47 @@ export const SwitchBranchModal: Story = {
       "origin/main",
     );
     await userEvent.click(modal.getByTestId("GitSidebarSwitchBranchSubmit"));
+  },
+};
+
+export const AdditionalAdvancedAction: Story = {
+  decorators: [
+    (Story) => (
+      <div className="swt:h-full swt:w-[200px]">
+        <Story />
+      </div>
+    ),
+  ],
+  args: {
+    status: baseStatus,
+    changedFiles: changedFiles.slice(),
+    branchOptions: branchOptions.slice(),
+    callbacks: buildCallbacks(),
+    downloadLargeFiles: true,
+    lfsAutoTrackThresholdMb: 1,
+    diffIndexingLimitMb: 1024,
+    additionalAdvancedAction: (
+      <ActionButton
+        label="Switch DataHUB"
+        iconClassName="swt:fluent--cloud-arrow-right-24-regular"
+        isBusy={false}
+        onClick={noop}
+        testId="GitSidebarAdditionalAdvancedAction"
+        tooltipText={"Switch DataHUB\nCopy the current branch and its history to a new private project under another account."}
+      />
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.queryByTestId("GitSidebarAdditionalAdvancedAction"),
+    ).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByTestId("GitSidebarAdvancedActionsButton"));
+    const button = canvas.getByTestId("GitSidebarAdditionalAdvancedAction");
+    await expect(button).toHaveAccessibleName("Switch DataHUB");
+    const box = button.getBoundingClientRect();
+    const hovered = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    await expect(hovered?.closest("[title]")?.getAttribute("title")).toContain("new private project");
   },
 };
 

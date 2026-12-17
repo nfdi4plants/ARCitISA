@@ -200,12 +200,15 @@ let tryGetTokenForHost (host: string) : string option =
                 None
         )
 
-/// Usable token of one stored account, by local account id.
-let tryGetTokenForAccount (localArcitisaAccountId: string) : string option =
+/// Only the requested account can supply its token.
+let tryGetAccountWithToken (localAccountId: string) : (AuthUserDto * string) option =
     accounts
-    |> Map.tryFind localArcitisaAccountId
+    |> Map.tryFind localAccountId
     |> Option.filter canUseToken
-    |> Option.map _.Token
+    |> Option.map (fun accountState -> accountState.Summary.User, accountState.Token)
+
+let tryGetTokenForAccount localAccountId =
+    tryGetAccountWithToken localAccountId |> Option.map snd
 
 /// Name and email a commit by this account carries. The GitLab username links the
 /// commit to the account, and the display name is used only for accounts stored before

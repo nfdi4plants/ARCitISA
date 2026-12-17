@@ -948,7 +948,7 @@ type GitLabApi =
 
     /// POST /api/v4/projects
     static member CreateProject
-        (baseUrl: string, pat: string, request: CreateProjectRequest)
+        (baseUrl: string, pat: string, request: CreateProjectRequest, ?isPrivate: bool)
         : JS.Promise<Result<ExploreProjectDto, CreateProjectError>> =
         promise {
             let normalizedName = request.Name.Trim()
@@ -964,6 +964,8 @@ type GitLabApi =
                         (createObj [
                             "name" ==> normalizedName
                             "initialize_with_readme" ==> false
+                            if defaultArg isPrivate false then
+                                "visibility" ==> "private"
                             match request.NamespaceId with
                             | Some namespaceId -> "namespace_id" ==> namespaceId
                             | None -> ()

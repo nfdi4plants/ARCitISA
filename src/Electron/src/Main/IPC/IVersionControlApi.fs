@@ -293,6 +293,7 @@ let private withMutatingSessionUsingRefreshPredicate
     (operationName: string)
     (event: IpcMainInvokeEvent)
     (operationId: string)
+    (exclusive: bool)
     (shouldRefresh: Result<OperationResultDto<'U>, exn> -> bool)
     (operation: WorkspaceSessionHost.HostedSession -> OperationContext -> Async<OperationResult<'T>>)
     (mapValue: 'T -> 'U)
@@ -301,20 +302,20 @@ let private withMutatingSessionUsingRefreshPredicate
         match tryGetVaultAndArcPath event with
         | Error error -> return Error error
         | Ok(vault, _) ->
-            return!
-                vault.WithExternalOperationScope(
-                    announce = true,
-                    operation =
-                        fun () -> promise {
-                            let! result = withSession operationName event operationId true operation mapValue
+            let run () = promise {
+                let! result = withSession operationName event operationId true operation mapValue
 
-                            if shouldRefresh result then
-                                do! vault.EnqueueFileTreeRevalidateLoaded()
-                                vault.InvalidateLargeObjectIndex()
+                if shouldRefresh result then
+                    do! vault.EnqueueFileTreeRevalidateLoaded()
+                    vault.InvalidateLargeObjectIndex()
 
-                            return result
-                        }
-                )
+                return result
+            }
+
+            if exclusive then
+                return! vault.TryWithExclusiveExternalOperationScope(announce = true, operation = run)
+            else
+                return! vault.WithExternalOperationScope(announce = true, operation = run)
     }
 
 /// Same as withSession, with the vault marked busy for the duration and the file tree
@@ -331,6 +332,7 @@ let private withMutatingSession
         operationName
         event
         operationId
+        false
         (fun result -> refreshTree && resultChangedState result)
         operation
         mapValue
@@ -726,6 +728,26 @@ let api (event: IpcMainInvokeEvent) : IVersionControlApi = {
                             }
                     )
         }
+    previewDataHubSwitch =
+        fun request ->
+            withSession
+                "previewDataHubSwitch"
+                event
+                request.OperationId
+                false
+                (DataHubSwitch.preview DataHubSwitch.production)
+                id
+    switchDataHub =
+        fun request ->
+            // Transfers must not overlap a change of origin, even across provider sessions.
+            withMutatingSessionUsingRefreshPredicate
+                "switchDataHub"
+                event
+                request.OperationId
+                true
+                resultChangedState
+                (DataHubSwitch.run DataHubSwitch.production (WorkspaceSessionHost.get ()) request)
+                id
     cancelOperation =
         fun key -> promise {
             let operationName = "cancelOperation"
@@ -1053,6 +1075,7 @@ let api (event: IpcMainInvokeEvent) : IVersionControlApi = {
                 "materializeObjects"
                 event
                 request.OperationId
+                false
                 (shouldRefreshObjectTree request)
                 (withFunction
                     _.ObjectMaterialization.Materialize
@@ -1067,6 +1090,7 @@ let api (event: IpcMainInvokeEvent) : IVersionControlApi = {
                 "dematerializeObjects"
                 event
                 request.OperationId
+                false
                 (shouldRefreshObjectTree request)
                 (withFunction
                     _.ObjectMaterialization.Dematerialize

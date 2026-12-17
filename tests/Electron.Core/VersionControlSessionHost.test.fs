@@ -936,6 +936,8 @@ Vitest.describe (
                 writeText (join [| workspace; "object.txt" |]) "object\n"
 
                 let objectMaterialization: ObjectMaterializationFunctions = {
+                    PreviewHistoryObjectDownload = Missing "unused"
+                    DownloadHistoryObjects = Missing "unused"
                     ListObjects = Implemented(fun _ _ -> async { return OperationResult.succeeded [||] })
                     Materialize =
                         Implemented(fun _ _ _ -> async {
@@ -1014,6 +1016,8 @@ Vitest.describe (
                     |> OperationFailure.withDetails [| "b.bin: no space" |]
 
                 let objectMaterialization: ObjectMaterializationFunctions = {
+                    PreviewHistoryObjectDownload = Missing "unused"
+                    DownloadHistoryObjects = Missing "unused"
                     ListObjects = Implemented(fun _ _ -> async { return OperationResult.succeeded [||] })
                     Materialize =
                         Implemented(fun _ paths _ -> async {
@@ -1076,6 +1080,8 @@ Vitest.describe (
                     |> OperationFailure.withDetails [| "a.bin: busy" |]
 
                 let service: ObjectMaterializationFunctions = {
+                    PreviewHistoryObjectDownload = Missing "unused"
+                    DownloadHistoryObjects = Missing "unused"
                     ListObjects = Implemented(fun _ _ -> async { return OperationResult.succeeded [||] })
                     Materialize = Implemented(fun _ _ _ -> async { return OperationResult.succeeded () })
                     Dematerialize =
@@ -1109,6 +1115,8 @@ Vitest.describe (
                 let mutable calls = 0
 
                 let service: ObjectMaterializationFunctions = {
+                    PreviewHistoryObjectDownload = Missing "unused"
+                    DownloadHistoryObjects = Missing "unused"
                     ListObjects = Implemented(fun _ _ -> async { return OperationResult.succeeded [||] })
                     Materialize =
                         Implemented(fun _ _ _ -> async {
@@ -1613,6 +1621,39 @@ Vitest.describe (
                         | other -> failwith $"Expected the reused session to succeed, got {other}"
                     finally
                         WorkspaceSessionHost.initialize fixture.Host
+                })
+        )
+
+        Vitest.test (
+            "a DataHUB switch cannot start during another vault transfer",
+            fun () ->
+                withFixture (fun fixture -> promise {
+                    let vault = registerVault 97 fixture.RepoRoot
+                    let api = Main.IPC.IVersionControlApi.api (ipcEvent 97)
+
+                    let request: DataHubSwitchRequestDto = {
+                        OperationId = "switch"
+                        Preview = {
+                            SessionId = "session"
+                            WorkspaceVersion = "v1"
+                            SourceUrl = "https://source.example.org/first/arc.git"
+                            SourceAccountIds = [| "first" |]
+                            BranchName = "main"
+                            ProjectName = "arc"
+                            MissingObjectCount = 0
+                            MissingSizeBytes = 0.
+                        }
+                        SourceAccountId = "first"
+                        DestinationAccountId = "second"
+                        ProjectName = "arc"
+                        NamespaceId = None
+                    }
+
+                    let! result = vault.WithExternalOperationScope(false, fun () -> api.switchDataHub request)
+
+                    match result with
+                    | Error error -> Vitest.expect(ArcVaultSync.isVaultBusyError error).toBe true
+                    | Ok _ -> failwith "The switch entered a vault with a running transfer."
                 })
         )
 

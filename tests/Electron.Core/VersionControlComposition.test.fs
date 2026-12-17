@@ -249,6 +249,26 @@ Vitest.describe (
         )
 
         Vitest.test (
+            "an expired or removed profile cannot borrow the active account's token on the same DataHUB",
+            fun () ->
+                let second = {
+                    gitLab with
+                        User = {
+                            gitLab.User with
+                                LocalArcitisaAccountId = "second"
+                        }
+                }
+
+                for stored in [ [ gitLab; second ]; [ gitLab ] ] do
+                    let accounts = source (state (Some gitLab) stored) [ "acc-gitlab", "active-token" ]
+
+                    let credential =
+                        DataHubStrategies.resolveCredential accounts "git.nfdi4plants.org" (Some "second")
+
+                    Vitest.expect(credential).toEqual None
+        )
+
+        Vitest.test (
             "the connection profile is only used for its own host",
             fun () ->
                 let tokens = [ "acc-gitlab", "glpat-1"; "acc-other", "glpat-2" ]
@@ -438,6 +458,32 @@ Vitest.describe (
                     Vitest
                         .expect(ProviderComposition.tryFindProvider table provider.Id |> Option.map _.Id)
                         .toEqual (Some provider.Id)
+        )
+
+        Vitest.test (
+            "only a provider with both history download operations offers a DataHUB switch",
+            fun () ->
+                let table = providers ()
+
+                let services id =
+                    table
+                    |> Array.find (fun provider -> provider.Id = id)
+                    |> fun provider -> provider.Functions
+
+                let git = services gitProviderId
+                Vitest.expect((Mappings.serviceAvailability git).DataHubSwitch).toBe true
+                Vitest.expect((Mappings.serviceAvailability (services lakeFsProviderId)).DataHubSwitch).toBe false
+
+                let withoutDownload = {
+                    git with
+                        ObjectMaterialization = {
+                            git.ObjectMaterialization with
+                                DownloadHistoryObjects = Missing "not available"
+                        }
+                }
+
+                Vitest.expect((Mappings.serviceAvailability withoutDownload).DataHubSwitch).toBe false
+                Vitest.expect((Mappings.serviceAvailability withoutDownload).ObjectMaterialization).toBe true
         )
 
         Vitest.test (

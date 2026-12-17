@@ -110,6 +110,8 @@ let missingFunctions: ProviderFunctions =
         RepositoryBrowser = { GetRepositoryWebUrl = missing () }
         ObjectMaterialization = {
             ListObjects = missing ()
+            PreviewHistoryObjectDownload = missing ()
+            DownloadHistoryObjects = missing ()
             Materialize = missing ()
             Dematerialize = missing ()
         }

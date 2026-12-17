@@ -21,6 +21,7 @@ let private isCancellableBusyOperation (busyOperation: Renderer.Context.GitWorkf
     | Renderer.Context.GitWorkflow.GitBusyOperation.PullingFromRemote
     | Renderer.Context.GitWorkflow.GitBusyOperation.PushingToRemote
     | Renderer.Context.GitWorkflow.GitBusyOperation.CloningRepository _ -> true
+    | Renderer.Context.GitWorkflow.GitBusyOperation.SwitchingDataHub -> true
     | _ -> false
 
 /// One background item per running file tree action. The label names the kind and the folder or file. The detail
@@ -190,6 +191,18 @@ let Main () =
         else
             Some "Sign in to a DataHUB account to use fetch, pull, push, update, and remote bootstrap."
 
+    let dataHubSwitchAction =
+        match gitStateCtx.state.Services, gitStateCtx.state.OriginRemoteRepositoryWebUrl with
+        | Some services, Some sourceUrl when services.DataHubSwitch && not (System.String.IsNullOrWhiteSpace sourceUrl) ->
+            Some(
+                Renderer.Components.LeftSidebar.Git.DataHubSwitch.Main(
+                    authState = authState,
+                    isBusy = (gitStateCtx.state.BusyOperation.IsSome || runningLfsActions.Length > 0),
+                    onSwitch = gitStateCtx.switchDataHub
+                )
+            )
+        | _ -> None
+
     let openArc =
         fun _ ->
             Renderer.Components.Helper.ArcVaultHelper.openArc onOpenArcError
@@ -309,5 +322,6 @@ let Main () =
             onCancelPublishRename = gitStateCtx.cancelPublishRename,
             onOpenRemoteRepository = (fun repositoryWebUrl -> window.``open`` (repositoryWebUrl, "_blank") |> ignore),
             ?remoteActionsWarning = remoteActionsWarning,
-            ?history = history
+            ?history = history,
+            ?additionalAdvancedAction = dataHubSwitchAction
         )

@@ -16,6 +16,12 @@ let private tryGetActiveGitLabContext () : Result<string * string, GitLabError> 
     | Some _ -> Error(GitLabError.InvalidRequest "Active account has no DataHUB endpoint configured.")
     | None -> Error GitLabError.Unauthorized
 
+let private tryGetGitLabContextForAccount (localAccountId: string) : Result<string * string, GitLabError> =
+    match AuthService.tryGetAccountWithToken localAccountId with
+    | Some(user, token) when not (String.IsNullOrWhiteSpace user.TargetDataHub) -> Ok(user.TargetDataHub, token)
+    | Some _ -> Error(GitLabError.InvalidRequest "The selected account has no DataHUB endpoint configured.")
+    | None -> Error GitLabError.Unauthorized
+
 let private tryGetBrowseContext () : Result<string * string, GitLabError> =
     let baseUrl =
         AuthService.tryGetPreferredDataHub ()
@@ -117,6 +123,12 @@ let api: IGitLabApi = {
     loadPublishOwners =
         fun () -> promise {
             match tryGetActiveGitLabContext () with
+            | Error err -> return Error err
+            | Ok(baseUrl, token) -> return! GitLabApi.ListPublishOwners(baseUrl, token)
+        }
+    loadPublishOwnersForAccount =
+        fun localAccountId -> promise {
+            match tryGetGitLabContextForAccount localAccountId with
             | Error err -> return Error err
             | Ok(baseUrl, token) -> return! GitLabApi.ListPublishOwners(baseUrl, token)
         }
